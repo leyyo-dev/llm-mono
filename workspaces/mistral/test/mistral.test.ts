@@ -1,0 +1,430 @@
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  LlmAuthenticationError,
+  LlmProviderError,
+  LlmQuotaError,
+  LlmRequestError,
+  LlmUnavailableError,
+  llms,
+  type LlmChunk,
+} from '@leyyo/llm';
+import { llmSuite } from '@leyyo/llm/testing';
+import {
+  ConnectionError,
+  InvalidRequestError,
+  RequestTimeoutError,
+} from '@mistralai/mistralai/models/errors';
+import { MistralLlmModel, mistral } from '@leyyo/llm-mistral';
+
+const apiKey = process.env['MISTRAL_API_KEY'];
+const model = process.env['MISTRAL_MODEL'] ?? 'mistral-small-latest';
+const embeddingModel = process.env['MISTRAL_EMBEDDING_MODEL'] ?? 'mistral-embed';
+
+describe.skipIf(apiKey === undefined)('[2] the shared suite on Mistral', () => {
+  llmSuite(2, {
+    attach: (name) =>
+      MistralLlmModel.create(name)
+        .llm({ model, embeddingModel })
+        .mistral({ apiKey: apiKey ?? '' })
+        .attach(),
+  });
+});
+
+/** A request the fake server received. */
+interface Received {
+  readonly method: string;
+  readonly path: string;
+  readonly body: Record<string, unknown>;
+}
+
+/** Answers a request of the fake server. */
+type Handler = (request: Received, response: ServerResponse) => void;
+
+/** Sends JSON with a status. */
+const json = (response: ServerResponse, value: unknown, status = 200): void => {
+  response.statusCode = status;
+  response.setHeader('content-type', 'application/json');
+  response.end(JSON.stringify(value));
+};
+
+/** A chat completion of the API with one choice. */
+const completion = (message: Record<string, unknown>, finishReason: string): unknown => ({
+  id: 'x',
+  object: 'chat.completion',
+  created: 0,
+  model: 'mistral-small-2506',
+  choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason: finishReason }],
+  usage: { prompt_tokens: 7, completion_tokens: 4, total_tokens: 11 },
+});
+
+describe('[3.1] Mistral', () => {
+  const received: Received[] = [];
+  let handler: Handler = (_request, response) => {
+    json(response, completion({ content: 'Hello' }, 'stop'));
+  };
+  let server: Server;
+  let url = '';
+
+  beforeAll(async () => {
+    server = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk: Buffer) => {
+        body += chunk.toString();
+      });
+      request.on('end', () => {
+        const entry: Received = {
+          method: request.method ?? '',
+          path: request.url ?? '',
+          body: body === '' ? {} : (JSON.parse(body) as Record<string, unknown>),
+        };
+        received.push(entry);
+        handler(entry, response);
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  });
+
+  afterAll(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  afterEach(() => {
+    llms.$testReset();
+  });
+
+  /** An opened model on the fake server, or on another address. */
+  const opened = async (name: string, serverURL = url): Promise<MistralLlmModel> => {
+    const llm = MistralLlmModel.create(name)
+      .llm({ model: 'mistral-small-latest', embeddingModel: 'mistral-embed' })
+      .mistral({ apiKey: 'none', serverURL, retryConfig: { strategy: 'none' } })
+      .attach();
+    await llm.connect();
+    return llm;
+  };
+
+  it('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+    const llm = await opened('missing', 'http://127.0.0.1:1');
+    expect(llm.native).toBeInstanceOf(mistral.Mistral);
+    expect(llm.tech).toBe('mistral');
+    await expect(llm.ping()).rejects.toThrow(LlmUnavailableError);
+    await expect(llm.chat({ messages: [{ role: 'user', content: 'Hello' }] })).rejects.toThrow(
+      LlmUnavailableError,
+    );
+  });
+
+  it('[3.1.2] maps the errors by their status and class', async () => {
+    const llm = await opened('errors');
+    const statuses: [number, unknown][] = [
+      [401, LlmAuthenticationError],
+      [403, LlmAuthenticationError],
+      [429, LlmQuotaError],
+      [400, LlmRequestError],
+      [404, LlmRequestError],
+      [422, LlmRequestError],
+      [500, LlmUnavailableError],
+      [503, LlmUnavailableError],
+      [409, LlmProviderError],
+    ];
+    for (const [status, errorClass] of statuses) {
+      handler = (_request, response) => {
+        json(response, { message: 'no', detail: [] }, status);
+      };
+      await expect(llm.chat({ messages: [{ role: 'user', content: 'Hi' }] })).rejects.toThrow(
+        errorClass,
+      );
+    }
+    expect(llm.mapError(new ConnectionError('x'))).toBeInstanceOf(LlmUnavailableError);
+    expect(llm.mapError(new RequestTimeoutError('x'))).toBeInstanceOf(LlmUnavailableError);
+    expect(llm.mapError(new InvalidRequestError('x'))).toBeInstanceOf(LlmRequestError);
+  });
+
+  it('[3.1.3] ping lists the models', async () => {
+    const llm = await opened('ping');
+    handler = (_request, response) => {
+      json(response, { object: 'list', data: [] });
+    };
+    await llm.ping();
+    expect(received.at(-1)).toMatchObject({ method: 'GET', path: '/v1/models' });
+  });
+
+  it('[3.1.4] maps the request: system, images, tool calls, tool results, options', async () => {
+    const llm = await opened('request');
+    handler = (_request, response) => {
+      json(response, completion({ content: '{"city":"Paris"}' }, 'stop'));
+    };
+    const response = await llm.chat({
+      system: 'Be exact.',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Look' },
+            { type: 'image', mediaType: 'image/png', data: 'AAAA' },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Let me check.' },
+            { type: 'tool-call', id: 'abc123def', name: 'get_weather', input: { city: 'Paris' } },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            { type: 'tool-result', id: 'abc123def', name: 'get_weather', output: 'sunny' },
+            {
+              type: 'tool-result',
+              id: 'abc123xyz',
+              name: 'get_weather',
+              output: 'down',
+              isError: true,
+            },
+          ],
+        },
+      ],
+      tools: [{ name: 'get_weather', description: 'The weather' }],
+      toolChoice: 'required',
+      maxTokens: 50,
+      temperature: 0.2,
+      topP: 0.9,
+      stop: ['END'],
+      output: {
+        name: 'city',
+        schema: { type: 'object', properties: { city: { type: 'string' } } },
+      },
+    });
+    expect(response.output).toEqual({ city: 'Paris' });
+    expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 4 });
+    expect(response.model).toBe('mistral-small-2506');
+    const body = received.at(-1)?.body;
+    expect(received.at(-1)?.path).toBe('/v1/chat/completions');
+    expect(body).toMatchObject({
+      model: 'mistral-small-latest',
+      max_tokens: 50,
+      temperature: 0.2,
+      top_p: 0.9,
+      stop: ['END'],
+      tool_choice: 'any',
+      response_format: {
+        type: 'json_schema',
+        json_schema: {
+          name: 'city',
+          schema: { type: 'object', properties: { city: { type: 'string' } } },
+          strict: true,
+        },
+      },
+      tools: [
+        {
+          type: 'function',
+          function: {
+            name: 'get_weather',
+            description: 'The weather',
+            parameters: { type: 'object', properties: {} },
+          },
+        },
+      ],
+    });
+    expect(body?.['messages']).toMatchObject([
+      { role: 'system', content: 'Be exact.' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Look' },
+          { type: 'image_url', image_url: 'data:image/png;base64,AAAA' },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: 'Let me check.',
+        tool_calls: [
+          {
+            id: 'abc123def',
+            type: 'function',
+            function: { name: 'get_weather', arguments: '{"city":"Paris"}' },
+          },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'abc123def', name: 'get_weather', content: 'sunny' },
+      { role: 'tool', tool_call_id: 'abc123xyz', name: 'get_weather', content: 'Error: down' },
+    ]);
+  });
+
+  it('[3.1.5] the tool choice of a name, auto and none', async () => {
+    const llm = await opened('choice');
+    handler = (_request, response) => {
+      json(response, completion({ content: 'ok' }, 'stop'));
+    };
+    const tools = [{ name: 'get_weather', description: 'The weather' }];
+    const messages = [{ role: 'user' as const, content: 'Hi' }];
+    await llm.chat({ messages, tools, toolChoice: { name: 'get_weather' } });
+    expect(received.at(-1)?.body['tool_choice']).toEqual({
+      type: 'function',
+      function: { name: 'get_weather' },
+    });
+    await llm.chat({ messages, tools, toolChoice: 'none' });
+    expect(received.at(-1)?.body['tool_choice']).toBe('none');
+    await llm.chat({ messages, tools });
+    expect(received.at(-1)?.body['tool_choice']).toBe('auto');
+    await llm.chat({ messages });
+    expect(received.at(-1)?.body['tools']).toBeUndefined();
+    expect(received.at(-1)?.body['response_format']).toBeUndefined();
+  });
+
+  it('[3.1.6] maps the answer: tool calls with string or object arguments, text chunks, finishes', async () => {
+    const llm = await opened('answer');
+    handler = (_request, response) => {
+      json(
+        response,
+        completion(
+          {
+            content: null,
+            tool_calls: [
+              { id: 'a1b2c3d4e', function: { name: 'get_weather', arguments: '{"city":"Paris"}' } },
+              { function: { name: 'get_weather', arguments: { city: 'Rome' } } },
+              { id: 'z9y8x7w6v', function: { name: 'get_weather', arguments: 'not json' } },
+            ],
+          },
+          'tool_calls',
+        ),
+      );
+    };
+    const tools = [{ name: 'get_weather', description: 'The weather' }];
+    const response = await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], tools });
+    expect(response.finish).toBe('tool-calls');
+    expect(response.text).toBe('');
+    expect(response.toolCalls.map((c) => c.input)).toEqual([
+      { city: 'Paris' },
+      { city: 'Rome' },
+      {},
+    ]);
+    expect(response.toolCalls[0]?.id).toBe('a1b2c3d4e');
+    expect(response.toolCalls[1]?.id).toMatch(/^[a-z0-9]{9}$/);
+
+    const finishes: [string, string][] = [
+      ['length', 'length'],
+      ['model_length', 'length'],
+      ['error', 'other'],
+      ['stop', 'stop'],
+    ];
+    for (const [reason, finish] of finishes) {
+      handler = (_request, res) => {
+        json(
+          res,
+          completion(
+            {
+              content: [
+                { type: 'thinking', thinking: [{ type: 'text', text: 'hmm' }] },
+                { type: 'text', text: 'Hel' },
+                { type: 'text', text: 'lo' },
+              ],
+            },
+            reason,
+          ),
+        );
+      };
+      const answer = await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
+      expect(answer.finish).toBe(finish);
+      expect(answer.text).toBe('Hello');
+    }
+  });
+
+  it('[3.1.7] streams text, tool calls and the usage', async () => {
+    const llm = await opened('stream');
+    handler = (request, response) => {
+      expect(request.body['stream']).toBe(true);
+      response.setHeader('content-type', 'text/event-stream');
+      const chunk = (
+        delta: Record<string, unknown>,
+        finish: string | null,
+        usage?: unknown,
+      ): string =>
+        `data: ${JSON.stringify({
+          id: 'x',
+          object: 'chat.completion.chunk',
+          created: 0,
+          model: 'mistral-small-2506',
+          choices: [{ index: 0, delta, finish_reason: finish }],
+          ...(usage === undefined ? {} : { usage }),
+        })}\n\n`;
+      response.write(chunk({ role: 'assistant', content: 'Hel' }, null));
+      response.write(chunk({ content: 'lo' }, null));
+      response.write(
+        chunk(
+          {
+            content: '',
+            tool_calls: [
+              {
+                id: 'a1b2c3d4e',
+                index: 0,
+                function: { name: 'get_weather', arguments: '{"city":' },
+              },
+              { index: 1, function: { name: 'get_weather', arguments: { city: 'Rome' } } },
+            ],
+          },
+          null,
+        ),
+      );
+      response.write(
+        chunk({ tool_calls: [{ index: 0, function: { name: '', arguments: '"Paris"}' } }] }, null),
+      );
+      response.write(
+        chunk({ content: '' }, 'tool_calls', {
+          prompt_tokens: 9,
+          completion_tokens: 5,
+          total_tokens: 14,
+        }),
+      );
+      response.end('data: [DONE]\n\n');
+    };
+    const chunks: LlmChunk[] = [];
+    const tools = [{ name: 'get_weather', description: 'The weather' }];
+    for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }], tools })) {
+      chunks.push(chunk);
+    }
+    const texts = chunks.filter((c) => c.type === 'text').map((c) => c.text);
+    expect(texts).toEqual(['Hel', 'lo']);
+    const last = chunks.at(-1);
+    expect(last?.type).toBe('done');
+    if (last?.type !== 'done') {
+      return;
+    }
+    expect(last.response.text).toBe('Hello');
+    expect(last.response.finish).toBe('tool-calls');
+    expect(last.response.usage).toEqual({ inputTokens: 9, outputTokens: 5 });
+    expect(last.response.model).toBe('mistral-small-2506');
+    expect(last.response.toolCalls.map((c) => [c.id, c.input])).toEqual([
+      ['a1b2c3d4e', { city: 'Paris' }],
+      [expect.stringMatching(/^[a-z0-9]{9}$/), { city: 'Rome' }],
+    ]);
+  });
+
+  it('[3.1.8] embeds texts in the order of the inputs', async () => {
+    const llm = await opened('embed');
+    handler = (_request, response) => {
+      json(response, {
+        id: 'x',
+        object: 'list',
+        model: 'mistral-embed',
+        data: [
+          { object: 'embedding', embedding: [0, 1], index: 1 },
+          { object: 'embedding', embedding: [1, 0], index: 0 },
+        ],
+        usage: { prompt_tokens: 6, total_tokens: 6 },
+      });
+    };
+    const response = await llm.embed({ inputs: ['a', 'b'], dimensions: 2 });
+    expect(response.vectors).toEqual([
+      [1, 0],
+      [0, 1],
+    ]);
+    expect(response.inputTokens).toBe(6);
+    expect(received.at(-1)).toMatchObject({
+      path: '/v1/embeddings',
+      body: { model: 'mistral-embed', input: ['a', 'b'], output_dimension: 2 },
+    });
+  });
+});

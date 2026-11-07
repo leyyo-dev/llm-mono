@@ -1,0 +1,448 @@
+import {
+  ApiError,
+  FunctionCallingConfigMode,
+  GoogleGenAI,
+  type Content,
+  type ContentEmbedding,
+  type GenerateContentConfig,
+  type GenerateContentParameters,
+  type GenerateContentResponse,
+  type GoogleGenAIOptions,
+  type Part,
+  type ToolConfig,
+} from '@google/genai';
+import {
+  LlmAuthenticationError,
+  LlmModel,
+  LlmQuotaError,
+  LlmRequestError,
+  LlmSetup,
+  LlmUnavailableError,
+  type LlmDelta,
+  type LlmEmbedded,
+  type LlmEmbedding,
+  type LlmErrorClass,
+  type LlmFinish,
+  type LlmOptions,
+  type LlmPrompt,
+  type LlmPromptMessage,
+  type LlmReply,
+  type LlmSetupOptions,
+  type LlmTextPart,
+  type LlmToolCallPart,
+  type LlmUsage,
+} from '@leyyo/llm';
+
+/** Options a Google setup collects, by setup method. */
+export interface GoogleLlmSetupOptions extends LlmSetupOptions {
+  readonly google?: GoogleGenAIOptions;
+}
+
+/** The setup of `GoogleLlmModel`: `.llm(...)`, `.google({ apiKey })`, `.attach()`. */
+export class GoogleLlmSetup extends LlmSetup<GoogleLlmModel, GoogleLlmSetupOptions> {
+  /**
+   * The options of the `GoogleGenAI` client, passed through: the Gemini API with `apiKey`, or
+   * Vertex AI with `vertexai: true, project, location`. Required.
+   */
+  google(options: GoogleGenAIOptions): this {
+    return this.set('google', options);
+  }
+}
+
+/** The finish reasons of Gemini that are not `stop`. */
+const FINISHES: Readonly<Record<string, LlmFinish>> = {
+  MAX_TOKENS: 'length',
+  SAFETY: 'content-filter',
+  RECITATION: 'content-filter',
+  BLOCKLIST: 'content-filter',
+  PROHIBITED_CONTENT: 'content-filter',
+  SPII: 'content-filter',
+  IMAGE_SAFETY: 'content-filter',
+  IMAGE_PROHIBITED_CONTENT: 'content-filter',
+};
+
+/** The prefix of the call ids the driver makes; they are never sent to Gemini. */
+const OWN_ID = 'leyyo-call-';
+
+/** The most thought signatures kept for the calls of earlier answers. */
+const MAX_SIGNATURES = 1000;
+
+/**
+ * The signature Gemini takes for a call whose own signature is unknown (a chat begun elsewhere):
+ * it skips the check of the signature.
+ */
+const SKIP_SIGNATURE = 'skip_thought_signature_validator';
+
+/** The most texts one embedding request of the Gemini API takes. */
+const MAX_EMBED_INPUTS = 100;
+
+/** The most single-text embedding requests sent at once. */
+const MAX_EMBED_PARALLEL = 10;
+
+/** Network errors of `fetch` that mean the server could not be reached. */
+const NETWORK_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+/** What the parts of answers give, collected in order. */
+interface Collected {
+  readonly content: (LlmTextPart | LlmToolCallPart)[];
+}
+
+/** Why an answer stopped, gathered over the chunks of a stream. */
+interface FinishState {
+  readonly hasCandidate: boolean;
+  readonly isBlocked: boolean;
+  readonly reason?: string;
+}
+
+/**
+ * A model of Google Gemini, on the Gemini API or on Vertex AI: `GoogleLlmModel.create('chat')
+ * .llm({ model: 'gemini-2.5-flash', embeddingModel: 'gemini-embedding-001' }).google({ apiKey })
+ * .attach()`, or `.google({ vertexai: true, project, location })` for Vertex AI.
+ *
+ * Differences from the OpenAI driver: the assistant is the `model` role and tool results are
+ * `functionResponse` parts of a user turn, their output in `{ output }` (`{ error }` for a failed
+ * tool); `required` is the `ANY` mode of function calling, `{ name }` `ANY` with that one
+ * function allowed; structured output is `responseMimeType: 'application/json'` with
+ * `responseJsonSchema`. Gemini gives no call id on older models, so the driver makes one
+ * (`leyyo-call-<n>`) and never sends it back. Thinking models sign their function calls; the
+ * model keeps the signatures of the latest calls by id and sends them back with the calls, and a
+ * call it has none for gets Gemini's skip signature. The output tokens include the thinking
+ * tokens. Embeddings have no token count on the Gemini API (`inputTokens` is 0).
+ */
+export class GoogleLlmModel extends LlmModel<GoogleGenAI> {
+  private readonly _clientOptions: GoogleGenAIOptions;
+  private readonly _signatures = new Map<string, string>();
+  private _callCount = 0;
+
+  private constructor(
+    name: string | undefined,
+    options: LlmOptions | undefined,
+    client: GoogleGenAIOptions,
+  ) {
+    super('google', name, options);
+    this._clientOptions = client;
+  }
+
+  /** The setup of a Google model. */
+  static create(name?: string): GoogleLlmSetup {
+    return new GoogleLlmSetup(
+      name,
+      // attach() checks that .google(...) was called.
+      (o, n) => new GoogleLlmModel(n, o.llm, o.google ?? {}),
+      ['google'],
+    );
+  }
+
+  protected open(): Promise<GoogleGenAI> {
+    return Promise.resolve(new GoogleGenAI(this._clientOptions));
+  }
+
+  protected shut(): Promise<void> {
+    this._signatures.clear();
+    return Promise.resolve();
+  }
+
+  protected async check(native: GoogleGenAI): Promise<void> {
+    await native.models.list({ config: { pageSize: 1 } });
+  }
+
+  protected async complete(native: GoogleGenAI, prompt: LlmPrompt): Promise<LlmReply> {
+    const response = await native.models.generateContent(this._paramsOf(prompt));
+    const collected: Collected = { content: [] };
+    this._collect(response, collected);
+    return {
+      model: response.modelVersion ?? prompt.model,
+      content: collected.content,
+      finish: this._finishOf(this._stateOf(response, undefined), collected),
+      usage: this._usageOf(response),
+    };
+  }
+
+  protected async *streamReply(native: GoogleGenAI, prompt: LlmPrompt): AsyncIterable<LlmDelta> {
+    const stream = await native.models.generateContentStream(this._paramsOf(prompt));
+    const collected: Collected = { content: [] };
+    let state: FinishState | undefined;
+    let model = prompt.model;
+    let usage: LlmUsage = { inputTokens: 0, outputTokens: 0 };
+    for await (const chunk of stream) {
+      model = chunk.modelVersion ?? model;
+      if (chunk.usageMetadata !== undefined) {
+        usage = this._usageOf(chunk);
+      }
+      for (const text of this._collect(chunk, collected)) {
+        yield { type: 'text', text };
+      }
+      state = this._stateOf(chunk, state);
+    }
+    const finish = state === undefined ? 'other' : this._finishOf(state, collected);
+    yield { type: 'reply', reply: { model, content: collected.content, finish, usage } };
+  }
+
+  protected async embedTexts(native: GoogleGenAI, embedding: LlmEmbedding): Promise<LlmEmbedded> {
+    const { model, inputs, dimensions, signal } = embedding;
+    const config = {
+      abortSignal: signal,
+      ...(dimensions === undefined ? {} : { outputDimensionality: dimensions }),
+    };
+    const embed = async (texts: readonly string[]): Promise<ContentEmbedding[]> => {
+      const response = await native.models.embedContent({
+        model,
+        // Contents, not strings: the SDK joins strings into one content for some models.
+        contents: texts.map((text): Content => ({ role: 'user', parts: [{ text }] })),
+        config,
+      });
+      return response.embeddings ?? [];
+    };
+    // Vertex AI embeds one text per request with its Gemini models.
+    const size = native.vertexai && model.includes('gemini') ? 1 : MAX_EMBED_INPUTS;
+    const batches: string[][] = [];
+    for (let start = 0; start < inputs.length; start += size) {
+      batches.push(inputs.slice(start, start + size));
+    }
+    const embeddings: ContentEmbedding[] = [];
+    const parallel = size === 1 ? MAX_EMBED_PARALLEL : 1;
+    for (let start = 0; start < batches.length; start += parallel) {
+      const done = await Promise.all(batches.slice(start, start + parallel).map(embed));
+      embeddings.push(...done.flat());
+    }
+    return {
+      model,
+      vectors: embeddings.map((e) => e.values ?? []),
+      inputTokens: embeddings.reduce((sum, e) => sum + (e.statistics?.tokenCount ?? 0), 0),
+    };
+  }
+
+  protected errorClassOf(e: unknown): LlmErrorClass | undefined {
+    if (e instanceof ApiError) {
+      return this._statusClassOf(e.status, e.message);
+    }
+    return this._isNetworkError(e) ? LlmUnavailableError : undefined;
+  }
+
+  /** The error class of an HTTP status; the Gemini API refuses a wrong key with 400. */
+  private _statusClassOf(status: number, message: string): LlmErrorClass | undefined {
+    if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid/.test(message)) {
+      return LlmAuthenticationError;
+    }
+    if (status === 429) {
+      return LlmQuotaError;
+    }
+    if (status === 400 || status === 404 || status === 413 || status === 422) {
+      return LlmRequestError;
+    }
+    return status === 408 || status >= 500 ? LlmUnavailableError : undefined;
+  }
+
+  /** Whether `fetch` failed to reach the server: `fetch failed` or a network error code. */
+  private _isNetworkError(e: unknown): boolean {
+    for (let error: unknown = e, depth = 0; depth < 5; depth++) {
+      if (typeof error !== 'object' || error === null) {
+        return false;
+      }
+      const { code, message } = error as { code?: unknown; message?: unknown };
+      if (
+        (typeof code === 'string' && NETWORK_CODES.has(code)) ||
+        (error instanceof TypeError && typeof message === 'string' && message === 'fetch failed')
+      ) {
+        return true;
+      }
+      error = (error as { cause?: unknown }).cause;
+    }
+    return false;
+  }
+
+  /** The request of `generateContent`. */
+  private _paramsOf(prompt: LlmPrompt): GenerateContentParameters {
+    const config: GenerateContentConfig = {
+      abortSignal: prompt.signal,
+      ...(prompt.system === undefined ? {} : { systemInstruction: prompt.system }),
+      ...(prompt.tools.length === 0
+        ? {}
+        : {
+            tools: [
+              {
+                functionDeclarations: prompt.tools.map((t) => ({
+                  name: t.name,
+                  description: t.description,
+                  ...(t.parameters === undefined ? {} : { parametersJsonSchema: t.parameters }),
+                })),
+              },
+            ],
+            toolConfig: this._toolConfigOf(prompt),
+          }),
+      ...(prompt.maxTokens === undefined ? {} : { maxOutputTokens: prompt.maxTokens }),
+      ...(prompt.temperature === undefined ? {} : { temperature: prompt.temperature }),
+      ...(prompt.topP === undefined ? {} : { topP: prompt.topP }),
+      ...(prompt.stop.length === 0 ? {} : { stopSequences: [...prompt.stop] }),
+      ...(prompt.output === undefined
+        ? {}
+        : { responseMimeType: 'application/json', responseJsonSchema: prompt.output.schema }),
+    };
+    return {
+      model: prompt.model,
+      contents: prompt.messages.map((m) => this._contentOf(m)),
+      config,
+    };
+  }
+
+  private _toolConfigOf(prompt: LlmPrompt): ToolConfig {
+    const choice = prompt.toolChoice;
+    if (typeof choice !== 'string') {
+      return {
+        functionCallingConfig: {
+          mode: FunctionCallingConfigMode.ANY,
+          allowedFunctionNames: [choice.name],
+        },
+      };
+    }
+    const modes = {
+      auto: FunctionCallingConfigMode.AUTO,
+      none: FunctionCallingConfigMode.NONE,
+      required: FunctionCallingConfigMode.ANY,
+    } as const;
+    return { functionCallingConfig: { mode: modes[choice] } };
+  }
+
+  /** The content of Gemini for a message: the assistant is `model`, tool results a user turn. */
+  private _contentOf(message: LlmPromptMessage): Content {
+    switch (message.role) {
+      case 'user':
+        return {
+          role: 'user',
+          parts: message.content.map((p): Part =>
+            p.type === 'text'
+              ? { text: p.text }
+              : { inlineData: { mimeType: p.mediaType, data: p.data } },
+          ),
+        };
+      case 'assistant': {
+        let isFirstCall = true;
+        return {
+          role: 'model',
+          parts: message.content.map((p): Part => {
+            if (p.type === 'text') {
+              return { text: p.text };
+            }
+            // Only the first call of an answer carries a signature when calls run in parallel.
+            const signature =
+              this._signatures.get(p.id) ?? (isFirstCall ? SKIP_SIGNATURE : undefined);
+            isFirstCall = false;
+            return {
+              functionCall: { ...this._idOf(p.id), name: p.name, args: { ...p.input } },
+              ...(signature === undefined ? {} : { thoughtSignature: signature }),
+            };
+          }),
+        };
+      }
+      case 'tool':
+        return {
+          role: 'user',
+          parts: message.content.map((r): Part => ({
+            functionResponse: {
+              ...this._idOf(r.id),
+              name: r.name,
+              response: r.isError === true ? { error: r.output } : { output: r.output },
+            },
+          })),
+        };
+    }
+  }
+
+  /** The id of a call for Gemini: none for an id the driver made. */
+  private _idOf(id: string): { id?: string } {
+    return id.startsWith(OWN_ID) ? {} : { id };
+  }
+
+  /**
+   * Adds the parts of an answer (or of a chunk of it) to the collected content: text, merged
+   * with the text before it, and function calls; thoughts are left out. Gives the new texts.
+   */
+  private _collect(response: GenerateContentResponse, collected: Collected): string[] {
+    const texts: string[] = [];
+    const content = collected.content;
+    for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+      if (part.thought === true) {
+        continue;
+      }
+      const call = part.functionCall;
+      if (call !== undefined) {
+        const id =
+          call.id !== undefined && call.id !== ''
+            ? call.id
+            : `${OWN_ID}${String(++this._callCount)}`;
+        if (part.thoughtSignature !== undefined) {
+          this._keepSignature(id, part.thoughtSignature);
+        }
+        content.push({
+          type: 'tool-call',
+          id,
+          name: call.name ?? '',
+          input: call.args ?? {},
+        });
+      } else if (part.text !== undefined && part.text !== '') {
+        texts.push(part.text);
+        const lastPart = content.at(-1);
+        if (lastPart?.type === 'text') {
+          content[content.length - 1] = { type: 'text', text: lastPart.text + part.text };
+        } else {
+          content.push({ type: 'text', text: part.text });
+        }
+      }
+    }
+    return texts;
+  }
+
+  /** Keeps the signature of a call, forgetting the oldest beyond `MAX_SIGNATURES`. */
+  private _keepSignature(id: string, signature: string): void {
+    this._signatures.set(id, signature);
+    if (this._signatures.size > MAX_SIGNATURES) {
+      const oldest = this._signatures.keys().next();
+      if (oldest.done !== true) {
+        this._signatures.delete(oldest.value);
+      }
+    }
+  }
+
+  /** What an answer, or a chunk of it after the ones before, says about why it stopped. */
+  private _stateOf(
+    response: GenerateContentResponse,
+    before: FinishState | undefined,
+  ): FinishState {
+    const candidate = response.candidates?.[0];
+    const reason = candidate?.finishReason ?? before?.reason;
+    return {
+      hasCandidate: candidate !== undefined || before?.hasCandidate === true,
+      isBlocked: response.promptFeedback?.blockReason !== undefined || before?.isBlocked === true,
+      ...(reason === undefined ? {} : { reason }),
+    };
+  }
+
+  private _finishOf(state: FinishState, collected: Collected): LlmFinish {
+    if (!state.hasCandidate) {
+      return state.isBlocked ? 'content-filter' : 'other';
+    }
+    const reason = state.reason ?? 'STOP';
+    if (reason === 'STOP') {
+      return collected.content.some((p) => p.type === 'tool-call') ? 'tool-calls' : 'stop';
+    }
+    return FINISHES[reason] ?? 'other';
+  }
+
+  private _usageOf(response: GenerateContentResponse): LlmUsage {
+    const usage = response.usageMetadata;
+    return {
+      inputTokens: usage?.promptTokenCount ?? 0,
+      outputTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
+    };
+  }
+}

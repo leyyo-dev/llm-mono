@@ -1,0 +1,29 @@
+{
+  "leyyo.llm.LlmRole": {
+    "user": "User",
+    "assistant": "Assistant",
+    "tool": "Tool"
+  },
+  "leyyo.llm.LlmFinish": {
+    "stop": "Finished",
+    "length": "Reached the length limit",
+    "tool-calls": "Called tools",
+    "content-filter": "Stopped by the content filter",
+    "other": "Other"
+  },
+  "leyyo.llm.LlmToolMode": {
+    "auto": "When the model decides",
+    "none": "Never",
+    "required": "At least one"
+  },
+  "leyyo.llm.error": {
+    "LlmUnavailableError": "LLM {{llm}} is unavailable ({{op}})",
+    "LlmAuthenticationError": "LLM {{llm}} refused the credentials ({{op}})",
+    "LlmQuotaError": "LLM {{llm}} refused the call: a limit was reached ({{op}})",
+    "LlmRequestError": "LLM {{llm}} could not run the call ({{op}})",
+    "LlmOutputError": "LLM {{llm}} answered with output that is not JSON ({{op}})",
+    "LlmStepLimitError": "LLM {{llm}} still called tools after {{maxSteps}} steps",
+    "LlmCancelledError": "The call of LLM {{llm}} was cancelled ({{op}})",
+    "LlmProviderError": "LLM {{llm}} failed ({{op}})"
+  }
+}

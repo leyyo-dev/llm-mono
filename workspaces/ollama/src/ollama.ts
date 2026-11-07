@@ -1,0 +1,358 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import {
+  Ollama,
+  type ChatRequest,
+  type ChatResponse,
+  type Config,
+  type Message,
+  type Tool,
+  type ToolCall,
+} from 'ollama';
+import {
+  LlmAuthenticationError,
+  LlmModel,
+  LlmQuotaError,
+  LlmRequestError,
+  LlmSetup,
+  LlmUnavailableError,
+  type LlmDelta,
+  type LlmEmbedded,
+  type LlmEmbedding,
+  type LlmErrorClass,
+  type LlmFinish,
+  type LlmOptions,
+  type LlmPrompt,
+  type LlmPromptMessage,
+  type LlmReply,
+  type LlmSetupOptions,
+  type LlmTextPart,
+  type LlmToolCallPart,
+} from '@leyyo/llm';
+
+/** Options an Ollama setup collects, by setup method. */
+export interface OllamaLlmSetupOptions extends LlmSetupOptions {
+  readonly ollama?: Partial<Config>;
+}
+
+/** The setup of `OllamaLlmModel`: `.llm(...)`, `.ollama({ host })`, `.attach()`. */
+export class OllamaLlmSetup extends LlmSetup<OllamaLlmModel, OllamaLlmSetupOptions> {
+  /**
+   * The options of the `Ollama` client, passed through: `host` (`http://127.0.0.1:11434` when
+   * not given), `headers` and `fetch`. Required, also as `.ollama({})`.
+   */
+  ollama(options: Partial<Config>): this {
+    return this.set('ollama', options);
+  }
+}
+
+/** Codes of Node.js for a server that cannot be reached or a connection that broke. */
+const NETWORK_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'ETIMEDOUT',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+  'UND_ERR_SOCKET',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+
+/**
+ * A model of Ollama, a local or self-hosted server: `OllamaLlmModel.create('local')
+ * .llm({ model: 'qwen2.5:1.5b', embeddingModel: 'all-minilm' }).ollama({ host:
+ * 'http://localhost:11434' }).attach()`.
+ *
+ * Differences from the other drivers:
+ * - Ollama has no tool choice. `none` sends no tools and `auto` the tools; `required` and
+ *   `{ name }` cannot be forced: the tools are sent (only the named one for `{ name }`) and the
+ *   system prompt asks the model to call one, which a small model may still ignore.
+ * - Structured output is the JSON schema in `format`.
+ * - Tool calls of older servers have no id; the driver makes one (`call_<n>`). A tool result is
+ *   given back with the tool's name (`tool_name`), the only link Ollama knows.
+ * - The library cancels only streams, all of them at once with `abort()`. The driver gives the
+ *   client a `fetch` that adds the signal of the current call, so each call is cancelled alone.
+ * - Thinking models keep their thinking out of the text; it is not returned.
+ */
+export class OllamaLlmModel extends LlmModel<Ollama> {
+  private readonly _config: Partial<Config>;
+  private readonly _signals = new AsyncLocalStorage<AbortSignal>();
+  private _calls = 0;
+
+  private constructor(
+    name: string | undefined,
+    options: LlmOptions | undefined,
+    config: Partial<Config>,
+  ) {
+    super('ollama', name, options);
+    this._config = config;
+  }
+
+  /** The setup of an Ollama model. */
+  static create(name?: string): OllamaLlmSetup {
+    return new OllamaLlmSetup(name, (o, n) => new OllamaLlmModel(n, o.llm, o.ollama ?? {}), [
+      'ollama',
+    ]);
+  }
+
+  protected open(): Promise<Ollama> {
+    const given = this._config.fetch;
+    const signals = this._signals;
+    const signalled: typeof fetch = (input, init) => {
+      const call = signals.getStore();
+      const own = init?.signal ?? undefined;
+      const signal =
+        call === undefined ? own : own === undefined ? call : AbortSignal.any([own, call]);
+      const options = signal === undefined ? init : { ...init, signal };
+      return (given ?? globalThis.fetch)(input, options);
+    };
+    return Promise.resolve(new Ollama({ ...this._config, fetch: signalled }));
+  }
+
+  protected shut(native: Ollama): Promise<void> {
+    native.abort();
+    return Promise.resolve();
+  }
+
+  protected async check(native: Ollama): Promise<void> {
+    await native.list();
+  }
+
+  protected async complete(native: Ollama, prompt: LlmPrompt): Promise<LlmReply> {
+    const response = await this._signals.run(prompt.signal, () =>
+      native.chat({ ...this._requestOf(prompt), stream: false }),
+    );
+    const content: (LlmTextPart | LlmToolCallPart)[] = [];
+    const text = response.message.content;
+    if (text !== '') {
+      content.push({ type: 'text', text });
+    }
+    content.push(...(response.message.tool_calls ?? []).map((c) => this._callOf(c)));
+    return this._replyOf(prompt, response, content);
+  }
+
+  protected async *streamReply(native: Ollama, prompt: LlmPrompt): AsyncIterable<LlmDelta> {
+    // The fetch of the client already carries prompt.signal; abort() in finally ends the request
+    // of a stream the caller stopped reading.
+    const stream = await this._signals.run(prompt.signal, () =>
+      native.chat({ ...this._requestOf(prompt), stream: true }),
+    );
+    try {
+      let text = '';
+      const calls: LlmToolCallPart[] = [];
+      let last: ChatResponse | undefined;
+      for await (const chunk of stream) {
+        const piece = chunk.message.content;
+        if (piece !== '') {
+          text += piece;
+          yield { type: 'text', text: piece };
+        }
+        calls.push(...(chunk.message.tool_calls ?? []).map((c) => this._callOf(c)));
+        last = chunk;
+      }
+      const content: (LlmTextPart | LlmToolCallPart)[] = [
+        ...(text === '' ? [] : [{ type: 'text', text } as const]),
+        ...calls,
+      ];
+      yield { type: 'reply', reply: this._replyOf(prompt, last, content) };
+    } finally {
+      stream.abort();
+    }
+  }
+
+  protected async embedTexts(native: Ollama, embedding: LlmEmbedding): Promise<LlmEmbedded> {
+    const response = await this._signals.run(embedding.signal, () =>
+      native.embed({
+        model: embedding.model,
+        input: [...embedding.inputs],
+        ...(embedding.dimensions === undefined ? {} : { dimensions: embedding.dimensions }),
+      }),
+    );
+    return {
+      model: response.model === '' ? embedding.model : response.model,
+      vectors: response.embeddings,
+      inputTokens: response.prompt_eval_count,
+    };
+  }
+
+  protected errorClassOf(e: unknown): LlmErrorClass | undefined {
+    if (typeof e !== 'object' || e === null) {
+      return undefined;
+    }
+    // The library does not export ResponseError; it is known by its name and status.
+    const { name, status_code: status } = e as { name?: unknown; status_code?: unknown };
+    if (name === 'ResponseError' && typeof status === 'number') {
+      if (status === 401 || status === 403) {
+        return LlmAuthenticationError;
+      }
+      if (status === 429) {
+        return LlmQuotaError;
+      }
+      if (status === 400 || status === 404 || status === 413 || status === 422) {
+        return LlmRequestError;
+      }
+      return status === 408 || status >= 500 ? LlmUnavailableError : undefined;
+    }
+    return this._isNetwork(e) ? LlmUnavailableError : undefined;
+  }
+
+  /** Whether the error, or one of its causes, is a failure of the network. */
+  private _isNetwork(e: object): boolean {
+    let current: unknown = e;
+    for (let depth = 0; depth < 5 && typeof current === 'object' && current !== null; depth++) {
+      const { code, name, message } = current as {
+        code?: unknown;
+        name?: unknown;
+        message?: unknown;
+      };
+      if (typeof code === 'string' && NETWORK_CODES.has(code)) {
+        return true;
+      }
+      if (name === 'TypeError' && message === 'fetch failed') {
+        return true;
+      }
+      current = (current as { cause?: unknown }).cause;
+    }
+    return false;
+  }
+
+  /** The chat request of Ollama, without `stream`. */
+  private _requestOf(prompt: LlmPrompt): ChatRequest {
+    const choice = prompt.toolChoice;
+    const tools =
+      choice === 'none'
+        ? []
+        : typeof choice === 'string'
+          ? prompt.tools
+          : prompt.tools.filter((t) => t.name === choice.name);
+    const forced =
+      choice === 'required'
+        ? 'You must answer by calling one of the tools.'
+        : typeof choice === 'object'
+          ? `You must answer by calling the tool ${choice.name}.`
+          : undefined;
+    const system = [prompt.system, forced].filter((s) => s !== undefined && s !== '').join('\n\n');
+    const options = {
+      ...(prompt.maxTokens === undefined ? {} : { num_predict: prompt.maxTokens }),
+      ...(prompt.temperature === undefined ? {} : { temperature: prompt.temperature }),
+      ...(prompt.topP === undefined ? {} : { top_p: prompt.topP }),
+      ...(prompt.stop.length === 0 ? {} : { stop: [...prompt.stop] }),
+    };
+    return {
+      model: prompt.model,
+      messages: [
+        ...(system === '' ? [] : [{ role: 'system', content: system }]),
+        ...prompt.messages.flatMap((m) => this._messagesOf(m)),
+      ],
+      ...(tools.length === 0
+        ? {}
+        : {
+            tools: tools.map((t): Tool => ({
+              type: 'function',
+              function: {
+                name: t.name,
+                description: t.description,
+                parameters: t.parameters ?? {
+                  type: 'object',
+                  properties: {},
+                },
+              },
+            })),
+          }),
+      ...(prompt.output === undefined ? {} : { format: prompt.output.schema }),
+      ...(Object.keys(options).length === 0 ? {} : { options }),
+    };
+  }
+
+  /** The messages of Ollama for a message: a tool message is one message per result. */
+  private _messagesOf(message: LlmPromptMessage): Message[] {
+    switch (message.role) {
+      case 'user': {
+        const images = message.content.filter((p) => p.type === 'image').map((p) => p.data);
+        return [
+          {
+            role: 'user',
+            content: message.content
+              .filter((p) => p.type === 'text')
+              .map((p) => p.text)
+              .join('\n'),
+            ...(images.length === 0 ? {} : { images }),
+          },
+        ];
+      }
+      case 'assistant': {
+        const calls = message.content.filter((p) => p.type === 'tool-call');
+        return [
+          {
+            role: 'assistant',
+            content: message.content
+              .filter((p) => p.type === 'text')
+              .map((p) => p.text)
+              .join(''),
+            ...(calls.length === 0
+              ? {}
+              : {
+                  tool_calls: calls.map((c) => ({
+                    function: { name: c.name, arguments: { ...c.input } },
+                  })),
+                }),
+          },
+        ];
+      }
+      case 'tool':
+        return message.content.map((r) => ({
+          role: 'tool',
+          tool_name: r.name,
+          content: r.isError === true ? `Error: ${r.output}` : r.output,
+        }));
+    }
+  }
+
+  /** A tool call of the answer, with the server's id or one made here. */
+  private _callOf(call: ToolCall): LlmToolCallPart {
+    const id = (call as { id?: unknown }).id;
+    const args: unknown = call.function.arguments;
+    return {
+      type: 'tool-call',
+      id: typeof id === 'string' && id !== '' ? id : `call_${String(++this._calls)}`,
+      name: call.function.name,
+      input:
+        typeof args === 'object' && args !== null && !Array.isArray(args)
+          ? (args as Record<string, unknown>)
+          : {},
+    };
+  }
+
+  /** The reply of the last message of a chat. */
+  private _replyOf(
+    prompt: LlmPrompt,
+    response: ChatResponse | undefined,
+    content: (LlmTextPart | LlmToolCallPart)[],
+  ): LlmReply {
+    return {
+      model: response === undefined || response.model === '' ? prompt.model : response.model,
+      content,
+      finish: this._finishOf(
+        response?.done_reason,
+        content.some((p) => p.type === 'tool-call'),
+      ),
+      usage: {
+        inputTokens: response?.prompt_eval_count ?? 0,
+        outputTokens: response?.eval_count ?? 0,
+      },
+    };
+  }
+
+  private _finishOf(reason: string | undefined, hasCalls: boolean): LlmFinish {
+    if (hasCalls) {
+      return 'tool-calls';
+    }
+    if (reason === undefined || reason === '' || reason === 'stop') {
+      return 'stop';
+    }
+    return reason === 'length' ? 'length' : 'other';
+  }
+}

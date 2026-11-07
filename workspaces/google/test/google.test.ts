@@ -1,0 +1,430 @@
+import { createServer, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import {
+  LlmAuthenticationError,
+  LlmProviderError,
+  LlmQuotaError,
+  LlmRequestError,
+  LlmUnavailableError,
+  llms,
+  type LlmChunk,
+} from '@leyyo/llm';
+import { llmSuite } from '@leyyo/llm/testing';
+import { GoogleLlmModel, genai } from '@leyyo/llm-google';
+
+const apiKey = process.env['GOOGLE_API_KEY'];
+const model = process.env['GOOGLE_MODEL'] ?? 'gemini-2.5-flash';
+const embeddingModel = process.env['GOOGLE_EMBEDDING_MODEL'] ?? 'gemini-embedding-001';
+
+describe.skipIf(apiKey === undefined)('[2] the shared suite on Google Gemini', () => {
+  llmSuite(2, {
+    attach: (name) =>
+      GoogleLlmModel.create(name)
+        .llm({ model, embeddingModel })
+        .google({ apiKey: apiKey ?? '' })
+        .attach(),
+  });
+});
+
+/** A request the fake server received. */
+interface Received {
+  readonly method: string;
+  readonly path: string;
+  readonly body: Record<string, unknown>;
+}
+
+/** Answers a request of the fake server. */
+type Handler = (request: Received, response: ServerResponse) => void;
+
+/** Sends JSON with a status. */
+const json = (response: ServerResponse, value: unknown, status = 200): void => {
+  response.statusCode = status;
+  response.setHeader('content-type', 'application/json');
+  response.end(JSON.stringify(value));
+};
+
+/** An answer of `generateContent` with one candidate. */
+const answerOf = (parts: unknown[], finishReason?: string): Record<string, unknown> => ({
+  candidates: [
+    { content: { role: 'model', parts }, ...(finishReason === undefined ? {} : { finishReason }) },
+  ],
+  usageMetadata: { promptTokenCount: 7, candidatesTokenCount: 4, thoughtsTokenCount: 2 },
+  modelVersion: 'gemini-2.5-flash-001',
+});
+
+describe('[3.1] Google Gemini', () => {
+  const received: Received[] = [];
+  let handler: Handler = (_request, response) => {
+    json(response, answerOf([{ text: 'Hello' }], 'STOP'));
+  };
+  let server: Server;
+  let url = '';
+
+  beforeAll(async () => {
+    server = createServer((request, response) => {
+      let body = '';
+      request.on('data', (chunk: Buffer) => {
+        body += chunk.toString();
+      });
+      request.on('end', () => {
+        const entry: Received = {
+          method: request.method ?? '',
+          path: request.url ?? '',
+          body: body === '' ? {} : (JSON.parse(body) as Record<string, unknown>),
+        };
+        received.push(entry);
+        handler(entry, response);
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  });
+
+  afterAll(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  afterEach(() => {
+    llms.$testReset();
+  });
+
+  /** An opened model on the fake server, or on another address. */
+  const opened = async (name: string, baseUrl = url): Promise<GoogleLlmModel> => {
+    const llm = GoogleLlmModel.create(name)
+      .llm({ model: 'gemini-2.5-flash', embeddingModel: 'gemini-embedding-001' })
+      .google({ apiKey: 'none', httpOptions: { baseUrl } })
+      .attach();
+    await llm.connect();
+    return llm;
+  };
+
+  it('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+    const llm = await opened('missing', 'http://127.0.0.1:1');
+    expect(llm.native).toBeInstanceOf(genai.GoogleGenAI);
+    expect(llm.tech).toBe('google');
+    await expect(llm.ping()).rejects.toThrow(LlmUnavailableError);
+    await expect(llm.chat({ messages: [{ role: 'user', content: 'Hello' }] })).rejects.toThrow(
+      LlmUnavailableError,
+    );
+  });
+
+  it('[3.1.2] maps the errors by their status and message', async () => {
+    const llm = await opened('errors');
+    const statuses: [number, string, unknown][] = [
+      [401, 'no', LlmAuthenticationError],
+      [403, 'no', LlmAuthenticationError],
+      [400, 'API key not valid. Please pass a valid API key.', LlmAuthenticationError],
+      [429, 'no', LlmQuotaError],
+      [400, 'no', LlmRequestError],
+      [404, 'no', LlmRequestError],
+      [500, 'no', LlmUnavailableError],
+      [503, 'no', LlmUnavailableError],
+      [409, 'no', LlmProviderError],
+    ];
+    for (const [status, message, errorClass] of statuses) {
+      handler = (_request, response) => {
+        json(response, { error: { code: status, message, status: 'X' } }, status);
+      };
+      await expect(llm.chat({ messages: [{ role: 'user', content: 'Hi' }] })).rejects.toThrow(
+        errorClass,
+      );
+    }
+    expect(llm.mapError(new genai.ApiError({ message: 'x', status: 408 }))).toBeInstanceOf(
+      LlmUnavailableError,
+    );
+    const reset = Object.assign(new Error('x'), { cause: { code: 'ECONNRESET' } });
+    expect(llm.mapError(reset)).toBeInstanceOf(LlmUnavailableError);
+    expect(llm.mapError('plain')).toBeInstanceOf(LlmProviderError);
+  });
+
+  it('[3.1.3] ping lists the models', async () => {
+    const llm = await opened('ping');
+    handler = (_request, response) => {
+      json(response, { models: [] });
+    };
+    await llm.ping();
+    expect(received.at(-1)?.method).toBe('GET');
+    expect(received.at(-1)?.path).toMatch(/\/models\?pageSize=1$/);
+  });
+
+  it('[3.1.4] maps the request: system, images, tool calls, tool results, options', async () => {
+    const llm = await opened('request');
+    handler = (_request, response) => {
+      json(response, answerOf([{ text: '{"city":"Paris"}' }], 'STOP'));
+    };
+    const response = await llm.chat({
+      system: 'Be exact.',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Look' },
+            { type: 'image', mediaType: 'image/png', data: 'AAAA' },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'text', text: 'Let me check.' },
+            { type: 'tool-call', id: 'call-1', name: 'get_weather', input: { city: 'Paris' } },
+            { type: 'tool-call', id: 'leyyo-call-9', name: 'get_weather', input: { city: 'Rome' } },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [
+            { type: 'tool-result', id: 'call-1', name: 'get_weather', output: 'sunny' },
+            {
+              type: 'tool-result',
+              id: 'leyyo-call-9',
+              name: 'get_weather',
+              output: 'down',
+              isError: true,
+            },
+          ],
+        },
+      ],
+      tools: [
+        {
+          name: 'get_weather',
+          description: 'The weather',
+          parameters: { type: 'object', properties: { city: { type: 'string' } } },
+        },
+      ],
+      toolChoice: 'required',
+      maxTokens: 50,
+      temperature: 0.2,
+      topP: 0.9,
+      stop: ['END'],
+      output: {
+        name: 'city',
+        schema: { type: 'object', properties: { city: { type: 'string' } } },
+      },
+    });
+    expect(response.output).toEqual({ city: 'Paris' });
+    expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 6 });
+    expect(response.model).toBe('gemini-2.5-flash-001');
+    const request = received.at(-1);
+    expect(request?.path).toMatch(/\/models\/gemini-2\.5-flash:generateContent$/);
+    expect(request?.body).toMatchObject({
+      systemInstruction: { parts: [{ text: 'Be exact.' }] },
+      generationConfig: {
+        maxOutputTokens: 50,
+        temperature: 0.2,
+        topP: 0.9,
+        stopSequences: ['END'],
+        responseMimeType: 'application/json',
+        responseJsonSchema: { type: 'object', properties: { city: { type: 'string' } } },
+      },
+      toolConfig: { functionCallingConfig: { mode: 'ANY' } },
+      tools: [
+        {
+          functionDeclarations: [
+            {
+              name: 'get_weather',
+              description: 'The weather',
+              parametersJsonSchema: { type: 'object', properties: { city: { type: 'string' } } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(request?.body['contents']).toEqual([
+      {
+        role: 'user',
+        parts: [{ text: 'Look' }, { inlineData: { mimeType: 'image/png', data: 'AAAA' } }],
+      },
+      {
+        role: 'model',
+        parts: [
+          { text: 'Let me check.' },
+          {
+            functionCall: { id: 'call-1', name: 'get_weather', args: { city: 'Paris' } },
+            thoughtSignature: 'skip_thought_signature_validator',
+          },
+          { functionCall: { name: 'get_weather', args: { city: 'Rome' } } },
+        ],
+      },
+      {
+        role: 'user',
+        parts: [
+          {
+            functionResponse: { id: 'call-1', name: 'get_weather', response: { output: 'sunny' } },
+          },
+          { functionResponse: { name: 'get_weather', response: { error: 'down' } } },
+        ],
+      },
+    ]);
+  });
+
+  it('[3.1.5] the tool choice of a name, auto and none', async () => {
+    const llm = await opened('choice');
+    handler = (_request, response) => {
+      json(response, answerOf([{ text: 'ok' }], 'STOP'));
+    };
+    const tools = [{ name: 'get_weather', description: 'The weather' }];
+    const messages = [{ role: 'user' as const, content: 'Hi' }];
+    await llm.chat({ messages, tools, toolChoice: { name: 'get_weather' } });
+    expect(received.at(-1)?.body['toolConfig']).toEqual({
+      functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['get_weather'] },
+    });
+    await llm.chat({ messages, tools, toolChoice: 'none' });
+    expect(received.at(-1)?.body['toolConfig']).toEqual({
+      functionCallingConfig: { mode: 'NONE' },
+    });
+    await llm.chat({ messages, tools });
+    expect(received.at(-1)?.body['toolConfig']).toEqual({
+      functionCallingConfig: { mode: 'AUTO' },
+    });
+    await llm.chat({ messages });
+    expect(received.at(-1)?.body['tools']).toBeUndefined();
+    expect(received.at(-1)?.body['toolConfig']).toBeUndefined();
+  });
+
+  it('[3.1.6] maps the answer: calls with and without ids, signatures, thoughts, finishes', async () => {
+    const llm = await opened('answer');
+    handler = (_request, response) => {
+      json(
+        response,
+        answerOf(
+          [
+            { text: 'thinking', thought: true },
+            {
+              functionCall: { id: 'g-1', name: 'get_weather', args: { city: 'Paris' } },
+              thoughtSignature: 'sig-1',
+            },
+            { functionCall: { name: 'get_weather', args: { city: 'Rome' } } },
+          ],
+          'STOP',
+        ),
+      );
+    };
+    const tools = [{ name: 'get_weather', description: 'The weather' }];
+    const response = await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], tools });
+    expect(response.finish).toBe('tool-calls');
+    expect(response.text).toBe('');
+    expect(response.toolCalls.map((c) => [c.id, c.input])).toEqual([
+      ['g-1', { city: 'Paris' }],
+      [expect.stringMatching(/^leyyo-call-\d+$/), { city: 'Rome' }],
+    ]);
+
+    // The signature of the call goes back with it.
+    handler = (_request, res) => {
+      json(res, answerOf([{ text: 'ok' }], 'STOP'));
+    };
+    await llm.chat({
+      messages: [
+        { role: 'user', content: 'Hi' },
+        response.message,
+        {
+          role: 'tool',
+          content: response.toolCalls.map((c) => ({
+            type: 'tool-result' as const,
+            id: c.id,
+            name: c.name,
+            output: 'sunny',
+          })),
+        },
+      ],
+      tools,
+    });
+    const contents = received.at(-1)?.body['contents'] as { parts: unknown[] }[];
+    expect(contents[1]?.parts[0]).toMatchObject({ thoughtSignature: 'sig-1' });
+
+    const finishes: [string | undefined, string][] = [
+      ['MAX_TOKENS', 'length'],
+      ['SAFETY', 'content-filter'],
+      ['MALFORMED_FUNCTION_CALL', 'other'],
+      ['STOP', 'stop'],
+      [undefined, 'stop'],
+    ];
+    for (const [reason, finish] of finishes) {
+      handler = (_request, res) => {
+        json(res, answerOf([{ text: 'Hel' }, { text: 'lo' }], reason));
+      };
+      const answer = await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
+      expect(answer.finish).toBe(finish);
+      expect(answer.text).toBe('Hello');
+    }
+
+    handler = (_request, res) => {
+      json(res, { promptFeedback: { blockReason: 'SAFETY' }, usageMetadata: {} });
+    };
+    const blocked = await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
+    expect(blocked.finish).toBe('content-filter');
+    expect(blocked.usage).toEqual({ inputTokens: 0, outputTokens: 0 });
+
+    handler = (_request, res) => {
+      json(res, { candidates: [] });
+    };
+    expect((await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] })).finish).toBe('other');
+  });
+
+  it('[3.1.7] streams text, tool calls and the usage', async () => {
+    const llm = await opened('stream');
+    handler = (request, response) => {
+      expect(request.path).toMatch(/:streamGenerateContent\?alt=sse$/);
+      response.setHeader('content-type', 'text/event-stream');
+      const chunk = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`;
+      response.write(
+        chunk({ candidates: [{ content: { role: 'model', parts: [{ text: 'Hel' }] } }] }),
+      );
+      response.write(
+        chunk({ candidates: [{ content: { role: 'model', parts: [{ text: 'lo' }] } }] }),
+      );
+      response.write(
+        chunk({
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [{ functionCall: { name: 'get_weather', args: { city: 'Paris' } } }],
+              },
+              finishReason: 'STOP',
+            },
+          ],
+          usageMetadata: { promptTokenCount: 9, candidatesTokenCount: 5 },
+          modelVersion: 'gemini-2.5-flash-001',
+        }),
+      );
+      response.end();
+    };
+    const chunks: LlmChunk[] = [];
+    const tools = [{ name: 'get_weather', description: 'The weather' }];
+    for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }], tools })) {
+      chunks.push(chunk);
+    }
+    const texts = chunks.filter((c) => c.type === 'text').map((c) => c.text);
+    expect(texts).toEqual(['Hel', 'lo']);
+    const last = chunks.at(-1);
+    expect(last?.type).toBe('done');
+    if (last?.type !== 'done') {
+      return;
+    }
+    expect(last.response.text).toBe('Hello');
+    expect(last.response.finish).toBe('tool-calls');
+    expect(last.response.usage).toEqual({ inputTokens: 9, outputTokens: 5 });
+    expect(last.response.model).toBe('gemini-2.5-flash-001');
+    expect(last.response.toolCalls.map((c) => c.input)).toEqual([{ city: 'Paris' }]);
+  });
+
+  it('[3.1.8] embeds texts in one batch request', async () => {
+    const llm = await opened('embed');
+    handler = (_request, response) => {
+      json(response, { embeddings: [{ values: [1, 0] }, { values: [0, 1] }] });
+    };
+    const response = await llm.embed({ inputs: ['a', 'b'], dimensions: 2 });
+    expect(response.vectors).toEqual([
+      [1, 0],
+      [0, 1],
+    ]);
+    expect(response.inputTokens).toBe(0);
+    const request = received.at(-1);
+    expect(request?.path).toMatch(/\/models\/gemini-embedding-001:batchEmbedContents$/);
+    const requests = request?.body['requests'] as Record<string, unknown>[];
+    expect(requests).toHaveLength(2);
+    expect(requests[0]).toMatchObject({ content: { parts: [{ text: 'a' }] } });
+    expect(JSON.stringify(requests[0])).toContain('"outputDimensionality":2');
+  });
+});

@@ -1,0 +1,359 @@
+import { randomUUID } from 'node:crypto';
+import { Mistral, type SDKOptions } from '@mistralai/mistralai';
+import type {
+  ChatCompletionRequest,
+  ContentChunk,
+  FunctionCall,
+  ToolCall,
+} from '@mistralai/mistralai/models/components';
+import {
+  ConnectionError,
+  InvalidRequestError,
+  MistralError,
+  RequestTimeoutError,
+  SDKValidationError,
+} from '@mistralai/mistralai/models/errors';
+import {
+  LlmAuthenticationError,
+  LlmModel,
+  LlmQuotaError,
+  LlmRequestError,
+  LlmSetup,
+  LlmUnavailableError,
+  type LlmDelta,
+  type LlmEmbedded,
+  type LlmEmbedding,
+  type LlmErrorClass,
+  type LlmFinish,
+  type LlmPrompt,
+  type LlmPromptMessage,
+  type LlmReply,
+  type LlmSetupOptions,
+  type LlmTextPart,
+  type LlmToolCallPart,
+} from '@leyyo/llm';
+
+/** Options a Mistral setup collects, by setup method. */
+export interface MistralLlmSetupOptions extends LlmSetupOptions {
+  readonly mistral?: SDKOptions;
+}
+
+/** The setup of `MistralLlmModel`: `.llm(...)`, `.mistral({ apiKey })`, `.attach()`. */
+export class MistralLlmSetup extends LlmSetup<MistralLlmModel, MistralLlmSetupOptions> {
+  /**
+   * The options of the `Mistral` client, passed through (`apiKey`, `server`, `serverURL`,
+   * `retryConfig`, ...); required.
+   */
+  mistral(options: SDKOptions): this {
+    return this.set('mistral', options);
+  }
+}
+
+/** A message of the Chat Completion API. */
+type MistralMessage = ChatCompletionRequest['messages'][number];
+
+/** A tool call while it streams in. */
+interface PendingCall {
+  id: string;
+  name: string;
+  arguments: string | Record<string, unknown>;
+}
+
+/** The id the SDK fills in for a tool call that came without one. */
+const MISSING_ID = 'null';
+
+const FINISHES: Readonly<Record<string, LlmFinish>> = {
+  stop: 'stop',
+  length: 'length',
+  model_length: 'length',
+  tool_calls: 'tool-calls',
+};
+
+/**
+ * A model of Mistral AI: `MistralLlmModel.create('chat').llm({ model: 'mistral-small-latest',
+ * embeddingModel: 'mistral-embed' }).mistral({ apiKey }).attach()`. It runs on the Chat
+ * Completion API of `@mistralai/mistralai`. Differences from OpenAI: `required` tool choice is
+ * sent as `any`; structured output is a `json_schema` response format with `schemaDefinition`;
+ * tool call arguments may arrive as JSON text or as an object; tool call ids missing from an
+ * answer are made up as 9 alphanumeric characters, the form Mistral takes back; thinking chunks
+ * of reasoning models are left out of the text; `dimensions` of an embedding is sent as
+ * `outputDimension`, which only some models take.
+ */
+export class MistralLlmModel extends LlmModel<Mistral> {
+  private readonly _clientOptions: SDKOptions;
+
+  private constructor(name: string | undefined, options: MistralLlmSetupOptions) {
+    super('mistral', name, options.llm);
+    this._clientOptions = options.mistral ?? {};
+  }
+
+  /** The setup of a Mistral model. */
+  static create(name?: string): MistralLlmSetup {
+    return new MistralLlmSetup(name, (o, n) => new MistralLlmModel(n, o), ['mistral']);
+  }
+
+  protected open(): Promise<Mistral> {
+    return Promise.resolve(new Mistral(this._clientOptions));
+  }
+
+  protected shut(): Promise<void> {
+    return Promise.resolve();
+  }
+
+  protected async check(native: Mistral): Promise<void> {
+    await native.models.list();
+  }
+
+  protected async complete(native: Mistral, prompt: LlmPrompt): Promise<LlmReply> {
+    const response = await native.chat.complete(this._requestOf(prompt), {
+      signal: prompt.signal,
+    });
+    const choice = response.choices[0];
+    const content: (LlmTextPart | LlmToolCallPart)[] = [];
+    const text = this._textOf(choice?.message?.content);
+    if (text !== '') {
+      content.push({ type: 'text', text });
+    }
+    for (const call of choice?.message?.toolCalls ?? []) {
+      content.push(this._callOf(call.id, call.function.name, call.function.arguments));
+    }
+    return {
+      model: response.model,
+      content,
+      finish: this._finishOf(choice?.finishReason),
+      usage: {
+        inputTokens: response.usage.promptTokens ?? 0,
+        outputTokens: response.usage.completionTokens ?? 0,
+      },
+    };
+  }
+
+  protected async *streamReply(native: Mistral, prompt: LlmPrompt): AsyncIterable<LlmDelta> {
+    const stream = await native.chat.stream(
+      { ...this._requestOf(prompt), stream: true },
+      { signal: prompt.signal },
+    );
+    let model = prompt.model;
+    let text = '';
+    let finish: string | null | undefined;
+    let usage = { inputTokens: 0, outputTokens: 0 };
+    const calls: PendingCall[] = [];
+    for await (const event of stream) {
+      const chunk = event.data;
+      model = chunk.model === '' ? model : chunk.model;
+      if (chunk.usage !== undefined) {
+        usage = {
+          inputTokens: chunk.usage.promptTokens ?? 0,
+          outputTokens: chunk.usage.completionTokens ?? 0,
+        };
+      }
+      const choice = chunk.choices[0];
+      if (choice === undefined) {
+        continue;
+      }
+      finish = choice.finishReason ?? finish;
+      const piece = this._textOf(choice.delta.content);
+      if (piece !== '') {
+        text += piece;
+        yield { type: 'text', text: piece };
+      }
+      for (const [position, delta] of (choice.delta.toolCalls ?? []).entries()) {
+        this._addDelta(calls, delta.index ?? position, delta);
+      }
+    }
+    const content: (LlmTextPart | LlmToolCallPart)[] = [
+      ...(text === '' ? [] : [{ type: 'text', text } as const]),
+      ...calls
+        .filter((c) => c.name !== '')
+        .map((c) => this._callOf(c.id === '' ? undefined : c.id, c.name, c.arguments)),
+    ];
+    yield { type: 'reply', reply: { model, content, finish: this._finishOf(finish), usage } };
+  }
+
+  protected async embedTexts(native: Mistral, embedding: LlmEmbedding): Promise<LlmEmbedded> {
+    const response = await native.embeddings.create(
+      {
+        model: embedding.model,
+        inputs: [...embedding.inputs],
+        ...(embedding.dimensions === undefined ? {} : { outputDimension: embedding.dimensions }),
+      },
+      { signal: embedding.signal },
+    );
+    const vectors = response.data
+      .map((d, position) => ({ index: d.index ?? position, embedding: d.embedding ?? [] }))
+      .sort((a, b) => a.index - b.index)
+      .map((d) => d.embedding);
+    return { model: response.model, vectors, inputTokens: response.usage.promptTokens ?? 0 };
+  }
+
+  protected errorClassOf(e: unknown): LlmErrorClass | undefined {
+    if (e instanceof ConnectionError || e instanceof RequestTimeoutError) {
+      return LlmUnavailableError;
+    }
+    if (e instanceof InvalidRequestError || e instanceof SDKValidationError) {
+      return LlmRequestError;
+    }
+    if (!(e instanceof MistralError)) {
+      return undefined;
+    }
+    const status = e.statusCode;
+    if (status === 401 || status === 403) {
+      return LlmAuthenticationError;
+    }
+    if (status === 429) {
+      return LlmQuotaError;
+    }
+    if (status === 400 || status === 404 || status === 413 || status === 422) {
+      return LlmRequestError;
+    }
+    return status === 408 || status >= 500 ? LlmUnavailableError : undefined;
+  }
+
+  /** The request of the Chat Completion API. */
+  private _requestOf(prompt: LlmPrompt): ChatCompletionRequest {
+    const system: MistralMessage[] =
+      prompt.system === undefined ? [] : [{ role: 'system', content: prompt.system }];
+    return {
+      model: prompt.model,
+      messages: [...system, ...prompt.messages.flatMap((m) => this._messagesOf(m))],
+      ...(prompt.tools.length === 0
+        ? {}
+        : {
+            tools: prompt.tools.map((t) => ({
+              type: 'function' as const,
+              function: {
+                name: t.name,
+                description: t.description,
+                parameters: t.parameters ?? { type: 'object', properties: {} },
+              },
+            })),
+            toolChoice: this._toolChoiceOf(prompt),
+          }),
+      ...(prompt.maxTokens === undefined ? {} : { maxTokens: prompt.maxTokens }),
+      ...(prompt.temperature === undefined ? {} : { temperature: prompt.temperature }),
+      ...(prompt.topP === undefined ? {} : { topP: prompt.topP }),
+      ...(prompt.stop.length === 0 ? {} : { stop: [...prompt.stop] }),
+      ...(prompt.output === undefined
+        ? {}
+        : {
+            responseFormat: {
+              type: 'json_schema',
+              jsonSchema: {
+                name: prompt.output.name,
+                schemaDefinition: prompt.output.schema,
+                strict: true,
+              },
+            },
+          }),
+    };
+  }
+
+  /** The messages of the API for a message: a tool message is one message per result. */
+  private _messagesOf(message: LlmPromptMessage): MistralMessage[] {
+    switch (message.role) {
+      case 'user':
+        return [
+          {
+            role: 'user',
+            content: message.content.map((p): ContentChunk =>
+              p.type === 'text'
+                ? { type: 'text', text: p.text }
+                : { type: 'image_url', imageUrl: `data:${p.mediaType};base64,${p.data}` },
+            ),
+          },
+        ];
+      case 'assistant': {
+        const text = message.content
+          .filter((p) => p.type === 'text')
+          .map((p) => p.text)
+          .join('');
+        const calls = message.content.filter((p) => p.type === 'tool-call');
+        return [
+          {
+            role: 'assistant',
+            content: text === '' ? null : text,
+            ...(calls.length === 0
+              ? {}
+              : {
+                  toolCalls: calls.map((c) => ({
+                    id: c.id,
+                    type: 'function',
+                    function: { name: c.name, arguments: JSON.stringify(c.input) },
+                  })),
+                }),
+          },
+        ];
+      }
+      case 'tool':
+        return message.content.map((r) => ({
+          role: 'tool',
+          toolCallId: r.id,
+          name: r.name,
+          content: r.isError === true ? `Error: ${r.output}` : r.output,
+        }));
+    }
+  }
+
+  private _toolChoiceOf(prompt: LlmPrompt): NonNullable<ChatCompletionRequest['toolChoice']> {
+    const choice = prompt.toolChoice;
+    if (typeof choice !== 'string') {
+      return { type: 'function', function: { name: choice.name } };
+    }
+    return choice === 'required' ? 'any' : choice;
+  }
+
+  /** Adds a streamed piece of a tool call to the calls collected so far. */
+  private _addDelta(calls: PendingCall[], index: number, delta: ToolCall): void {
+    const call = (calls[index] ??= { id: '', name: '', arguments: '' });
+    call.id = delta.id === undefined || delta.id === MISSING_ID ? call.id : delta.id;
+    call.name += delta.function.name;
+    const args = delta.function.arguments;
+    if (typeof args !== 'string') {
+      call.arguments = args;
+    } else if (typeof call.arguments === 'string') {
+      call.arguments += args;
+    }
+  }
+
+  /** The text of a message content: the string, or the text chunks joined. */
+  private _textOf(content: string | readonly ContentChunk[] | null | undefined): string {
+    if (typeof content === 'string') {
+      return content;
+    }
+    return (content ?? [])
+      .map((c) => (c.type === 'text' && 'text' in c && typeof c.text === 'string' ? c.text : ''))
+      .join('');
+  }
+
+  /** A tool call of the answer, its arguments parsed when they came as JSON text. */
+  private _callOf(
+    id: string | undefined,
+    name: string,
+    args: FunctionCall['arguments'],
+  ): LlmToolCallPart {
+    let input: Record<string, unknown> = {};
+    if (typeof args !== 'string') {
+      input = args;
+    } else {
+      try {
+        const parsed: unknown = JSON.parse(args === '' ? '{}' : args);
+        if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
+          input = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Arguments that are not JSON stay an empty object; the tool's own checks report it.
+      }
+    }
+    const callId = id === undefined || id === '' || id === MISSING_ID ? this._newCallId() : id;
+    return { type: 'tool-call', id: callId, name, input };
+  }
+
+  /** A tool call id of 9 letters and digits, the form Mistral takes back. */
+  private _newCallId(): string {
+    return randomUUID().replaceAll('-', '').slice(0, 9);
+  }
+
+  private _finishOf(reason: string | null | undefined): LlmFinish {
+    return FINISHES[reason ?? 'stop'] ?? 'other';
+  }
+}

@@ -1,0 +1,753 @@
+import { BaseError, DeveloperError } from '@leyyo/core';
+import {
+  LlmAuthenticationError,
+  LlmCancelledError,
+  LlmOutputError,
+  LlmProviderError,
+  LlmQuotaError,
+  LlmRequestError,
+  LlmStepLimitError,
+  LlmUnavailableError,
+  type LlmErrorClass,
+} from './errors.ts';
+import { LlmRoleItems } from './llm-role.ts';
+import { LlmToolModeItems } from './llm-tool-mode.ts';
+import { llmMetrics, type LlmOperation } from './metrics.ts';
+import type { LlmOptions } from './setup.ts';
+import type {
+  LlmChatRequest,
+  LlmChatResponse,
+  LlmChunk,
+  LlmDelta,
+  LlmEmbedding,
+  LlmEmbedRequest,
+  LlmEmbedResponse,
+  LlmImagePart,
+  LlmMessage,
+  LlmPrompt,
+  LlmPromptMessage,
+  LlmReply,
+  LlmRunRequest,
+  LlmRunResult,
+  LlmTextPart,
+  LlmTool,
+  LlmToolCall,
+  LlmToolCallPart,
+  LlmToolChoice,
+  LlmToolHandler,
+  LlmToolResultPart,
+  LlmUsage,
+} from './types.ts';
+
+const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
+const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
+const MAX_STEPS = 100;
+const DEFAULT_STEPS = 10;
+
+/** The error classes of the package; an error of them is never mapped again. */
+const OWN_ERRORS: readonly (abstract new (...args: never[]) => BaseError)[] = [
+  LlmUnavailableError,
+  LlmAuthenticationError,
+  LlmQuotaError,
+  LlmRequestError,
+  LlmProviderError,
+  LlmOutputError,
+  LlmStepLimitError,
+  LlmCancelledError,
+];
+
+/** The embeddings a driver gives back. */
+export interface LlmEmbedded {
+  /** The model that answered. */
+  readonly model: string;
+  /** One vector per input, in the order of the inputs. */
+  readonly vectors: readonly (readonly number[])[];
+  /** The tokens of the inputs; 0 when the provider does not say. */
+  readonly inputTokens: number;
+}
+
+/**
+ * A named model of an LLM provider: its client and the defaults of its calls. Drivers extend it;
+ * the lifecycle opens it at bootstrap and closes it at shutdown. The base checks every argument
+ * before the driver sees it, runs the tool loop of `run` and measures every call.
+ */
+export abstract class LlmModel<N = unknown> {
+  /** The name of the connection, unique among the LLM models of the process. */
+  readonly name: string;
+  /** The driver, e.g. `openai`. */
+  readonly tech: string;
+  /** Whether the provider makes embeddings; `embed` refuses to run when it does not. */
+  readonly hasEmbeddings: boolean = true;
+  private _native: N | undefined;
+  private readonly _options: LlmOptions;
+
+  /**
+   * Takes the driver, the name and the options of `.llm(...)`.
+   * @throws {DeveloperError} `leyyo.llm.invalid-name`, `leyyo.llm.invalid-options`.
+   */
+  protected constructor(tech: string, name: string | undefined, options: LlmOptions = {}) {
+    const given = name ?? 'default';
+    if (!NAME.test(given)) {
+      throw new DeveloperError('leyyo.llm.invalid-name', 'An LLM name is kebab-case', {
+        name: given,
+      });
+    }
+    for (const key of ['maxTokens', 'timeoutMs'] as const) {
+      const value = options[key];
+      if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
+        throw new DeveloperError('leyyo.llm.invalid-options', `${key} is a positive integer`, {
+          name: given,
+          [key]: value,
+        });
+      }
+    }
+    this.tech = tech;
+    this.name = given;
+    this._options = options;
+  }
+
+  /** The model of a chat that names none, when `.llm(...)` gave one. */
+  get model(): string | undefined {
+    return this._options.model;
+  }
+
+  /** The model of an embedding that names none, when `.llm(...)` gave one. */
+  get embeddingModel(): string | undefined {
+    return this._options.embeddingModel;
+  }
+
+  /**
+   * The client of the driver's library, for what Leyyo does not offer.
+   * @throws {DeveloperError} `leyyo.llm.not-connected` before `connect`.
+   */
+  get native(): N {
+    if (this._native === undefined) {
+      throw new DeveloperError(
+        'leyyo.llm.not-connected',
+        'The native client exists once the connection is open',
+        { llm: this.name },
+      );
+    }
+    return this._native;
+  }
+
+  /** Whether the connection is open. */
+  get isConnected(): boolean {
+    return this._native !== undefined;
+  }
+
+  /**
+   * Creates the client; the lifecycle calls it at bootstrap. It makes no call to the provider,
+   * so a provider that is down does not stop the start (`ping` checks it). Does nothing when it
+   * is open.
+   * @throws {LlmProviderError} and the other error classes, mapped from the library's error.
+   */
+  async connect(): Promise<void> {
+    if (this._native !== undefined) {
+      return;
+    }
+    await this._measured('connect', async () => {
+      try {
+        this._native = await this.open();
+      } catch (e) {
+        throw this.mapError(e, 'connect');
+      }
+    });
+  }
+
+  /**
+   * Closes the client; the lifecycle calls it at shutdown. Does nothing when it is closed.
+   * @throws {LlmProviderError} and the other error classes, mapped from the library's error.
+   */
+  async close(): Promise<void> {
+    const native = this._native;
+    if (native === undefined) {
+      return;
+    }
+    this._native = undefined;
+    try {
+      await this.shut(native);
+    } catch (e) {
+      throw this.mapError(e, 'close');
+    }
+  }
+
+  /**
+   * The health check: one cheap call that needs the provider to answer and to take the
+   * credentials, e.g. listing the models; never a chat.
+   * @throws {LlmUnavailableError} when the connection is not open, and the other error classes.
+   */
+  ping(): Promise<void> {
+    return this._measured('ping', () =>
+      this._call('ping', undefined, (native) => this.check(native)),
+    );
+  }
+
+  /**
+   * Sends a chat and waits for the whole answer.
+   * @throws {DeveloperError} `leyyo.llm.invalid-request`, `leyyo.llm.no-model`.
+   * @throws {LlmRequestError} for an unknown model or a prompt the model does not take.
+   * @throws {LlmOutputError} when structured output was asked and the answer is not JSON.
+   * @throws {LlmCancelledError} when the caller's signal aborted it.
+   */
+  chat(request: LlmChatRequest): Promise<LlmChatResponse> {
+    return this._measured('chat', async () => {
+      const prompt = this._promptOf(request);
+      const reply = await this._call('chat', request.signal, (native, signal) =>
+        this.complete(native, { ...prompt, signal }),
+      );
+      return this._responseOf(prompt, reply, 'chat');
+    });
+  }
+
+  /**
+   * Sends a chat and gives the answer as it comes: `text` chunks, then one `done` chunk with the
+   * whole answer. With `timeoutMs`, it waits that long for each chunk.
+   * @throws {DeveloperError} `leyyo.llm.invalid-request`, `leyyo.llm.no-model`.
+   * @yields {LlmChunk} The text as it comes, then the whole answer.
+   * @throws {LlmUnavailableError} and the other errors of `chat`, while iterating.
+   */
+  async *stream(request: LlmChatRequest): AsyncGenerator<LlmChunk, void, undefined> {
+    const startedAt = performance.now();
+    const prompt = this._promptOf(request);
+    const native = this._nativeOf('stream');
+    const idle = new AbortController();
+    const signal =
+      request.signal === undefined ? idle.signal : AbortSignal.any([request.signal, idle.signal]);
+    const timeoutMs = this._options.timeoutMs;
+    let timer: NodeJS.Timeout | undefined;
+    const arm = (): void => {
+      clearTimeout(timer);
+      if (timeoutMs !== undefined) {
+        timer = setTimeout(() => {
+          idle.abort();
+        }, timeoutMs);
+      }
+    };
+    let iterator: AsyncIterator<LlmDelta> | undefined;
+    try {
+      arm();
+      iterator = this.streamReply(native, { ...prompt, signal })[Symbol.asyncIterator]();
+      let reply: LlmReply | undefined;
+      for (;;) {
+        const next = await this._raced(iterator.next(), signal, 'stream', request.signal);
+        if (next.done === true) {
+          break;
+        }
+        arm();
+        if (next.value.type === 'text') {
+          if (next.value.text !== '') {
+            yield { type: 'text', text: next.value.text };
+          }
+        } else {
+          reply = next.value.reply;
+        }
+      }
+      if (reply === undefined) {
+        throw new LlmProviderError({ llm: this.name, op: 'stream', reason: 'no-answer' });
+      }
+      const response = this._responseOf(prompt, reply, 'stream');
+      llmMetrics.measured(this.name, 'stream', 'ok', (performance.now() - startedAt) / 1000);
+      yield { type: 'done', response };
+    } catch (e) {
+      llmMetrics.measured(this.name, 'stream', 'error', (performance.now() - startedAt) / 1000);
+      throw signal.aborted
+        ? this._abortedError('stream', request.signal)
+        : this.mapError(e, 'stream');
+    } finally {
+      clearTimeout(timer);
+      // Not awaited: a driver stuck in a call ends its return only when that call does.
+      iterator?.return?.().catch(() => undefined);
+    }
+  }
+
+  /**
+   * Runs a chat with tools until the model answers without calling one: every call of a tool
+   * with code (`execute`) runs, its result goes back to the model, and the next chat follows.
+   * A call of a tool without code ends the loop, for the application to answer. A forced tool
+   * (`required`, `{ name }`) is forced in the first chat only.
+   * @throws {DeveloperError} `leyyo.llm.invalid-request`, `leyyo.llm.no-model`.
+   * @throws {LlmStepLimitError} when the model still calls tools after `maxSteps` chats.
+   * @throws {LlmUnavailableError} and the other errors of `chat`.
+   */
+  async run(request: LlmRunRequest): Promise<LlmRunResult> {
+    const { maxSteps = DEFAULT_STEPS, tools: given, ...chat } = request;
+    if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > MAX_STEPS) {
+      throw this._invalid(`maxSteps is an integer from 1 to ${String(MAX_STEPS)}`);
+    }
+    const handlers = new Map<string, LlmToolHandler['execute']>();
+    const tools: LlmTool[] = given.map((t) => {
+      if ('execute' in t) {
+        if (typeof t.execute !== 'function') {
+          throw this._invalid(`the execute of the tool ${t.name} is not a function`);
+        }
+        handlers.set(t.name, t.execute);
+      }
+      return this._toolOf(t);
+    });
+    const messages: LlmMessage[] = [...request.messages];
+    const steps: LlmChatResponse[] = [];
+    let usage: LlmUsage = { inputTokens: 0, outputTokens: 0 };
+    for (let step = 0; step < maxSteps; step++) {
+      const toolChoice: LlmToolChoice | undefined =
+        step === 0 || chat.toolChoice === 'none' ? chat.toolChoice : 'auto';
+      const response = await this.chat({
+        ...chat,
+        ...(toolChoice === undefined ? {} : { toolChoice }),
+        tools,
+        messages,
+      });
+      steps.push(response);
+      messages.push(response.message);
+      usage = {
+        inputTokens: usage.inputTokens + response.usage.inputTokens,
+        outputTokens: usage.outputTokens + response.usage.outputTokens,
+      };
+      const calls = response.toolCalls;
+      if (calls.length === 0 || calls.some((c) => !handlers.has(c.name))) {
+        return { response, steps, messages, usage };
+      }
+      const results = await Promise.all(
+        calls.map((c) => this._runTool(c, handlers.get(c.name), request.signal)),
+      );
+      messages.push({ role: 'tool', content: results });
+    }
+    throw new LlmStepLimitError({ llm: this.name, op: 'run', maxSteps });
+  }
+
+  /**
+   * Turns texts into vectors.
+   * @throws {DeveloperError} `leyyo.llm.no-embeddings` when the provider makes none,
+   * `leyyo.llm.invalid-request`, `leyyo.llm.no-model`.
+   * @throws {LlmRequestError} for an unknown model.
+   * @throws {LlmCancelledError} when the caller's signal aborted it.
+   */
+  embed(request: LlmEmbedRequest): Promise<LlmEmbedResponse> {
+    return this._measured('embed', async () => {
+      if (!this.hasEmbeddings) {
+        throw new DeveloperError('leyyo.llm.no-embeddings', 'This LLM makes no embeddings', {
+          llm: this.name,
+          tech: this.tech,
+        });
+      }
+      const model = request.model ?? this._options.embeddingModel;
+      if (model === undefined || model === '') {
+        throw this._noModel('embeddingModel');
+      }
+      const { inputs, dimensions } = request;
+      if (!Array.isArray(inputs) || inputs.length === 0) {
+        throw this._invalid('inputs is a non-empty array');
+      }
+      if (!inputs.every((i) => typeof i === 'string' && i !== '')) {
+        throw this._invalid('every input is a non-empty text');
+      }
+      if (dimensions !== undefined && (!Number.isInteger(dimensions) || dimensions < 1)) {
+        throw this._invalid('dimensions is a positive integer');
+      }
+      const embedded = await this._call('embed', request.signal, (native, signal) =>
+        this.embedTexts(native, {
+          model,
+          inputs,
+          signal,
+          ...(dimensions === undefined ? {} : { dimensions }),
+        }),
+      );
+      if (embedded.vectors.length !== inputs.length) {
+        throw new LlmProviderError({
+          llm: this.name,
+          op: 'embed',
+          reason: 'vector-count',
+          expected: inputs.length,
+          actual: embedded.vectors.length,
+        });
+      }
+      llmMetrics.counted(this.name, embedded.model, 'input', embedded.inputTokens);
+      return {
+        model: embedded.model,
+        vectors: embedded.vectors,
+        inputTokens: embedded.inputTokens,
+      };
+    });
+  }
+
+  /**
+   * Turns an error of the library into an error class of the package, the original as its cause.
+   * An error of the package and an error of the platform that the driver does not map (a
+   * `DeveloperError`) come back as they are.
+   */
+  mapError(e: unknown, op = 'chat'): BaseError {
+    if (OWN_ERRORS.some((c) => e instanceof c)) {
+      return e as BaseError;
+    }
+    const cls = this.errorClassOf(e);
+    if (cls !== undefined) {
+      return cls.from(e, { llm: this.name, op });
+    }
+    return e instanceof BaseError ? e : LlmProviderError.from(e, { llm: this.name, op });
+  }
+
+  /** Creates the client of the library; no call to the provider. */
+  protected abstract open(): Promise<N>;
+  /** Closes the client of the library. */
+  protected abstract shut(native: N): Promise<void>;
+  /** One cheap call that needs the provider to answer and to take the credentials. */
+  protected abstract check(native: N): Promise<void>;
+  /** Sends a chat and gives the whole answer. */
+  protected abstract complete(native: N, prompt: LlmPrompt): Promise<LlmReply>;
+  /** Sends a chat and gives text as it comes, the whole answer last. */
+  protected abstract streamReply(native: N, prompt: LlmPrompt): AsyncIterable<LlmDelta>;
+  /** The error class of a library error; `undefined` for `LlmProviderError`. */
+  protected abstract errorClassOf(e: unknown): LlmErrorClass | undefined;
+
+  /**
+   * Turns texts into vectors; never called when `hasEmbeddings` is `false`, so such a driver
+   * rejects.
+   */
+  protected abstract embedTexts(native: N, embedding: LlmEmbedding): Promise<LlmEmbedded>;
+
+  /** @throws {LlmUnavailableError} when the connection is not open. */
+  private _nativeOf(op: string): N {
+    const native = this._native;
+    if (native === undefined) {
+      throw new LlmUnavailableError({ llm: this.name, op, reason: 'not-connected' });
+    }
+    return native;
+  }
+
+  /**
+   * Runs a call of the driver on the open client with a signal of the caller's signal and the
+   * timeout, mapping its errors.
+   * @throws {LlmUnavailableError} when the connection is not open or the call timed out.
+   * @throws {LlmCancelledError} when the caller's signal aborted it.
+   */
+  private async _call<T>(
+    op: string,
+    given: AbortSignal | undefined,
+    call: (native: N, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const native = this._nativeOf(op);
+    const controller = new AbortController();
+    const timeoutMs = this._options.timeoutMs;
+    const timer =
+      timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            controller.abort();
+          }, timeoutMs);
+    const signal =
+      given === undefined ? controller.signal : AbortSignal.any([given, controller.signal]);
+    try {
+      return await this._raced(call(native, signal), signal, op, given);
+    } catch (e) {
+      throw signal.aborted ? this._abortedError(op, given) : this.mapError(e, op);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /** The promise, or the error of the abort when the signal aborts first. */
+  private async _raced<T>(
+    work: Promise<T>,
+    signal: AbortSignal,
+    op: string,
+    given: AbortSignal | undefined,
+  ): Promise<T> {
+    if (signal.aborted) {
+      work.catch(() => undefined);
+      throw this._abortedError(op, given);
+    }
+    let onAbort: (() => void) | undefined;
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => {
+        reject(this._abortedError(op, given));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([work, aborted]);
+    } finally {
+      if (onAbort !== undefined) {
+        signal.removeEventListener('abort', onAbort);
+      }
+      work.catch(() => undefined);
+    }
+  }
+
+  /** The error of an aborted call: cancelled by the caller, or timed out. */
+  private _abortedError(op: string, given: AbortSignal | undefined): BaseError {
+    return given?.aborted === true
+      ? new LlmCancelledError({ llm: this.name, op })
+      : new LlmUnavailableError({ llm: this.name, op, timeoutMs: this._options.timeoutMs });
+  }
+
+  /** Runs an operation and measures it for `llmMetrics`: its count by result and its duration. */
+  private async _measured<T>(op: LlmOperation, work: () => Promise<T>): Promise<T> {
+    const startedAt = performance.now();
+    try {
+      const value = await work();
+      llmMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
+      return value;
+    } catch (e) {
+      llmMetrics.measured(this.name, op, 'error', (performance.now() - startedAt) / 1000);
+      throw e;
+    }
+  }
+
+  /** Runs one tool call, turning what it gave or threw into a result for the model. */
+  private async _runTool(
+    call: LlmToolCall,
+    execute: LlmToolHandler['execute'] | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<LlmToolResultPart> {
+    const base = { type: 'tool-result', id: call.id, name: call.name } as const;
+    try {
+      const value: unknown = await execute?.(call.input, {
+        call,
+        ...(signal === undefined ? {} : { signal }),
+      });
+      const output =
+        typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value);
+      return { ...base, output };
+    } catch (e) {
+      const output = e instanceof Error ? e.message : String(e);
+      return { ...base, output, isError: true };
+    }
+  }
+
+  /** The answer of the model, with its text, its tool calls and its structured output. */
+  private _responseOf(
+    prompt: Omit<LlmPrompt, 'signal'>,
+    reply: LlmReply,
+    op: string,
+  ): LlmChatResponse {
+    const content = reply.content;
+    const text = content
+      .filter((p): p is LlmTextPart => p.type === 'text')
+      .map((p) => p.text)
+      .join('');
+    const toolCalls = content
+      .filter((p): p is LlmToolCallPart => p.type === 'tool-call')
+      .map((p) => ({ id: p.id, name: p.name, input: p.input }));
+    llmMetrics.counted(this.name, reply.model, 'input', reply.usage.inputTokens);
+    llmMetrics.counted(this.name, reply.model, 'output', reply.usage.outputTokens);
+    const response: LlmChatResponse = {
+      model: reply.model,
+      message: { role: 'assistant', content },
+      text,
+      toolCalls,
+      finish: reply.finish,
+      usage: reply.usage,
+    };
+    if (prompt.output === undefined || toolCalls.length > 0) {
+      return response;
+    }
+    try {
+      return { ...response, output: JSON.parse(this._jsonOf(text)) as unknown };
+    } catch (e) {
+      throw LlmOutputError.from(e, {
+        llm: this.name,
+        op,
+        model: reply.model,
+        finish: reply.finish,
+      });
+    }
+  }
+
+  /** The JSON of a text, without a Markdown code fence some models wrap it in. */
+  private _jsonOf(text: string): string {
+    const fenced = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/.exec(text);
+    return fenced?.[1] ?? text;
+  }
+
+  /**
+   * Checks a chat request and fills in the defaults.
+   * @throws {DeveloperError} `leyyo.llm.invalid-request`, `leyyo.llm.no-model`.
+   */
+  private _promptOf(request: LlmChatRequest): Omit<LlmPrompt, 'signal'> {
+    const model = request.model ?? this._options.model;
+    if (model === undefined || model === '') {
+      throw this._noModel('model');
+    }
+    const { messages, system, maxTokens, temperature, topP, output } = request;
+    if (!Array.isArray(messages) || messages.length === 0) {
+      throw this._invalid('messages is a non-empty array');
+    }
+    const list: readonly LlmMessage[] = messages;
+    const prompted = list.map((m, index) => this._messageOf(m, index));
+    if (prompted[0]?.role !== 'user') {
+      throw this._invalid('the first message is from the user');
+    }
+    if (system !== undefined && typeof system !== 'string') {
+      throw this._invalid('system is a text');
+    }
+    const tools = (request.tools ?? []).map((t) => this._toolOf(t));
+    const names = new Set(tools.map((t) => t.name));
+    if (names.size !== tools.length) {
+      throw this._invalid('a tool name is given twice');
+    }
+    const toolChoice = request.toolChoice ?? (tools.length > 0 ? 'auto' : 'none');
+    if (typeof toolChoice === 'string') {
+      if (!(LlmToolModeItems as readonly string[]).includes(toolChoice)) {
+        throw this._invalid(`unknown tool choice ${toolChoice}`);
+      }
+      if (toolChoice === 'required' && tools.length === 0) {
+        throw this._invalid('a required tool call needs tools');
+      }
+    } else if (!names.has(toolChoice.name)) {
+      throw this._invalid(`the tool choice ${toolChoice.name} is not one of the tools`);
+    }
+    const tokens = maxTokens ?? this._options.maxTokens;
+    if (tokens !== undefined && (!Number.isInteger(tokens) || tokens < 1)) {
+      throw this._invalid('maxTokens is a positive integer');
+    }
+    if (
+      temperature !== undefined &&
+      (!Number.isFinite(temperature) || temperature < 0 || temperature > 2)
+    ) {
+      throw this._invalid('temperature is a number from 0 to 2');
+    }
+    if (topP !== undefined && (!Number.isFinite(topP) || topP <= 0 || topP > 1)) {
+      throw this._invalid('topP is a number above 0 up to 1');
+    }
+    const stop = request.stop ?? [];
+    if (!Array.isArray(stop) || !stop.every((s) => typeof s === 'string' && s !== '')) {
+      throw this._invalid('stop is an array of non-empty texts');
+    }
+    let spec: Required<NonNullable<LlmChatRequest['output']>> | undefined;
+    if (output !== undefined) {
+      const outputName = output.name ?? 'output';
+      if (!TOOL_NAME.test(outputName)) {
+        throw this._invalid('the output name is letters, digits, _ and -, at most 64');
+      }
+      if (!this._isSchema(output.schema)) {
+        throw this._invalid('the output schema is an object schema');
+      }
+      spec = { name: outputName, schema: output.schema };
+    }
+    return {
+      model,
+      messages: prompted,
+      tools,
+      toolChoice,
+      stop,
+      ...(system === undefined ? {} : { system }),
+      ...(tokens === undefined ? {} : { maxTokens: tokens }),
+      ...(temperature === undefined ? {} : { temperature }),
+      ...(topP === undefined ? {} : { topP }),
+      ...(spec === undefined ? {} : { output: spec }),
+    };
+  }
+
+  /**
+   * A message with its content as parts.
+   * @throws {DeveloperError} `leyyo.llm.invalid-request`.
+   */
+  private _messageOf(message: LlmMessage, index: number): LlmPromptMessage {
+    const at = `message ${String(index)}`;
+    const role = (message as { role?: unknown }).role;
+    if (!(LlmRoleItems as readonly unknown[]).includes(role)) {
+      throw this._invalid(`${at} has an unknown role`);
+    }
+    const content: unknown = message.content;
+    const parts: readonly unknown[] =
+      typeof content === 'string' ? [{ type: 'text', text: content }] : (content as unknown[]);
+    if (!Array.isArray(parts) || parts.length === 0) {
+      throw this._invalid(`${at} has no content`);
+    }
+    const allowed: Readonly<Record<string, readonly string[]>> = {
+      user: ['text', 'image'],
+      assistant: ['text', 'tool-call'],
+      tool: ['tool-result'],
+    };
+    for (const part of parts) {
+      const type = (part as { type?: unknown } | null)?.type;
+      if (typeof type !== 'string' || !(allowed[role as string] ?? []).includes(type)) {
+        throw this._invalid(`${at} has a part the ${String(role)} does not send`);
+      }
+      this._assertPart(part as Record<string, unknown>, at);
+    }
+    return { role, content: parts } as LlmPromptMessage;
+  }
+
+  /** @throws {DeveloperError} `leyyo.llm.invalid-request`. */
+  private _assertPart(part: Record<string, unknown>, at: string): void {
+    const isText = (v: unknown): v is string => typeof v === 'string';
+    switch (part['type']) {
+      case 'text':
+        if (!isText(part['text'])) {
+          throw this._invalid(`${at} has a text part without text`);
+        }
+        return;
+      case 'image': {
+        const image = part as unknown as LlmImagePart;
+        if (
+          !isText(image.data) ||
+          image.data === '' ||
+          !/^image\/[a-z0-9.+-]+$/.test(image.mediaType)
+        ) {
+          throw this._invalid(`${at} has an image without base64 data or an image media type`);
+        }
+        return;
+      }
+      case 'tool-call':
+        if (
+          !isText(part['id']) ||
+          !isText(part['name']) ||
+          typeof part['input'] !== 'object' ||
+          part['input'] === null
+        ) {
+          throw this._invalid(`${at} has a tool call without an id, a name or an input object`);
+        }
+        return;
+      default:
+        if (!isText(part['id']) || !isText(part['name']) || !isText(part['output'])) {
+          throw this._invalid(`${at} has a tool result without an id, a name or an output text`);
+        }
+    }
+  }
+
+  /**
+   * A tool without its code.
+   * @throws {DeveloperError} `leyyo.llm.invalid-request`.
+   */
+  private _toolOf(tool: LlmTool): LlmTool {
+    if (!TOOL_NAME.test(tool.name)) {
+      throw this._invalid('a tool name is letters, digits, _ and -, at most 64');
+    }
+    if (typeof tool.description !== 'string' || tool.description === '') {
+      throw this._invalid(`the tool ${tool.name} has no description`);
+    }
+    if (tool.parameters !== undefined && !this._isSchema(tool.parameters)) {
+      throw this._invalid(`the parameters of the tool ${tool.name} are not an object schema`);
+    }
+    return {
+      name: tool.name,
+      description: tool.description,
+      ...(tool.parameters === undefined ? {} : { parameters: tool.parameters }),
+    };
+  }
+
+  /** Whether the value is a JSON Schema of an object. */
+  private _isSchema(schema: unknown): boolean {
+    return (
+      typeof schema === 'object' &&
+      schema !== null &&
+      !Array.isArray(schema) &&
+      (schema as Record<string, unknown>)['type'] === 'object'
+    );
+  }
+
+  private _invalid(reason: string): DeveloperError {
+    return new DeveloperError('leyyo.llm.invalid-request', `Invalid LLM request: ${reason}`, {
+      llm: this.name,
+    });
+  }
+
+  private _noModel(option: 'model' | 'embeddingModel'): DeveloperError {
+    return new DeveloperError(
+      'leyyo.llm.no-model',
+      `The call names no model and .llm(...) gives no ${option}`,
+      { llm: this.name },
+    );
+  }
+}
