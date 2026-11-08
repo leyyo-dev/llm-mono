@@ -67,13 +67,15 @@ afterEach(() => {
 });
 
 describe('[3.1] pool', () => {
-  it('[3.1.1] finds an attached model by its name, `default` without one', () => {
-    const main = FakeLlm.create('main').fake({}).attach();
-    const unnamed = FakeLlm.create().fake({}).attach();
+  it('[3.1.1] finds an attached model by its name, `main` without one', () => {
+    const main = FakeLlm.create().fake({}).attach();
+    const chat = FakeLlm.create('chat').fake({}).attach();
+    expect(main.name).toBe('main');
     expect(llms.get('main')).toBe(main);
-    expect(llms.get()).toBe(unnamed);
+    expect(llms.get()).toBe(main);
+    expect(llms.get('chat')).toBe(chat);
     expect(llms.find('other')).toBeUndefined();
-    expect(llms.list()).toEqual([main, unnamed]);
+    expect(llms.list()).toEqual([main, chat]);
   });
 
   it('[3.1.2] get throws for a missing name', () => {
@@ -169,7 +171,7 @@ describe('[3.4] calls and errors', () => {
     llm.native.next = original;
     const error = await errorOf(llm.chat(HELLO));
     expect(error).toBeInstanceOf(LlmQuotaError);
-    expect((error as LlmQuotaError).params).toMatchObject({ llm: 'default', op: 'chat' });
+    expect((error as LlmQuotaError).params).toMatchObject({ llm: 'main', op: 'chat' });
     expect((error as LlmQuotaError).$causes).toContain(original);
   });
 

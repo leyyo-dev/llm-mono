@@ -30,7 +30,7 @@ type LlmAccessorDecorator<T> = <This>(
  * Injects an LLM model of the pool, read on every access, so the order of setup and
  * bootstrap does not matter: `@InjectLlm('summary') accessor llm!: LlmModel`, typed with
  * `@InjectLlm(OpenAiLlmModel, 'summary') accessor openai!: OpenAiLlmModel`. Without a name it is
- * `default`; a missing connection, or one of another class, throws on access.
+ * `main`; a missing connection, or one of another class, throws on access.
  */
 export const InjectLlm = injectLlmDef.factory(
   <M extends LlmModel = LlmModel>(

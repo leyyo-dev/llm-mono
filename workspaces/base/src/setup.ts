@@ -1,5 +1,5 @@
 import { attachGuard, DeveloperError } from '@leyyo/core';
-import type { LlmModel } from './model.ts';
+import { LLM_DEFAULT_NAME, type LlmModel } from './model.ts';
 import { llms, type LlmPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
@@ -76,7 +76,7 @@ export class LlmSetup<M extends LlmModel, O extends LlmSetupOptions> {
    */
   attach(): M {
     this._assertOpen();
-    const name = this._name ?? 'default';
+    const name = this._name ?? LLM_DEFAULT_NAME;
     attachGuard.check({ kind: 'LLM model', name, owner: '@leyyo/llm' });
     const given = this._required.filter((k) => Object.hasOwn(this._options, k));
     if (this._required.length > 0 && given.length === 0) {

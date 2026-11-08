@@ -1,5 +1,5 @@
 import { DeveloperError } from '@leyyo/core';
-import type { LlmModel } from './model.ts';
+import { LLM_DEFAULT_NAME, type LlmModel } from './model.ts';
 
 /**
  * A class of LLM models, abstract ones included. Only its prototype and name are needed, so
@@ -15,12 +15,12 @@ export interface LlmModelClass<M extends LlmModel> {
 /** The LLMs of the process, by name. */
 export interface LlmPool {
   /**
-   * The connection of the name (`default` when none is given).
+   * The connection of the name (`main` when none is given).
    * @throws {DeveloperError} `leyyo.llm.not-found` when there is none.
    */
   get(name?: string): LlmModel;
   /**
-   * The connection of the name, typed by its class (`default` when no name is given).
+   * The connection of the name, typed by its class (`main` when no name is given).
    * @throws {DeveloperError} `leyyo.llm.not-found` when there is none, `leyyo.llm.wrong-class`
    * when it is of another class.
    */
@@ -44,7 +44,7 @@ export class LlmPoolImpl implements LlmPool {
   get<M extends LlmModel>(cls: LlmModelClass<M>, name?: string): M;
   get<M extends LlmModel>(clsOrName?: string | LlmModelClass<M>, name?: string): LlmModel | M {
     const cls = typeof clsOrName === 'string' ? undefined : clsOrName;
-    const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? 'default';
+    const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? LLM_DEFAULT_NAME;
     const found = this._models.get(given);
     if (found === undefined) {
       throw new DeveloperError('leyyo.llm.not-found', 'No LLM of this name', {
@@ -61,7 +61,7 @@ export class LlmPoolImpl implements LlmPool {
     return found;
   }
 
-  find(name = 'default'): LlmModel | undefined {
+  find(name = LLM_DEFAULT_NAME): LlmModel | undefined {
     return this._models.get(name);
   }
 

@@ -66,6 +66,9 @@ export interface LlmEmbedded {
   readonly inputTokens: number;
 }
 
+/** The name of a model connection created without one, the same as every leyyo connection's. */
+export const LLM_DEFAULT_NAME = 'main';
+
 /**
  * A named model of an LLM provider: its client and the defaults of its calls. Drivers extend it;
  * the lifecycle opens it at bootstrap and closes it at shutdown. The base checks every argument
@@ -86,7 +89,7 @@ export abstract class LlmModel<N = unknown> {
    * @throws {DeveloperError} `leyyo.llm.invalid-name`, `leyyo.llm.invalid-options`.
    */
   protected constructor(tech: string, name: string | undefined, options: LlmOptions = {}) {
-    const given = name ?? 'default';
+    const given = name ?? LLM_DEFAULT_NAME;
     if (!NAME.test(given)) {
       throw new DeveloperError('leyyo.llm.invalid-name', 'An LLM name is kebab-case', {
         name: given,

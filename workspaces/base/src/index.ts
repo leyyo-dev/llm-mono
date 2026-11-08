@@ -33,7 +33,7 @@ export {
   type OperationResult,
   type TokenKind,
 } from './metrics.ts';
-export { LlmModel, type LlmEmbedded } from './model.ts';
+export { LLM_DEFAULT_NAME, LlmModel, type LlmEmbedded } from './model.ts';
 export { llms, type LlmModelClass, type LlmPool } from './pool.ts';
 export { LlmSetup, type LlmFactory, type LlmOptions, type LlmSetupOptions } from './setup.ts';
 export type {
