@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-openai",
-  "version": "4.1.4",
+  "version": "4.1.5",
   "description": "The OpenAI driver of the Leyyo LLM base, on openai: OpenAI and OpenAI-compatible servers",
   "keywords": [
     "leyyo",
@@ -55,11 +55,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.92",
+    "@leyyo/core": "^4.1.108",
     "@leyyo/llm": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.92",
+    "@leyyo/core": "^4.1.108",
     "@leyyo/llm": "*"
   },
   "dependencies": {

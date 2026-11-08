@@ -160,7 +160,7 @@ describe('[3.3] host', () => {
     await one.close();
   });
 
-  it('[3.3.2] a setup never attached stops the bootstrap', async () => {
+  it('[3.3.2] a setup left without attach() and its options stops the bootstrap', async () => {
     FakeLlm.create('lost');
     await expect(new LlmHost().connect()).rejects.toThrow(DeveloperError);
   });

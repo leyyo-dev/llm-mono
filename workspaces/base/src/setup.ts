@@ -77,6 +77,12 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
     this._name = name ?? LLM_DEFAULT_NAME;
     this._factory = { create };
     this._own = own;
+    attachGuard.check({
+      kind: 'LLM connection',
+      name: this._name,
+      owner: '@leyyo/llm',
+      skipCreator: true,
+    });
     modelPool.track(this);
   }
 
