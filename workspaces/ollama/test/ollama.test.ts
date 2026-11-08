@@ -1,6 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, envSource } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmCancelledError,
@@ -11,20 +12,20 @@ import {
   llms,
   type LlmChatResponse,
 } from '@leyyo/llm';
-import { llmSuite } from '@leyyo/llm/testing';
-import { OllamaLlmModel, ollama } from '@leyyo/llm-ollama';
+import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { LLM_OLLAMA_CONFIG, LlmOllama, ollama } from '@leyyo/llm-ollama';
 
-const url = process.env['OLLAMA_URL'];
-const model = process.env['OLLAMA_MODEL'] ?? 'qwen2.5:1.5b';
-const embeddingModel = process.env['OLLAMA_EMBEDDING_MODEL'] ?? 'all-minilm';
+// Runs against a server when LLM_OLLAMA_BASE_URL is set (`http://localhost:11434` of my-ollama);
+// skipped otherwise.
+const env = llmEnvOf('LLM_OLLAMA');
+const url = env['baseUrl'];
+const model = env['model'] ?? 'qwen2.5:1.5b';
+const embeddingModel = env['embeddingModel'] ?? 'all-minilm';
 
 describe.skipIf(url === undefined)('[2] the shared suite on Ollama', () => {
   llmSuite(2, {
     attach: (name) =>
-      OllamaLlmModel.create(name)
-        .llm({ model, embeddingModel })
-        .ollama({ host: url ?? '' })
-        .attach(),
+      LlmOllama.create(name).configure({ model, embeddingModel, baseUrl: url }).attach(),
   });
 });
 
@@ -126,22 +127,22 @@ describe('[3.1] Ollama', () => {
 
   afterEach(() => {
     llms.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
   });
 
   /** An attached, open model on the fake server. */
-  const opened = async (name: string, chatModel = 'qwen'): Promise<OllamaLlmModel> => {
-    const llm = OllamaLlmModel.create(name)
-      .llm({ model: chatModel, embeddingModel: 'minilm' })
-      .ollama({ host })
+  const opened = async (name: string, chatModel = 'qwen'): Promise<LlmOllama> => {
+    const llm = LlmOllama.create(name)
+      .configure({ model: chatModel, embeddingModel: 'minilm', baseUrl: host })
       .attach();
     await llm.connect();
     return llm;
   };
 
   it('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
-    const llm = OllamaLlmModel.create('down')
-      .llm({ model: 'qwen' })
-      .ollama({ host: 'http://127.0.0.1:1' })
+    const llm = LlmOllama.create('down')
+      .configure({ model: 'qwen', baseUrl: 'http://127.0.0.1:1' })
       .attach();
     await llm.connect();
     expect(llm.native).toBeInstanceOf(ollama.Ollama);
@@ -355,5 +356,29 @@ describe('[3.1] Ollama', () => {
     expect(closed).toContain('streamed');
     await llm.close();
     expect(llm.isConnected).toBe(false);
+  });
+
+  it('[3.1.9] reads LLM_OLLAMA_*; the API key joins the headers of .native()', async () => {
+    vi.stubEnv('LLM_OLLAMA_BASE_URL', host);
+    vi.stubEnv('LLM_OLLAMA_API_KEY', 'key-own');
+    vi.stubEnv('LLM_OLLAMA_MODEL', 'qwen');
+    const sent: Headers[] = [];
+    const llm = LlmOllama.create()
+      .configure(LLM_OLLAMA_CONFIG)
+      .native({
+        headers: { 'x-team': 'ai' },
+        fetch: (input, init) => {
+          sent.push(new Headers(init?.headers));
+          return fetch(input, init);
+        },
+      })
+      .attach();
+    config.load({ sources: [envSource()] });
+    expect(llm.$leyyo.options()).toMatchObject({ baseUrl: host, apiKey: 'key-own', model: 'qwen' });
+    await llm.connect();
+    await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
+    expect(sent.at(-1)?.get('authorization')).toBe('Bearer key-own');
+    expect(sent.at(-1)?.get('x-team')).toBe('ai');
+    expect(received.at(-1)?.path).toBe('/api/chat');
   });
 });

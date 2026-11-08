@@ -1,0 +1,76 @@
+<!-- prettier-ignore-start -->
+<!-- banner:start -->
+```text
+░██░██
+░██░██
+░██░██░█████████████   ░██████  ░█████████░██    ░██░██░████░███████
+░██░██░██   ░██   ░██░██████░██      ░███ ░██    ░██░███   ░██    ░██
+░██░██░██   ░██   ░██  ░███████    ░███   ░██    ░██░██    ░█████████
+░██░██░██   ░██   ░██ ░██   ░██  ░███     ░██   ░███░██    ░██
+░██░██░██   ░██   ░██  ░█████░██░█████████ ░█████░██░██     ░███████
+
+                                                  ░██
+
+ ░███████ ░████████  ░███████ ░████████  ░██████  ░██
+░██    ░██░██    ░██░██    ░██░██    ░██      ░██ ░██
+░██    ░██░██    ░██░█████████░██    ░██ ░███████ ░██
+░██    ░██░███   ░██░██       ░██    ░██░██   ░██ ░██
+ ░███████ ░██░█████  ░███████ ░██    ░██ ░█████░██░██
+          ░██
+          ░██
+```
+<!-- banner:end -->
+<!-- prettier-ignore-end -->
+
+🟩 leyyo
+🟩 llm
+🟩 ai
+🟩 azure
+🟩 azure-openai
+🟩 openai
+
+🟦 typescript
+
+🟥 x-be-component
+🟥 x-mr-child
+
+# @leyyo/llm-azure-openai
+
+The Azure OpenAI driver of `@leyyo/llm`: the OpenAI models of an Azure OpenAI resource, on the
+`AzureOpenAI` client of `@leyyo/llm-openai` (it installs no library).
+
+```ts
+import { LLM_AZURE_OPENAI_CONFIG, LlmAzureOpenai } from '@leyyo/llm-azure-openai';
+
+const main = LlmAzureOpenai.create().configure(LLM_AZURE_OPENAI_CONFIG).attach(); // LLM_AZURE_OPENAI_*
+const chat = LlmAzureOpenai.create('chat')
+  .configure({
+    endpoint: 'https://my-resource.openai.azure.com',
+    apiKey,
+    apiVersion: '2025-04-01-preview',
+    model: 'gpt-5-mini', // a deployment of the resource
+  })
+  .attach();
+```
+
+It is the OpenAI driver (`LlmAzureOpenai extends LlmOpenai`): the same Chat Completions API, with
+the API version in every request and the deployment in the path (`deployment`, or the model of the
+call). Microsoft Entra ID instead of an API key goes into `.native({ azureADTokenProvider })`. The
+client reads no environment variable itself; a missing API version or credential stops `connect`.
+Its config is its own, with no fallback to `LLM_OPENAI_*` (`dsr.5.7`).
+
+## Environment variables
+
+| Key                                | Type                 | Default    | Secret | Aliases                 |
+| ---------------------------------- | -------------------- | ---------- | ------ | ----------------------- |
+| `LLM_AZURE_OPENAI_API_KEY`         | text \| undefined    | (optional) | secret |                         |
+| `LLM_AZURE_OPENAI_ENDPOINT`        | text \| undefined    | (optional) |        | `AZURE_OPENAI_ENDPOINT` |
+| `LLM_AZURE_OPENAI_API_VERSION`     | text \| undefined    | (optional) |        | `OPENAI_API_VERSION`    |
+| `LLM_AZURE_OPENAI_DEPLOYMENT`      | text \| undefined    | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_BASE_URL`        | text \| undefined    | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_MODEL`           | text \| undefined    | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_EMBEDDING_MODEL` | text \| undefined    | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_MAX_TOKENS`      | integer \| undefined | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_TIMEOUT_MS`      | integer \| undefined | (optional) |        |                         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_AZURE_OPENAI_SUMMARY_API_KEY`). An application that gives options sets none of them.

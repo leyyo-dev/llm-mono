@@ -36,4 +36,45 @@
 
 # @leyyo/llm-google
 
-The Google driver of the Leyyo LLM base, on @google/genai: the Gemini API and Vertex AI
+The Google driver of `@leyyo/llm`, on `@google/genai`: the Gemini API and Vertex AI. Applications
+import the client from here (`genai`).
+
+```ts
+import { LLM_GOOGLE_CONFIG, LlmGoogle } from '@leyyo/llm-google';
+
+const main = LlmGoogle.create().configure(LLM_GOOGLE_CONFIG).attach(); // LLM_GOOGLE_*
+const gemini = LlmGoogle.create('gemini')
+  .configure({ apiKey, model: 'gemini-2.5-flash', embeddingModel: 'gemini-embedding-001' })
+  .attach();
+const vertex = LlmGoogle.create('vertex')
+  .configure({
+    isVertex: true,
+    project: 'my-project',
+    location: 'europe-west4',
+    model: 'gemini-2.5-pro',
+  })
+  .native({ googleAuthOptions: { keyFile } }) // the options of the GoogleGenAI client
+  .attach();
+```
+
+Vertex AI is a mode of the same client and the same models, so it is a field of this driver's
+config (`isVertex`), not a driver of its own. Tool results are `functionResponse` parts; Gemini
+gives no call id on older models, so the driver makes one. The output tokens include the thinking
+tokens; embeddings have no token count on the Gemini API. The Vertex AI flag is always given to
+the client, so it never reads `GOOGLE_GENAI_USE_VERTEXAI` itself.
+
+## Environment variables
+
+| Key                          | Type                 | Default    | Secret | Aliases                     |
+| ---------------------------- | -------------------- | ---------- | ------ | --------------------------- |
+| `LLM_GOOGLE_API_KEY`         | text \| undefined    | (optional) | secret |                             |
+| `LLM_GOOGLE_IS_VERTEX`       | boolean \| undefined | (optional) |        | `GOOGLE_GENAI_USE_VERTEXAI` |
+| `LLM_GOOGLE_PROJECT`         | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT`      |
+| `LLM_GOOGLE_LOCATION`        | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_LOCATION`     |
+| `LLM_GOOGLE_BASE_URL`        | text \| undefined    | (optional) |        |                             |
+| `LLM_GOOGLE_MODEL`           | text \| undefined    | (optional) |        |                             |
+| `LLM_GOOGLE_EMBEDDING_MODEL` | text \| undefined    | (optional) |        |                             |
+| `LLM_GOOGLE_MAX_TOKENS`      | integer \| undefined | (optional) |        |                             |
+| `LLM_GOOGLE_TIMEOUT_MS`      | integer \| undefined | (optional) |        |                             |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_GOOGLE_SUMMARY_API_KEY`). An application that gives options sets none of them.

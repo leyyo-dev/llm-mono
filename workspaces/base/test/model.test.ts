@@ -13,9 +13,12 @@ import {
   llms,
   type LlmChatRequest,
   type LlmChunk,
-  type LlmModel,
+  type LlmBase,
 } from '@leyyo/llm';
 import { FakeLibraryError, FakeLlm, OtherLlm, textReply } from './fake.ts';
+
+/** A config token; the fake driver has no config. */
+const FAKE_CONFIG = 'leyyo.llm.fake.FakeConfig';
 
 /** The key of a developer error, or `undefined` for anything else. */
 function codeOf(call: () => unknown): string | undefined {
@@ -53,8 +56,7 @@ async function chunksOf(stream: AsyncIterable<LlmChunk>): Promise<LlmChunk[]> {
 /** An open fake model with the default model `fake-1`. */
 async function opened(name?: string, timeoutMs?: number): Promise<FakeLlm> {
   const llm = FakeLlm.create(name)
-    .llm({ model: 'fake-1', ...(timeoutMs === undefined ? {} : { timeoutMs }) })
-    .fake({})
+    .configure({ model: 'fake-1', ...(timeoutMs === undefined ? {} : { timeoutMs }) })
     .attach();
   await llm.connect();
   return llm;
@@ -68,8 +70,8 @@ afterEach(() => {
 
 describe('[3.1] pool', () => {
   it('[3.1.1] finds an attached model by its name, `main` without one', () => {
-    const main = FakeLlm.create().fake({}).attach();
-    const chat = FakeLlm.create('chat').fake({}).attach();
+    const main = FakeLlm.create().configure({}).attach();
+    const chat = FakeLlm.create('chat').configure({}).attach();
     expect(main.name).toBe('main');
     expect(llms.get('main')).toBe(main);
     expect(llms.get()).toBe(main);
@@ -83,45 +85,60 @@ describe('[3.1] pool', () => {
   });
 
   it('[3.1.3] gets a model typed by its class, and checks the class', () => {
-    const main = FakeLlm.create('main').fake({}).attach();
+    const main = FakeLlm.create('main').configure({}).attach();
     expect(llms.get(FakeLlm, 'main')).toBe(main);
     expect(codeOf(() => llms.get(OtherLlm, 'main'))).toBe('leyyo.llm.wrong-class');
   });
 
   it('[3.1.4] refuses a second model of the same name', () => {
-    FakeLlm.create('main').fake({}).attach();
-    expect(codeOf(() => FakeLlm.create('main').fake({}).attach())).toBe('leyyo.llm.duplicate-name');
+    FakeLlm.create('main').configure({}).attach();
+    expect(codeOf(() => FakeLlm.create('main').configure({}).attach())).toBe(
+      'leyyo.llm.duplicate-name',
+    );
   });
 });
 
 describe('[3.2] setup', () => {
   it('[3.2.1] a setup is attached once', () => {
-    const setup = FakeLlm.create('a').fake({});
+    const setup = FakeLlm.create('a').configure({});
     setup.attach();
     expect(codeOf(() => setup.attach())).toBe('leyyo.llm.attached');
   });
 
   it('[3.2.2] each method is called once', () => {
-    expect(codeOf(() => FakeLlm.create('a').fake({}).fake({}))).toBe('leyyo.llm.repeated-option');
-    expect(codeOf(() => FakeLlm.create('b').llm({}).llm({}))).toBe('leyyo.llm.repeated-option');
+    expect(codeOf(() => FakeLlm.create('a').configure({}).configure({}))).toBe(
+      'leyyo.llm.repeated-option',
+    );
+    expect(codeOf(() => FakeLlm.create('b').native({}).native({}))).toBe(
+      'leyyo.llm.repeated-option',
+    );
   });
 
-  it("[3.2.3] exactly one of the driver's methods is required", () => {
-    expect(codeOf(() => FakeLlm.create('a').llm({}).attach())).toBe('leyyo.llm.missing-options');
-    expect(codeOf(() => FakeLlm.create('b').fake({}).other({}).attach())).toBe(
-      'leyyo.llm.conflicting-options',
+  it('[3.2.3] .configure() is required; .native() gives the library options under the options', () => {
+    expect(codeOf(() => FakeLlm.create('a').native({}).attach())).toBe('leyyo.llm.missing-options');
+    expect(codeOf(() => FakeLlm.create('b').configure(FAKE_CONFIG).attach())).toBe(
+      'leyyo.llm.no-config',
     );
-    const llm = FakeLlm.create('c').other({}).llm({ model: 'm', embeddingModel: 'e' }).attach();
-    expect(llm.options).toEqual({ other: {}, llm: { model: 'm', embeddingModel: 'e' } });
+    const llm = FakeLlm.create('c')
+      .native({ label: 'mine', model: 'native' })
+      .configure({ model: 'm', embeddingModel: 'e' })
+      .attach();
+    expect(llm.$leyyo.options()).toEqual({ model: 'm', embeddingModel: 'e' });
+    expect(llm.$leyyo.library).toEqual({ label: 'mine', model: 'native' });
     expect([llm.model, llm.embeddingModel]).toEqual(['m', 'e']);
+    expect(llm.libraryOptions()).toEqual({ label: 'mine', model: 'm' });
+    const plain = FakeLlm.create('d').configure({}).attach();
+    expect(plain.libraryOptions()).toEqual({ label: 'default' });
   });
 
   it('[3.2.4] a name is kebab-case; maxTokens and timeoutMs are positive integers', () => {
-    expect(codeOf(() => FakeLlm.create('Main').fake({}).attach())).toBe('leyyo.llm.invalid-name');
-    expect(codeOf(() => FakeLlm.create('a').llm({ maxTokens: 0 }).fake({}).attach())).toBe(
+    expect(codeOf(() => FakeLlm.create('Main').configure({}).attach())).toBe(
+      'leyyo.llm.invalid-name',
+    );
+    expect(codeOf(() => FakeLlm.create('a').configure({ maxTokens: 0 }).attach())).toBe(
       'leyyo.llm.invalid-options',
     );
-    expect(codeOf(() => FakeLlm.create('b').llm({ timeoutMs: 1.5 }).fake({}).attach())).toBe(
+    expect(codeOf(() => FakeLlm.create('b').configure({ timeoutMs: 1.5 }).attach())).toBe(
       'leyyo.llm.invalid-options',
     );
   });
@@ -129,8 +146,8 @@ describe('[3.2] setup', () => {
 
 describe('[3.3] host', () => {
   it('[3.3.1] opens every model at bootstrap and closes them at shutdown', async () => {
-    const one = FakeLlm.create('one').fake({}).attach();
-    const two = FakeLlm.create('two').fake({}).attach();
+    const one = FakeLlm.create('one').configure({}).attach();
+    const two = FakeLlm.create('two').configure({}).attach();
     const host = new LlmHost();
     await host.connect();
     expect([one.isConnected, two.isConnected]).toEqual([true, true]);
@@ -149,7 +166,7 @@ describe('[3.3] host', () => {
   });
 
   it('[3.3.3] a model that cannot open stops the bootstrap with a mapped error', async () => {
-    const llm = FakeLlm.create('broken').fake({}).attach();
+    const llm = FakeLlm.create('broken').configure({}).attach();
     llm.failOpen = new FakeLibraryError('other', 'refused');
     const error = await errorOf(new LlmHost().connect());
     expect(error).toBeInstanceOf(LlmProviderError);
@@ -159,10 +176,10 @@ describe('[3.3] host', () => {
 
 describe('[3.4] calls and errors', () => {
   it('[3.4.1] runs nothing before connect', async () => {
-    const llm = FakeLlm.create().llm({ model: 'm' }).fake({}).attach();
+    const llm = FakeLlm.create().configure({ model: 'm' }).attach();
     await expect(llm.chat(HELLO)).rejects.toThrow(LlmUnavailableError);
     await expect(chunksOf(llm.stream(HELLO))).rejects.toThrow(LlmUnavailableError);
-    expect(codeOf(() => llm.native)).toBe('leyyo.llm.not-connected');
+    expect(codeOf(() => llm.native)).toBe('leyyo.llm.not-open');
   });
 
   it('[3.4.2] maps the errors of the library, the original as the cause', async () => {
@@ -176,7 +193,7 @@ describe('[3.4] calls and errors', () => {
   });
 
   it('[3.4.3] an unknown error is LlmProviderError; an error of the platform stays', () => {
-    const llm = FakeLlm.create().fake({}).attach();
+    const llm = FakeLlm.create().configure({}).attach();
     expect(llm.mapError(new FakeLibraryError('other'))).toBeInstanceOf(LlmProviderError);
     const own = new LlmRequestError({ llm: 'x', op: 'y' });
     expect(llm.mapError(own)).toBe(own);
@@ -212,7 +229,7 @@ describe('[3.4] calls and errors', () => {
   });
 
   it('[3.4.6] the driver gets the defaults, the content as parts, the tool choice', async () => {
-    const llm = FakeLlm.create().llm({ model: 'fake-1', maxTokens: 50 }).fake({}).attach();
+    const llm = FakeLlm.create().configure({ model: 'fake-1', maxTokens: 50 }).attach();
     await llm.connect();
     await llm.chat({ ...HELLO, system: 'Be short', temperature: 0, topP: 0.5, stop: ['x'] });
     llm.native.replies.push(textReply('{}'));
@@ -412,7 +429,7 @@ describe('[3.6] tool loop', () => {
 
 describe('[3.7] embeddings', () => {
   it('[3.7.1] gives the vectors of the default embedding model', async () => {
-    const llm = FakeLlm.create().llm({ embeddingModel: 'emb' }).fake({}).attach();
+    const llm = FakeLlm.create().configure({ embeddingModel: 'emb' }).attach();
     await llm.connect();
     llm.native.vectors = [
       [1, 2],
@@ -431,23 +448,23 @@ describe('[3.7] embeddings', () => {
   });
 
   it('[3.7.2] a wrong number of vectors is LlmProviderError', async () => {
-    const llm = FakeLlm.create().llm({ embeddingModel: 'emb' }).fake({}).attach();
+    const llm = FakeLlm.create().configure({ embeddingModel: 'emb' }).attach();
     await llm.connect();
     llm.native.vectors = [[1]];
     await expect(llm.embed({ inputs: ['a', 'b'] })).rejects.toThrow(LlmProviderError);
   });
 
   it('[3.7.3] checks the request and whether the provider makes embeddings', async () => {
-    const llm = FakeLlm.create().llm({ embeddingModel: 'emb' }).fake({}).attach();
+    const llm = FakeLlm.create().configure({ embeddingModel: 'emb' }).attach();
     await llm.connect();
     expect(await keyOf(llm.embed({ inputs: [] }))).toBe('leyyo.llm.invalid-request');
     expect(await keyOf(llm.embed({ inputs: [''] }))).toBe('leyyo.llm.invalid-request');
     expect(await keyOf(llm.embed({ inputs: ['a'], dimensions: 0 }))).toBe(
       'leyyo.llm.invalid-request',
     );
-    const unnamed = FakeLlm.create('none').fake({}).attach();
+    const unnamed = FakeLlm.create('none').configure({}).attach();
     expect(await keyOf(unnamed.embed({ inputs: ['a'] }))).toBe('leyyo.llm.no-model');
-    const without = FakeLlm.create('without').fake({ hasEmbeddings: false }).attach();
+    const without = FakeLlm.create('without').configure({ hasEmbeddings: false }).attach();
     expect(await keyOf(without.embed({ model: 'x', inputs: ['a'] }))).toBe(
       'leyyo.llm.no-embeddings',
     );
@@ -456,7 +473,7 @@ describe('[3.7] embeddings', () => {
 
 describe('[3.8] checks of the request', () => {
   it('[3.8.1] a chat needs a model and messages starting from the user', async () => {
-    const unnamed = FakeLlm.create('none').fake({}).attach();
+    const unnamed = FakeLlm.create('none').configure({}).attach();
     expect(await keyOf(unnamed.chat(HELLO))).toBe('leyyo.llm.no-model');
     const llm = await opened();
     const invalid = (request: unknown): Promise<string | undefined> =>
@@ -539,14 +556,14 @@ describe('[3.9] injection', () => {
   it('[3.9.1] injects a model by its name and by its class', () => {
     @Injectable()
     class ChatService {
-      @InjectLlm() accessor main!: LlmModel;
-      @InjectLlm('summary') accessor summary!: LlmModel;
+      @InjectLlm() accessor main!: LlmBase;
+      @InjectLlm('summary') accessor summary!: LlmBase;
       @InjectLlm(FakeLlm, 'summary') accessor typed!: FakeLlm;
       @InjectLlm(OtherLlm, 'summary') accessor wrong!: OtherLlm;
     }
     const service = new ChatService();
-    const main = FakeLlm.create().fake({}).attach();
-    const summary = FakeLlm.create('summary').fake({}).attach();
+    const main = FakeLlm.create().configure({}).attach();
+    const summary = FakeLlm.create('summary').configure({}).attach();
     expect(service.main).toBe(main);
     expect(service.summary).toBe(summary);
     expect(service.typed).toBe(summary);

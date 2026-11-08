@@ -4,17 +4,17 @@ import {
   LlmRequestError,
   LlmUnavailableError,
   type LlmChatResponse,
-  type LlmModel,
+  type LlmBase,
   type LlmTool,
 } from '@leyyo/llm';
 
 /** What the suite runs on. */
 export interface LlmSuiteTarget {
   /**
-   * Creates an attached, unopened model whose `.llm(...)` names a small chat `model` (and an
+   * Creates an attached, unopened connection whose options name a small chat `model` (and an
    * `embeddingModel` when the provider makes embeddings); the name is unique per call.
    */
-  readonly attach: (name: string) => LlmModel;
+  readonly attach: (name: string) => LlmBase;
   /** A model name the provider does not have; `leyyo-no-such-model` by default. */
   readonly unknownModel?: string;
   /**
@@ -48,7 +48,7 @@ const ASK_WEATHER = 'What is the weather in Paris now? Use the get_weather tool.
 export function llmSuite(file: number, target: LlmSuiteTarget): void {
   const n = String(file);
   const suffix = `${String(process.pid)}-${String(Date.now())}`;
-  let llm: LlmModel;
+  let llm: LlmBase;
 
   /** `it` with the timeout of a remote model, skipped for a gap of the target. */
   const test =

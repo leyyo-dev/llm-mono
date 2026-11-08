@@ -24,4 +24,36 @@
 
 # @leyyo/llm-ollama
 
-The Ollama driver of the Leyyo LLM base, on ollama: local and self-hosted models
+The Ollama driver of `@leyyo/llm`, on `ollama`: local and self-hosted models. Applications import
+the library from here (`ollama`).
+
+```ts
+import { LLM_OLLAMA_CONFIG, LlmOllama } from '@leyyo/llm-ollama';
+
+const main = LlmOllama.create().configure(LLM_OLLAMA_CONFIG).attach(); // LLM_OLLAMA_*
+const local = LlmOllama.create('local')
+  .configure({
+    baseUrl: 'http://localhost:11434',
+    model: 'qwen2.5:1.5b',
+    embeddingModel: 'all-minilm',
+  })
+  .attach();
+```
+
+The address is `http://127.0.0.1:11434` when the options give none. `apiKey` is sent as a bearer
+token next to the headers of `.native(...)` (Ollama's cloud, a proxy), so the library never reads
+`OLLAMA_API_KEY`. Ollama has no tool choice: `required` and `{ name }` are asked for in the system
+prompt. Each call is cancelled alone through the `fetch` the driver gives the client.
+
+## Environment variables
+
+| Key                          | Type                 | Default    | Secret | Aliases |
+| ---------------------------- | -------------------- | ---------- | ------ | ------- |
+| `LLM_OLLAMA_BASE_URL`        | text \| undefined    | (optional) |        |         |
+| `LLM_OLLAMA_API_KEY`         | text \| undefined    | (optional) | secret |         |
+| `LLM_OLLAMA_MODEL`           | text \| undefined    | (optional) |        |         |
+| `LLM_OLLAMA_EMBEDDING_MODEL` | text \| undefined    | (optional) |        |         |
+| `LLM_OLLAMA_MAX_TOKENS`      | integer \| undefined | (optional) |        |         |
+| `LLM_OLLAMA_TIMEOUT_MS`      | integer \| undefined | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_OLLAMA_SUMMARY_API_KEY`). An application that gives options sets none of them.

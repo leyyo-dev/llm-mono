@@ -1,6 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, envSource } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -10,25 +11,23 @@ import {
   llms,
   type LlmChunk,
 } from '@leyyo/llm';
-import { llmSuite } from '@leyyo/llm/testing';
+import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
 import {
   ConnectionError,
   InvalidRequestError,
   RequestTimeoutError,
 } from '@mistralai/mistralai/models/errors';
-import { MistralLlmModel, mistral } from '@leyyo/llm-mistral';
+import { LLM_MISTRAL_CONFIG, LlmMistral, mistral } from '@leyyo/llm-mistral';
 
-const apiKey = process.env['MISTRAL_API_KEY'];
-const model = process.env['MISTRAL_MODEL'] ?? 'mistral-small-latest';
-const embeddingModel = process.env['MISTRAL_EMBEDDING_MODEL'] ?? 'mistral-embed';
+// Runs against Mistral when LLM_MISTRAL_API_KEY is set; skipped otherwise.
+const env = llmEnvOf('LLM_MISTRAL');
+const apiKey = env['apiKey'];
+const model = env['model'] ?? 'mistral-small-latest';
+const embeddingModel = env['embeddingModel'] ?? 'mistral-embed';
 
 describe.skipIf(apiKey === undefined)('[2] the shared suite on Mistral', () => {
   llmSuite(2, {
-    attach: (name) =>
-      MistralLlmModel.create(name)
-        .llm({ model, embeddingModel })
-        .mistral({ apiKey: apiKey ?? '' })
-        .attach(),
+    attach: (name) => LlmMistral.create(name).configure({ model, embeddingModel, apiKey }).attach(),
   });
 });
 
@@ -93,13 +92,20 @@ describe('[3.1] Mistral', () => {
 
   afterEach(() => {
     llms.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
   });
 
   /** An opened model on the fake server, or on another address. */
-  const opened = async (name: string, serverURL = url): Promise<MistralLlmModel> => {
-    const llm = MistralLlmModel.create(name)
-      .llm({ model: 'mistral-small-latest', embeddingModel: 'mistral-embed' })
-      .mistral({ apiKey: 'none', serverURL, retryConfig: { strategy: 'none' } })
+  const opened = async (name: string, baseUrl = url): Promise<LlmMistral> => {
+    const llm = LlmMistral.create(name)
+      .configure({
+        model: 'mistral-small-latest',
+        embeddingModel: 'mistral-embed',
+        apiKey: 'none',
+        baseUrl,
+      })
+      .native({ retryConfig: { strategy: 'none' } })
       .attach();
     await llm.connect();
     return llm;
@@ -426,5 +432,21 @@ describe('[3.1] Mistral', () => {
       path: '/v1/embeddings',
       body: { model: 'mistral-embed', input: ['a', 'b'], output_dimension: 2 },
     });
+  });
+
+  it('[3.1.9] reads LLM_MISTRAL_*, another name its own keys', () => {
+    vi.stubEnv('LLM_MISTRAL_API_KEY', 'key-main');
+    vi.stubEnv('LLM_MISTRAL_MODEL', 'mistral-large-latest');
+    vi.stubEnv('LLM_MISTRAL_CODE_API_KEY', 'key-code');
+    vi.stubEnv('LLM_MISTRAL_CODE_MODEL', 'codestral-latest');
+    const main = LlmMistral.create().configure(LLM_MISTRAL_CONFIG).attach();
+    const code = LlmMistral.create('code').configure(LLM_MISTRAL_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({
+      apiKey: 'key-main',
+      model: 'mistral-large-latest',
+    });
+    expect(code.$leyyo.options()).toMatchObject({ apiKey: 'key-code', model: 'codestral-latest' });
+    expect(code.model).toBe('codestral-latest');
   });
 });

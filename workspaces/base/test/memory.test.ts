@@ -1,13 +1,16 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { LlmRequestError, MemoryLlmModel, llms } from '@leyyo/llm';
+import { LlmRequestError, LlmMemory, llms } from '@leyyo/llm';
 import { llmSuite } from '@leyyo/llm/testing';
 
 describe('[6] the shared suite on the memory model', () => {
   llmSuite(6, {
     attach: (name) =>
-      MemoryLlmModel.create(name)
-        .llm({ model: 'memory', embeddingModel: 'memory-embed' })
-        .memory({ models: ['memory', 'memory-embed'] })
+      LlmMemory.create(name)
+        .configure({
+          model: 'memory',
+          embeddingModel: 'memory-embed',
+          models: ['memory', 'memory-embed'],
+        })
         .attach(),
   });
 });
@@ -18,8 +21,8 @@ describe('[6.3] memory model', () => {
   });
 
   /** An open memory model. */
-  const opened = async (): Promise<MemoryLlmModel> => {
-    const llm = MemoryLlmModel.create('mem').llm({ model: 'memory' }).memory().attach();
+  const opened = async (): Promise<LlmMemory> => {
+    const llm = LlmMemory.create('mem').configure({ model: 'memory' }).attach();
     await llm.connect();
     return llm;
   };
@@ -90,9 +93,8 @@ describe('[6.3] memory model', () => {
   });
 
   it('[6.3.3] refuses a model it does not answer as', async () => {
-    const llm = MemoryLlmModel.create('strict')
-      .llm({ model: 'm' })
-      .memory({ models: ['m'] })
+    const llm = LlmMemory.create('strict')
+      .configure({ model: 'm', models: ['m'] })
       .attach();
     await llm.connect();
     await expect(llm.embed({ model: 'other', inputs: ['a'] })).rejects.toThrow(LlmRequestError);

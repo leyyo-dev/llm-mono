@@ -1,7 +1,8 @@
 import { createServer, type IncomingHttpHeaders, type ServerHttp2Stream } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import { crc32 } from 'node:zlib';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, envSource, type DeveloperError } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -12,19 +13,31 @@ import {
   type LlmChatResponse,
   type LlmTool,
 } from '@leyyo/llm';
-import { llmSuite } from '@leyyo/llm/testing';
-import { BedrockLlmModel, bedrock } from '@leyyo/llm-bedrock';
+import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import {
+  LLM_BEDROCK_CONFIG,
+  LlmBedrock,
+  bedrock,
+  type LlmBedrockOptions,
+} from '@leyyo/llm-bedrock';
 
-const region = process.env['BEDROCK_REGION'];
-const model = process.env['BEDROCK_MODEL'] ?? 'amazon.nova-micro-v1:0';
-const embeddingModel = process.env['BEDROCK_EMBEDDING_MODEL'] ?? 'amazon.titan-embed-text-v2:0';
+// Runs against Bedrock when LLM_BEDROCK_REGION is set, with the credentials of
+// LLM_BEDROCK_ACCESS_KEY_ID and _SECRET_ACCESS_KEY or of the AWS SDK's default chain; skipped
+// otherwise.
+const env = llmEnvOf('LLM_BEDROCK');
 
-describe.skipIf(region === undefined)('[2] the shared suite on Amazon Bedrock', () => {
+describe.skipIf(env['region'] === undefined)('[2] the shared suite on Amazon Bedrock', () => {
   llmSuite(2, {
     attach: (name) =>
-      BedrockLlmModel.create(name)
-        .llm({ model, embeddingModel })
-        .bedrock({ region: region ?? '' })
+      LlmBedrock.create(name)
+        .configure({
+          model: env['model'] ?? 'amazon.nova-micro-v1:0',
+          embeddingModel: env['embeddingModel'] ?? 'amazon.titan-embed-text-v2:0',
+          region: env['region'],
+          accessKeyId: env['accessKeyId'],
+          secretAccessKey: env['secretAccessKey'],
+          sessionToken: env['sessionToken'],
+        })
         .attach(),
   });
 });
@@ -169,22 +182,27 @@ describe('[3.1] Amazon Bedrock', () => {
 
   afterEach(() => {
     llms.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
   });
 
   /** An open model on the fake Bedrock, or on another endpoint. */
   const opened = async (
     name: string,
-    options: Partial<bedrock.BedrockRuntimeClientConfig> = {},
-  ): Promise<BedrockLlmModel> => {
-    const llm = BedrockLlmModel.create(name)
-      .llm({ model: 'model-a', embeddingModel: 'amazon.titan-embed-text-v2:0' })
-      .bedrock({
+    options: Partial<LlmBedrockOptions> = {},
+    library: Partial<bedrock.BedrockRuntimeClientConfig> = {},
+  ): Promise<LlmBedrock> => {
+    const llm = LlmBedrock.create(name)
+      .configure({
+        model: 'model-a',
+        embeddingModel: 'amazon.titan-embed-text-v2:0',
         region: 'us-east-1',
         endpoint: url,
-        credentials: { accessKeyId: 'test', secretAccessKey: 'test' },
-        maxAttempts: 1,
+        accessKeyId: 'test',
+        secretAccessKey: 'test',
         ...options,
       })
+      .native({ maxAttempts: 1, ...library })
       .attach();
     await llm.connect();
     return llm;
@@ -243,11 +261,15 @@ describe('[3.1] Amazon Bedrock', () => {
 
   it('[3.1.3] ping resolves the credentials or the token', async () => {
     await (await opened('ping')).ping();
-    await (await opened('token', { token: { token: 'key' } })).ping();
-    const broken = await opened('broken', {
-      credentials: () =>
-        Promise.reject(Object.assign(new Error('none'), { name: 'CredentialsProviderError' })),
-    });
+    await (await opened('token', { apiKey: 'key' })).ping();
+    const broken = await opened(
+      'broken',
+      { accessKeyId: undefined, secretAccessKey: undefined },
+      {
+        credentials: () =>
+          Promise.reject(Object.assign(new Error('none'), { name: 'CredentialsProviderError' })),
+      },
+    );
     await expect(broken.ping()).rejects.toThrow(LlmAuthenticationError);
   });
 
@@ -450,5 +472,32 @@ describe('[3.1] Amazon Bedrock', () => {
     await expect(llm.embed({ model: 'other.embed', inputs: ['a'] })).rejects.toThrow(
       LlmRequestError,
     );
+  });
+
+  it('[3.1.9] reads LLM_BEDROCK_* and AWS_REGION; credentials need both keys', async () => {
+    vi.stubEnv('AWS_REGION', 'eu-central-1');
+    vi.stubEnv('LLM_BEDROCK_ACCESS_KEY_ID', 'AKIDTEST');
+    vi.stubEnv('LLM_BEDROCK_SECRET_ACCESS_KEY', 'secret');
+    vi.stubEnv('LLM_BEDROCK_MODEL', 'amazon.nova-lite-v1:0');
+    const llm = LlmBedrock.create().configure(LLM_BEDROCK_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(llm.$leyyo.options()).toMatchObject({
+      region: 'eu-central-1',
+      accessKeyId: 'AKIDTEST',
+      secretAccessKey: 'secret',
+      model: 'amazon.nova-lite-v1:0',
+    });
+    await llm.connect();
+    expect(await llm.native.config.region()).toBe('eu-central-1');
+    expect(await llm.native.config.credentials()).toMatchObject({ accessKeyId: 'AKIDTEST' });
+    await llm.close();
+    const partial = LlmBedrock.create('partial')
+      .configure({ region: 'us-east-1', accessKeyId: 'AKIDTEST' })
+      .attach();
+    const error = await partial.connect().then(
+      () => undefined,
+      (e: unknown) => e,
+    );
+    expect((error as DeveloperError).code).toBe('leyyo.llm.bedrock.partial-credentials');
   });
 });

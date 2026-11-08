@@ -1,10 +1,10 @@
 import { builtin, registry } from '@leyyo/core';
-import type { LlmModel } from './model.ts';
-import { llms, type LlmModelClass } from './pool.ts';
+import type { LlmBase } from './base.ts';
+import { llms, type LlmBaseClass } from './pool.ts';
 
 /** What `@InjectLlm` was given. */
 interface InjectLlmOptions {
-  readonly cls?: LlmModelClass<LlmModel>;
+  readonly cls?: LlmBaseClass<LlmBase>;
   readonly name?: string;
 }
 
@@ -15,7 +15,7 @@ const injectLlmDef = builtin('leyyo.llm.InjectLlm', () =>
     category: 'di',
     tags: ['llm'],
     replace: ({ cls, name }) => ({
-      get: (): LlmModel => (cls === undefined ? llms.get(name) : llms.get(cls, name)),
+      get: (): LlmBase => (cls === undefined ? llms.get(name) : llms.get(cls, name)),
     }),
   }),
 );
@@ -27,14 +27,14 @@ type LlmAccessorDecorator<T> = <This>(
 ) => ClassAccessorDecoratorResult<This, T>;
 
 /**
- * Injects an LLM model of the pool, read on every access, so the order of setup and
- * bootstrap does not matter: `@InjectLlm('summary') accessor llm!: LlmModel`, typed with
- * `@InjectLlm(OpenAiLlmModel, 'summary') accessor openai!: OpenAiLlmModel`. Without a name it is
+ * Injects an LLM connection of the pool, read on every access, so the order of setup and
+ * bootstrap does not matter: `@InjectLlm('summary') accessor llm!: LlmBase`, typed with
+ * `@InjectLlm(LlmOpenai, 'summary') accessor openai!: LlmOpenai`. Without a name it is
  * `main`; a missing connection, or one of another class, throws on access.
  */
 export const InjectLlm = injectLlmDef.factory(
-  <M extends LlmModel = LlmModel>(
-    clsOrName?: LlmModelClass<M> | string,
+  <M extends LlmBase = LlmBase>(
+    clsOrName?: LlmBaseClass<M> | string,
     name?: string,
   ): LlmAccessorDecorator<M> => {
     const options: InjectLlmOptions =

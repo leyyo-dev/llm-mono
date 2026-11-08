@@ -13,7 +13,7 @@ import {
 } from '@google/genai';
 import {
   LlmAuthenticationError,
-  LlmModel,
+  LlmBase,
   LlmQuotaError,
   LlmRequestError,
   LlmSetup,
@@ -23,31 +23,27 @@ import {
   type LlmEmbedding,
   type LlmErrorClass,
   type LlmFinish,
-  type LlmOptions,
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
-  type LlmSetupOptions,
+  type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
   type LlmUsage,
 } from '@leyyo/llm';
+import { LlmGoogleConfig, type LlmGoogleOptions } from './config/google.config.ts';
 
-/** Options a Google setup collects, by setup method. */
-export interface GoogleLlmSetupOptions extends LlmSetupOptions {
-  readonly google?: GoogleGenAIOptions;
-}
-
-/** The setup of `GoogleLlmModel`: `.llm(...)`, `.google({ apiKey })`, `.attach()`. */
-export class GoogleLlmSetup extends LlmSetup<GoogleLlmModel, GoogleLlmSetupOptions> {
-  /**
-   * The options of the `GoogleGenAI` client, passed through: the Gemini API with `apiKey`, or
-   * Vertex AI with `vertexai: true, project, location`. Required.
-   */
-  google(options: GoogleGenAIOptions): this {
-    return this.set('google', options);
-  }
-}
+/**
+ * The setup of `LlmGoogle`: `.configure(...)`, `.native(...)` with the options of the `GoogleGenAI`
+ * client (`googleAuthOptions`, `httpOptions`, `apiVersion`, ...; the fields of the options win),
+ * `.attach()`.
+ */
+export class LlmGoogleSetup extends LlmSetup<
+  LlmGoogle,
+  LlmGoogleOptions,
+  LlmGoogleOptions,
+  GoogleGenAIOptions
+> {}
 
 /** The finish reasons of Gemini that are not `stop`. */
 const FINISHES: Readonly<Record<string, LlmFinish>> = {
@@ -105,9 +101,10 @@ interface FinishState {
 }
 
 /**
- * A model of Google Gemini, on the Gemini API or on Vertex AI: `GoogleLlmModel.create('chat')
- * .llm({ model: 'gemini-2.5-flash', embeddingModel: 'gemini-embedding-001' }).google({ apiKey })
- * .attach()`, or `.google({ vertexai: true, project, location })` for Vertex AI.
+ * A model of Google Gemini, on the Gemini API or on Vertex AI:
+ * `LlmGoogle.create().configure(LLM_GOOGLE_CONFIG).attach()` reads `LLM_GOOGLE_*`,
+ * `.configure({ apiKey, model: 'gemini-2.5-flash', embeddingModel: 'gemini-embedding-001' })`
+ * takes the options, `.configure({ isVertex: true, project, location, model })` for Vertex AI.
  *
  * Differences from the OpenAI driver: the assistant is the `model` role and tool results are
  * `functionResponse` parts of a user turn, their output in `{ output }` (`{ error }` for a failed
@@ -119,32 +116,39 @@ interface FinishState {
  * call it has none for gets Gemini's skip signature. The output tokens include the thinking
  * tokens. Embeddings have no token count on the Gemini API (`inputTokens` is 0).
  */
-export class GoogleLlmModel extends LlmModel<GoogleGenAI> {
-  private readonly _clientOptions: GoogleGenAIOptions;
+export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
   private readonly _signatures = new Map<string, string>();
   private _callCount = 0;
 
   private constructor(
-    name: string | undefined,
-    options: LlmOptions | undefined,
-    client: GoogleGenAIOptions,
+    name: string,
+    settings: LlmSettings<LlmGoogleOptions, LlmGoogleOptions>,
+    library: GoogleGenAIOptions | undefined,
   ) {
-    super('google', name, options);
-    this._clientOptions = client;
+    super('google', name, settings, library);
   }
 
   /** The setup of a Google model. */
-  static create(name?: string): GoogleLlmSetup {
-    return new GoogleLlmSetup(
+  static create(name?: string): LlmGoogleSetup {
+    return new LlmGoogleSetup(
       name,
-      // attach() checks that .google(...) was called.
-      (o, n) => new GoogleLlmModel(n, o.llm, o.google ?? {}),
-      ['google'],
+      (settings, n, library) => new LlmGoogle(n, settings, library),
+      LlmGoogleConfig,
     );
   }
 
   protected open(): Promise<GoogleGenAI> {
-    return Promise.resolve(new GoogleGenAI(this._clientOptions));
+    const { apiKey, isVertex, project, location, baseUrl } = this.resolved();
+    const library = this.libraryOptionsOf<GoogleGenAIOptions>(
+      { apiKey, vertexai: isVertex, project, location },
+      { vertexai: false },
+    );
+    // The address goes into httpOptions, next to what `.native(...)` gave there.
+    const httpOptions =
+      baseUrl === undefined ? library.httpOptions : { ...library.httpOptions, baseUrl };
+    return Promise.resolve(
+      new GoogleGenAI({ ...library, ...(httpOptions === undefined ? {} : { httpOptions }) }),
+    );
   }
 
   protected shut(): Promise<void> {

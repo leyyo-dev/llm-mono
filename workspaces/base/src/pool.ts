@@ -1,11 +1,12 @@
-import { DeveloperError } from '@leyyo/core';
-import { LLM_DEFAULT_NAME, type LlmModel } from './model.ts';
+import { DeveloperError, type HookTransport, type TransportHookOptions } from '@leyyo/core';
+import { LLM_DEFAULT_NAME, type LlmBase } from './base.ts';
+import { llmHooks, type LlmHook } from './hooks.ts';
 
 /**
- * A class of LLM models, abstract ones included. Only its prototype and name are needed, so
+ * A class of LLM connections, abstract ones included. Only its prototype and name are needed, so
  * classes with a protected constructor (every driver) fit too.
  */
-export interface LlmModelClass<M extends LlmModel> {
+export interface LlmBaseClass<M extends LlmBase> {
   /** The prototype every connection of the class has. */
   readonly prototype: M;
   /** The class name, for messages. */
@@ -18,31 +19,40 @@ export interface LlmPool {
    * The connection of the name (`main` when none is given).
    * @throws {DeveloperError} `leyyo.llm.not-found` when there is none.
    */
-  get(name?: string): LlmModel;
+  get(name?: string): LlmBase;
   /**
    * The connection of the name, typed by its class (`main` when no name is given).
    * @throws {DeveloperError} `leyyo.llm.not-found` when there is none, `leyyo.llm.wrong-class`
    * when it is of another class.
    */
-  get<M extends LlmModel>(cls: LlmModelClass<M>, name?: string): M;
+  get<M extends LlmBase>(cls: LlmBaseClass<M>, name?: string): M;
   /** The connection of the name, or `undefined`. */
-  find(name?: string): LlmModel | undefined;
+  find(name?: string): LlmBase | undefined;
   /** Every connection, in the order they were attached. */
-  list(): LlmModel[];
-  /** Only for tests: forgets every connection and setup without closing them. */
+  list(): LlmBase[];
+  /**
+   * Attaches a hook that is told when a connection opens and closes (`docs/hooks.md` of
+   * leyyo/common-mono): an `LlmHook`, or a transport that sends its events on `llm.opened` and
+   * `llm.closed`. `options.digestKey` digests the secrets of the options (the API keys); without it
+   * they are left out. Only the application attaches.
+   * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package`.
+   */
+  hook(hookOrTransport: LlmHook | HookTransport, options?: TransportHookOptions): void;
+  /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
 }
 
 /** The pool with the methods the package uses itself; not exported from the package. */
 export class LlmPoolImpl implements LlmPool {
-  private readonly _models = new Map<string, LlmModel>();
+  private readonly _models = new Map<string, LlmBase>();
   private readonly _pending = new Set<object>();
 
   /** The connection of the name. */
-  get(name?: string): LlmModel;
+  get(name?: string): LlmBase;
   /** The connection of the name, typed by its class. */
-  get<M extends LlmModel>(cls: LlmModelClass<M>, name?: string): M;
-  get<M extends LlmModel>(clsOrName?: string | LlmModelClass<M>, name?: string): LlmModel | M {
+  get<M extends LlmBase>(cls: LlmBaseClass<M>, name?: string): M;
+  get<M extends LlmBase>(clsOrName?: string | LlmBaseClass<M>, name?: string): LlmBase | M {
     const cls = typeof clsOrName === 'string' ? undefined : clsOrName;
     const given = (typeof clsOrName === 'string' ? clsOrName : name) ?? LLM_DEFAULT_NAME;
     const found = this._models.get(given);
@@ -61,17 +71,22 @@ export class LlmPoolImpl implements LlmPool {
     return found;
   }
 
-  find(name = LLM_DEFAULT_NAME): LlmModel | undefined {
+  find(name = LLM_DEFAULT_NAME): LlmBase | undefined {
     return this._models.get(name);
   }
 
-  list(): LlmModel[] {
+  list(): LlmBase[] {
     return [...this._models.values()];
+  }
+
+  hook(hookOrTransport: LlmHook | HookTransport, options?: TransportHookOptions): void {
+    llmHooks.add(hookOrTransport, options);
   }
 
   $testReset(): void {
     this._models.clear();
     this._pending.clear();
+    llmHooks.$testReset();
   }
 
   /** Remembers a setup until it is attached. */
@@ -79,11 +94,16 @@ export class LlmPoolImpl implements LlmPool {
     this._pending.add(setup);
   }
 
+  /** Forgets a setup that was built outside the pool (`LlmSetup.$leyyo.build()`). */
+  untrack(setup: object): void {
+    this._pending.delete(setup);
+  }
+
   /**
    * Adds an attached connection.
    * @throws {DeveloperError} `leyyo.llm.duplicate-name`.
    */
-  add(setup: object, model: LlmModel): void {
+  add(setup: object, model: LlmBase): void {
     this._pending.delete(setup);
     if (this._models.has(model.name)) {
       throw new DeveloperError(

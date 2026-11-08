@@ -9,7 +9,7 @@ import type {
 import { DeveloperError } from '@leyyo/core';
 import {
   LlmAuthenticationError,
-  LlmModel,
+  LlmBase,
   LlmQuotaError,
   LlmRequestError,
   LlmSetup,
@@ -21,13 +21,14 @@ import {
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
-  type LlmSetupOptions,
+  type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
   type LlmUsage,
 } from '@leyyo/llm';
+import { LlmAnthropicConfig, type LlmAnthropicOptions } from './config/anthropic.config.ts';
 
-/** The most tokens of an answer when neither the call nor `.llm(...)` gives `maxTokens`. */
+/** The most tokens of an answer when neither the call nor the options give `maxTokens`. */
 const DEFAULT_MAX_TOKENS = 4096;
 
 /** The media types of the images Anthropic takes. */
@@ -58,49 +59,69 @@ interface PendingBlock {
   json: string;
 }
 
-/** Options an Anthropic setup collects, by setup method. */
-export interface AnthropicLlmSetupOptions extends LlmSetupOptions {
-  readonly anthropic?: ClientOptions;
-}
-
-/** The setup of `AnthropicLlmModel`: `.llm(...)`, `.anthropic({ apiKey })`, `.attach()`. */
-export class AnthropicLlmSetup extends LlmSetup<AnthropicLlmModel, AnthropicLlmSetupOptions> {
-  /** The options of the `Anthropic` client, passed through; required. */
-  anthropic(options: ClientOptions): this {
-    return this.set('anthropic', options);
-  }
-}
+/**
+ * The setup of `LlmAnthropic`: `.configure(...)`, `.native(...)` with the options of the
+ * `Anthropic` client (`authToken`, `maxRetries`, `fetch`, `defaultHeaders`, ...; the API key and
+ * the address of the options win), `.attach()`.
+ */
+export class LlmAnthropicSetup extends LlmSetup<
+  LlmAnthropic,
+  LlmAnthropicOptions,
+  LlmAnthropicOptions,
+  ClientOptions
+> {}
 
 /**
- * A model of Anthropic (Claude): `AnthropicLlmModel.create('chat').llm({ model:
- * 'claude-haiku-5-5' }).anthropic({ apiKey }).attach()`. It runs on the Messages API.
+ * A model of Anthropic (Claude): `LlmAnthropic.create().configure(LLM_ANTHROPIC_CONFIG).attach()`
+ * reads `LLM_ANTHROPIC_*`, `.configure({ apiKey, model: 'claude-haiku-5-5' })` takes the options.
+ * It runs on the Messages API. The client never reads an environment variable itself: what the
+ * options and `.native(...)` leave out is `null` for it.
  *
  * Differences from the other drivers:
  * - Anthropic makes no embeddings: `hasEmbeddings` is `false`, `embed` refuses.
- * - The API needs a limit of the answer: `maxTokens` is 4096 when neither the call nor
- *   `.llm(...)` gives one.
+ * - The API needs a limit of the answer: `maxTokens` is 4096 when neither the call nor the
+ *   options give one.
  * - Tool results go back as a `user` message of `tool_result` blocks; neighbouring messages of
  *   the same role are joined into one.
  * - Structured output uses `output_config.format` (`json_schema`); the output name is not sent.
  * - A `temperature` above 1 is refused by the API (`LlmRequestError`).
  * - The input tokens include the tokens written to and read from the prompt cache.
  */
-export class AnthropicLlmModel extends LlmModel<Anthropic> {
+export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
   override readonly hasEmbeddings: boolean = false;
-  private readonly _clientOptions: ClientOptions;
 
-  private constructor(name: string | undefined, options: AnthropicLlmSetupOptions) {
-    super('anthropic', name, options.llm);
-    this._clientOptions = options.anthropic ?? {};
+  private constructor(
+    name: string,
+    settings: LlmSettings<LlmAnthropicOptions, LlmAnthropicOptions>,
+    library: ClientOptions | undefined,
+  ) {
+    super('anthropic', name, settings, library);
   }
 
   /** The setup of an Anthropic model. */
-  static create(name?: string): AnthropicLlmSetup {
-    return new AnthropicLlmSetup(name, (o, n) => new AnthropicLlmModel(n, o), ['anthropic']);
+  static create(name?: string): LlmAnthropicSetup {
+    return new LlmAnthropicSetup(
+      name,
+      (settings, n, library) => new LlmAnthropic(n, settings, library),
+      LlmAnthropicConfig,
+    );
   }
 
   protected open(): Promise<Anthropic> {
-    return Promise.resolve(new Anthropic(this._clientOptions));
+    const { apiKey, baseUrl } = this.resolved();
+    const library = this.libraryOptionsOf<ClientOptions>(
+      { apiKey, baseURL: baseUrl },
+      { baseURL: null },
+    );
+    // `null` keeps the client from reading ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN; it takes
+    // one credential, so the one `.native(...)` did not give stays out.
+    return Promise.resolve(
+      new Anthropic({
+        ...library,
+        apiKey: library.apiKey ?? null,
+        authToken: library.apiKey == null ? (library.authToken ?? null) : null,
+      }),
+    );
   }
 
   protected shut(): Promise<void> {

@@ -1,10 +1,4 @@
-import OpenAI, {
-  APIConnectionError,
-  APIError,
-  AzureOpenAI,
-  type AzureClientOptions,
-  type ClientOptions,
-} from 'openai';
+import OpenAI, { APIConnectionError, APIError, type ClientOptions } from 'openai';
 import type {
   ChatCompletionContentPart,
   ChatCompletionCreateParamsNonStreaming,
@@ -13,7 +7,7 @@ import type {
 } from 'openai/resources/chat/completions';
 import {
   LlmAuthenticationError,
-  LlmModel,
+  LlmBase,
   LlmQuotaError,
   LlmRequestError,
   LlmSetup,
@@ -23,40 +17,26 @@ import {
   type LlmEmbedding,
   type LlmErrorClass,
   type LlmFinish,
-  type LlmOptions,
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
-  type LlmSetupOptions,
+  type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
 } from '@leyyo/llm';
 
-/** Options an OpenAI setup collects, by setup method. */
-export interface OpenAiLlmSetupOptions extends LlmSetupOptions {
-  readonly openai?: ClientOptions;
-  readonly azure?: AzureClientOptions;
-}
+import { LlmOpenaiConfig, type LlmOpenaiOptions } from './config/openai.config.ts';
 
 /**
- * The setup of `OpenAiLlmModel`: `.llm(...)`, `.openai({ apiKey })` or `.azure({ endpoint,
- * apiKey, apiVersion })`, `.attach()`.
+ * The setup of `LlmOpenai` (and of a driver on its protocol): `.configure(...)`, `.native(...)`
+ * with the options of the `OpenAI` client (`maxRetries`, `fetch`, `defaultHeaders`, ...; the API
+ * key, the address, the organization and the project of the options win), `.attach()`.
  */
-export class OpenAiLlmSetup extends LlmSetup<OpenAiLlmModel, OpenAiLlmSetupOptions> {
-  /**
-   * The options of the `OpenAI` client, passed through: OpenAI itself, or any server with the
-   * OpenAI chat API through `baseURL` (vLLM, LM Studio, Groq, DeepSeek, ...). One of
-   * `.openai(...)` and `.azure(...)` is required.
-   */
-  openai(options: ClientOptions): this {
-    return this.set('openai', options);
-  }
-
-  /** The options of the `AzureOpenAI` client, passed through, for Azure OpenAI. */
-  azure(options: AzureClientOptions): this {
-    return this.set('azure', options);
-  }
-}
+export class LlmOpenaiSetup<
+  D extends LlmOpenai = LlmOpenai,
+  O extends LlmOpenaiOptions = LlmOpenaiOptions,
+  L extends ClientOptions = ClientOptions,
+> extends LlmSetup<D, O, O, L> {}
 
 /** A tool call while it streams in: its id and name come first, its arguments in pieces. */
 interface PendingCall {
@@ -74,29 +54,64 @@ const FINISHES: Readonly<Record<string, LlmFinish>> = {
 };
 
 /**
- * The base of the models on the OpenAI Chat Completions API: `OpenAiLlmModel` and drivers of
- * other providers with a compatible API (`@leyyo/llm-qwen`). Structured output is a
- * `json_schema` response format, the limit of the answer `max_completion_tokens`; a driver
- * changes them in `outputOf` and `tokenLimitOf`.
+ * A model of OpenAI, or of a server with the OpenAI chat API:
+ * `LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach()` reads `LLM_OPENAI_*`,
+ * `.configure({ apiKey, model: 'gpt-5-mini', embeddingModel: 'text-embedding-3-small' })` takes
+ * the options. It runs on the Chat Completions API, which the compatible servers share; drivers of
+ * other providers with a compatible API (`@leyyo/llm-qwen`, `@leyyo/llm-azure-openai`) extend it.
+ * Structured output is a `json_schema` response format, the limit of the answer
+ * `max_completion_tokens`; a driver changes them in `outputOf` and `tokenLimitOf`. The client
+ * never reads an environment variable itself: what the options leave out is `null` for it.
  */
-export abstract class OpenAiCompatibleLlmModel extends LlmModel<OpenAI> {
+export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends LlmBase<OpenAI, O> {
   /** The most texts one request of the provider embeds; longer lists are sent in parts. */
   protected readonly maxEmbedInputs: number = 2048;
-  private readonly _client: () => OpenAI;
 
-  /** Takes the driver, the name, the options of `.llm(...)` and how the client is made. */
+  /** The setup of an OpenAI model. */
+  static create(name?: string): LlmOpenaiSetup {
+    return new LlmOpenaiSetup<LlmOpenai, LlmOpenaiOptions>(
+      name,
+      (settings, n, library) => new LlmOpenai<LlmOpenaiOptions>('openai', n, settings, library),
+      LlmOpenaiConfig,
+    );
+  }
+
+  /** Takes the options of the setup; a driver on the same protocol passes its own `tech`. */
   protected constructor(
     tech: string,
-    name: string | undefined,
-    options: LlmOptions | undefined,
-    client: () => OpenAI,
+    name: string,
+    settings: LlmSettings<O, O>,
+    library: ClientOptions | undefined,
   ) {
-    super(tech, name, options);
-    this._client = client;
+    super(tech, name, settings, library);
   }
 
   protected open(): Promise<OpenAI> {
-    return Promise.resolve(this._client());
+    return Promise.resolve(this.clientOf(this.resolved()));
+  }
+
+  /** The client of the options: `.native(...)` with the options over it. */
+  protected clientOf(options: O): OpenAI {
+    return new OpenAI(
+      this.libraryOptionsOf<ClientOptions>(
+        {
+          apiKey: options.apiKey,
+          baseURL: options.baseUrl,
+          organization: options.organization,
+          project: options.project,
+        },
+        this.defaultsOf(),
+      ),
+    );
+  }
+
+  /**
+   * The options of the client that neither the options nor `.native(...)` give: `null`, so the
+   * client reads no environment variable of its own. A driver on the same protocol gives its own
+   * address here.
+   */
+  protected defaultsOf(): Partial<ClientOptions> {
+    return { apiKey: null, adminAPIKey: null, baseURL: null, organization: null, project: null };
   }
 
   protected shut(): Promise<void> {
@@ -330,28 +345,5 @@ export abstract class OpenAiCompatibleLlmModel extends LlmModel<OpenAI> {
 
   private _finishOf(reason: string | null | undefined): LlmFinish {
     return FINISHES[reason ?? 'stop'] ?? 'other';
-  }
-}
-
-/**
- * A model of OpenAI, or of a server with the OpenAI chat API: `OpenAiLlmModel.create('chat')
- * .llm({ model: 'gpt-5-mini', embeddingModel: 'text-embedding-3-small' }).openai({ apiKey })
- * .attach()`, or Azure OpenAI with `.azure(...)`. It runs on the Chat Completions API, which
- * the compatible servers share.
- */
-export class OpenAiLlmModel extends OpenAiCompatibleLlmModel {
-  /** The setup of an OpenAI model. */
-  static create(name?: string): OpenAiLlmSetup {
-    return new OpenAiLlmSetup(
-      name,
-      (o, n) => {
-        const azure = o.azure;
-        // attach() checks that one of .openai(...) and .azure(...) was called.
-        const client =
-          azure === undefined ? () => new OpenAI(o.openai) : () => new AzureOpenAI(azure);
-        return new OpenAiLlmModel('openai', n, o.llm, client);
-      },
-      ['openai', 'azure'],
-    );
   }
 }

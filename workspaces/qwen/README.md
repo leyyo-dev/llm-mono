@@ -31,14 +31,35 @@ The Qwen driver of `@leyyo/llm`: Alibaba Cloud Model Studio (DashScope) through 
 OpenAI-compatible API, on `@leyyo/llm-openai`.
 
 ```ts
-import { QwenLlmModel } from '@leyyo/llm-qwen';
+import { LLM_QWEN_CONFIG, LlmQwen } from '@leyyo/llm-qwen';
 
-QwenLlmModel.create('chat')
-  .llm({ model: 'qwen-plus', embeddingModel: 'text-embedding-v4' })
-  .qwen({ apiKey, region: 'international' })
+const main = LlmQwen.create().configure(LLM_QWEN_CONFIG).attach(); // LLM_QWEN_*
+const chat = LlmQwen.create('chat')
+  .configure({
+    apiKey,
+    region: 'international',
+    model: 'qwen-plus',
+    embeddingModel: 'text-embedding-v4',
+  })
   .attach();
 ```
 
+The region (`international` or `china`, `QwenRegion`) picks the address; a `baseUrl` wins over it.
 The limit of the answer is `max_tokens`; structured output is a `json_object` response format
-with the schema in the system prompt; an embedding request takes at most 10 texts. Qwen models on
-Ollama or vLLM go through `@leyyo/llm-ollama` or `@leyyo/llm-openai`.
+with the schema in the system prompt; an embedding request takes at most 10 texts. Its config is
+its own, with no fallback to `LLM_OPENAI_*` (`dsr.5.7`). Qwen models on Ollama or vLLM go through
+`@leyyo/llm-ollama` or `@leyyo/llm-openai`.
+
+## Environment variables
+
+| Key                        | Type                    | Default    | Secret | Aliases |
+| -------------------------- | ----------------------- | ---------- | ------ | ------- |
+| `LLM_QWEN_API_KEY`         | text \| undefined       | (optional) | secret |         |
+| `LLM_QWEN_REGION`          | QwenRegion \| undefined | (optional) |        |         |
+| `LLM_QWEN_BASE_URL`        | text \| undefined       | (optional) |        |         |
+| `LLM_QWEN_MODEL`           | text \| undefined       | (optional) |        |         |
+| `LLM_QWEN_EMBEDDING_MODEL` | text \| undefined       | (optional) |        |         |
+| `LLM_QWEN_MAX_TOKENS`      | integer \| undefined    | (optional) |        |         |
+| `LLM_QWEN_TIMEOUT_MS`      | integer \| undefined    | (optional) |        |         |
+
+Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_QWEN_SUMMARY_API_KEY`). An application that gives options sets none of them. `QwenRegion` is `international` or `china`.

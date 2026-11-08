@@ -5,6 +5,7 @@ Written:
 - @leyyo/llm
 - @leyyo/llm-openai
 - @leyyo/llm-qwen
+- @leyyo/llm-azure-openai
 - @leyyo/llm-anthropic
 - @leyyo/llm-google
 - @leyyo/llm-mistral

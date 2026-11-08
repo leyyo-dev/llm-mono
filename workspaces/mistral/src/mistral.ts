@@ -15,7 +15,7 @@ import {
 } from '@mistralai/mistralai/models/errors';
 import {
   LlmAuthenticationError,
-  LlmModel,
+  LlmBase,
   LlmQuotaError,
   LlmRequestError,
   LlmSetup,
@@ -28,26 +28,23 @@ import {
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
-  type LlmSetupOptions,
+  type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
 } from '@leyyo/llm';
+import { LlmMistralConfig, type LlmMistralOptions } from './config/mistral.config.ts';
 
-/** Options a Mistral setup collects, by setup method. */
-export interface MistralLlmSetupOptions extends LlmSetupOptions {
-  readonly mistral?: SDKOptions;
-}
-
-/** The setup of `MistralLlmModel`: `.llm(...)`, `.mistral({ apiKey })`, `.attach()`. */
-export class MistralLlmSetup extends LlmSetup<MistralLlmModel, MistralLlmSetupOptions> {
-  /**
-   * The options of the `Mistral` client, passed through (`apiKey`, `server`, `serverURL`,
-   * `retryConfig`, ...); required.
-   */
-  mistral(options: SDKOptions): this {
-    return this.set('mistral', options);
-  }
-}
+/**
+ * The setup of `LlmMistral`: `.configure(...)`, `.native(...)` with the options of the `Mistral`
+ * client (`retryConfig`, `httpClient`, `timeoutMs`, ...; the API key and the address of the options
+ * win), `.attach()`.
+ */
+export class LlmMistralSetup extends LlmSetup<
+  LlmMistral,
+  LlmMistralOptions,
+  LlmMistralOptions,
+  SDKOptions
+> {}
 
 /** A message of the Chat Completion API. */
 type MistralMessage = ChatCompletionRequest['messages'][number];
@@ -70,30 +67,42 @@ const FINISHES: Readonly<Record<string, LlmFinish>> = {
 };
 
 /**
- * A model of Mistral AI: `MistralLlmModel.create('chat').llm({ model: 'mistral-small-latest',
- * embeddingModel: 'mistral-embed' }).mistral({ apiKey }).attach()`. It runs on the Chat
- * Completion API of `@mistralai/mistralai`. Differences from OpenAI: `required` tool choice is
+ * A model of Mistral AI: `LlmMistral.create().configure(LLM_MISTRAL_CONFIG).attach()` reads
+ * `LLM_MISTRAL_*`, `.configure({ apiKey, model: 'mistral-small-latest', embeddingModel:
+ * 'mistral-embed' })` takes the options. It runs on the Chat Completion API of
+ * `@mistralai/mistralai`; without an API key the client gets an empty one, never
+ * `MISTRAL_API_KEY`. Differences from OpenAI: `required` tool choice is
  * sent as `any`; structured output is a `json_schema` response format with `schemaDefinition`;
  * tool call arguments may arrive as JSON text or as an object; tool call ids missing from an
  * answer are made up as 9 alphanumeric characters, the form Mistral takes back; thinking chunks
  * of reasoning models are left out of the text; `dimensions` of an embedding is sent as
  * `outputDimension`, which only some models take.
  */
-export class MistralLlmModel extends LlmModel<Mistral> {
-  private readonly _clientOptions: SDKOptions;
-
-  private constructor(name: string | undefined, options: MistralLlmSetupOptions) {
-    super('mistral', name, options.llm);
-    this._clientOptions = options.mistral ?? {};
+export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
+  private constructor(
+    name: string,
+    settings: LlmSettings<LlmMistralOptions, LlmMistralOptions>,
+    library: SDKOptions | undefined,
+  ) {
+    super('mistral', name, settings, library);
   }
 
   /** The setup of a Mistral model. */
-  static create(name?: string): MistralLlmSetup {
-    return new MistralLlmSetup(name, (o, n) => new MistralLlmModel(n, o), ['mistral']);
+  static create(name?: string): LlmMistralSetup {
+    return new LlmMistralSetup(
+      name,
+      (settings, n, library) => new LlmMistral(n, settings, library),
+      LlmMistralConfig,
+    );
   }
 
   protected open(): Promise<Mistral> {
-    return Promise.resolve(new Mistral(this._clientOptions));
+    const { apiKey, baseUrl } = this.resolved();
+    return Promise.resolve(
+      new Mistral(
+        this.libraryOptionsOf<SDKOptions>({ apiKey, serverURL: baseUrl }, { apiKey: '' }),
+      ),
+    );
   }
 
   protected shut(): Promise<void> {

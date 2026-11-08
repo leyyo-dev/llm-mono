@@ -1,9 +1,6 @@
 import './guard.ts';
+import './literals.ts';
 
-export {
-  QwenLlmModel,
-  QwenLlmSetup,
-  type QwenLlmSetupOptions,
-  type QwenOptions,
-  type QwenRegion,
-} from './qwen.ts';
+export { LLM_QWEN_CONFIG, LlmQwenConfig, type LlmQwenOptions } from './config/qwen.config.ts';
+export { LlmQwen, LlmQwenSetup } from './qwen.ts';
+export { QwenRegionItems, type QwenRegion } from './qwen-region.ts';

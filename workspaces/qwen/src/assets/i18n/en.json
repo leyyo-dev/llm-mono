@@ -1,0 +1,6 @@
+{
+  "leyyo.llm.qwen.QwenRegion": {
+    "international": "International (Singapore)",
+    "china": "Mainland China (Beijing)"
+  }
+}

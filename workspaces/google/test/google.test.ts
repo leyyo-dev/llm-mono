@@ -1,6 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, envSource } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -10,20 +11,18 @@ import {
   llms,
   type LlmChunk,
 } from '@leyyo/llm';
-import { llmSuite } from '@leyyo/llm/testing';
-import { GoogleLlmModel, genai } from '@leyyo/llm-google';
+import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { LLM_GOOGLE_CONFIG, LlmGoogle, genai } from '@leyyo/llm-google';
 
-const apiKey = process.env['GOOGLE_API_KEY'];
-const model = process.env['GOOGLE_MODEL'] ?? 'gemini-2.5-flash';
-const embeddingModel = process.env['GOOGLE_EMBEDDING_MODEL'] ?? 'gemini-embedding-001';
+// Runs against the Gemini API when LLM_GOOGLE_API_KEY is set; skipped otherwise.
+const env = llmEnvOf('LLM_GOOGLE');
+const apiKey = env['apiKey'];
+const model = env['model'] ?? 'gemini-2.5-flash';
+const embeddingModel = env['embeddingModel'] ?? 'gemini-embedding-001';
 
 describe.skipIf(apiKey === undefined)('[2] the shared suite on Google Gemini', () => {
   llmSuite(2, {
-    attach: (name) =>
-      GoogleLlmModel.create(name)
-        .llm({ model, embeddingModel })
-        .google({ apiKey: apiKey ?? '' })
-        .attach(),
+    attach: (name) => LlmGoogle.create(name).configure({ model, embeddingModel, apiKey }).attach(),
   });
 });
 
@@ -87,13 +86,19 @@ describe('[3.1] Google Gemini', () => {
 
   afterEach(() => {
     llms.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
   });
 
   /** An opened model on the fake server, or on another address. */
-  const opened = async (name: string, baseUrl = url): Promise<GoogleLlmModel> => {
-    const llm = GoogleLlmModel.create(name)
-      .llm({ model: 'gemini-2.5-flash', embeddingModel: 'gemini-embedding-001' })
-      .google({ apiKey: 'none', httpOptions: { baseUrl } })
+  const opened = async (name: string, baseUrl = url): Promise<LlmGoogle> => {
+    const llm = LlmGoogle.create(name)
+      .configure({
+        model: 'gemini-2.5-flash',
+        embeddingModel: 'gemini-embedding-001',
+        apiKey: 'none',
+        baseUrl,
+      })
       .attach();
     await llm.connect();
     return llm;
@@ -426,5 +431,26 @@ describe('[3.1] Google Gemini', () => {
     expect(requests).toHaveLength(2);
     expect(requests[0]).toMatchObject({ content: { parts: [{ text: 'a' }] } });
     expect(JSON.stringify(requests[0])).toContain('"outputDimensionality":2');
+  });
+
+  it('[3.1.9] reads LLM_GOOGLE_* with the keys of Vertex AI; the flag is always given', async () => {
+    vi.stubEnv('LLM_GOOGLE_IS_VERTEX', 'true');
+    vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'my-project');
+    vi.stubEnv('LLM_GOOGLE_LOCATION', 'europe-west4');
+    vi.stubEnv('LLM_GOOGLE_MODEL', 'gemini-2.5-pro');
+    const vertex = LlmGoogle.create().configure(LLM_GOOGLE_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(vertex.$leyyo.options()).toMatchObject({
+      isVertex: true,
+      project: 'my-project',
+      location: 'europe-west4',
+      model: 'gemini-2.5-pro',
+    });
+    await vertex.connect();
+    expect(vertex.native.vertexai).toBe(true);
+    const gemini = LlmGoogle.create('gemini').configure({ apiKey: 'key', model: 'm' }).attach();
+    vi.stubEnv('GOOGLE_GENAI_USE_VERTEXAI', 'true');
+    await gemini.connect();
+    expect(gemini.native.vertexai).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+import { DeveloperError } from '@leyyo/core';
 import {
   BedrockRuntimeClient,
   ConverseCommand,
@@ -15,7 +16,7 @@ import {
 } from '@aws-sdk/client-bedrock-runtime';
 import {
   LlmAuthenticationError,
-  LlmModel,
+  LlmBase,
   LlmQuotaError,
   LlmRequestError,
   LlmSetup,
@@ -25,31 +26,26 @@ import {
   type LlmEmbedding,
   type LlmErrorClass,
   type LlmFinish,
-  type LlmOptions,
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
-  type LlmSetupOptions,
+  type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
 } from '@leyyo/llm';
+import { LlmBedrockConfig, type LlmBedrockOptions } from './config/bedrock.config.ts';
 
-/** Options a Bedrock setup collects, by setup method. */
-export interface BedrockLlmSetupOptions extends LlmSetupOptions {
-  readonly bedrock?: BedrockRuntimeClientConfig;
-}
-
-/** The setup of `BedrockLlmModel`: `.llm(...)`, `.bedrock({ region, credentials })`, `.attach()`. */
-export class BedrockLlmSetup extends LlmSetup<BedrockLlmModel, BedrockLlmSetupOptions> {
-  /**
-   * The options of the `BedrockRuntimeClient`, passed through: `region`, `credentials` (or
-   * `token` for a Bedrock API key), `endpoint`, `maxAttempts`, ...; required. What it leaves
-   * out comes from the AWS environment, as for any AWS client.
-   */
-  bedrock(options: BedrockRuntimeClientConfig): this {
-    return this.set('bedrock', options);
-  }
-}
+/**
+ * The setup of `LlmBedrock`: `.configure(...)`, `.native(...)` with the config of the
+ * `BedrockRuntimeClient` (`credentials` as a provider, `maxAttempts`, `requestHandler`, ...; the
+ * region, the endpoint, the credentials and the API key of the options win), `.attach()`.
+ */
+export class LlmBedrockSetup extends LlmSetup<
+  LlmBedrock,
+  LlmBedrockOptions,
+  LlmBedrockOptions,
+  BedrockRuntimeClientConfig
+> {}
 
 /** The Bedrock stop reasons, as the reasons of the base. */
 const FINISHES: Readonly<Record<string, LlmFinish>> = {
@@ -119,9 +115,10 @@ type PendingBlock =
   | { readonly kind: 'tool'; readonly id: string; readonly name: string; input: string };
 
 /**
- * A model of Amazon Bedrock, on the Converse API: `BedrockLlmModel.create('chat')
- * .llm({ model: 'amazon.nova-micro-v1:0', embeddingModel: 'amazon.titan-embed-text-v2:0' })
- * .bedrock({ region: 'eu-central-1' }).attach()`. The differences from the OpenAI driver:
+ * A model of Amazon Bedrock, on the Converse API:
+ * `LlmBedrock.create().configure(LLM_BEDROCK_CONFIG).attach()` reads `LLM_BEDROCK_*`,
+ * `.configure({ region: 'eu-central-1', model: 'amazon.nova-micro-v1:0', embeddingModel:
+ * 'amazon.titan-embed-text-v2:0' })` takes the options. The differences from the OpenAI driver:
  * - Converse has no `none` tool choice: with `none` the tool choice is left out, and so are the
  *   tools when the history has no tool calls or results (Converse needs the tools then), so the
  *   model may still call one in that case.
@@ -134,33 +131,60 @@ type PendingBlock =
  *   one call per text) and Cohere Embed (`cohere.embed-*`, 96 texts per call, no token count);
  *   another model is `LlmRequestError`.
  * - `ping` makes no call to Bedrock (the runtime API has no cheap one): it resolves the
- *   credentials (or the token, when `token` is given), so missing or broken ones fail.
+ *   credentials (or the token, when `apiKey` is given), so missing or broken ones fail.
  */
-export class BedrockLlmModel extends LlmModel<BedrockRuntimeClient> {
-  private readonly _config: BedrockRuntimeClientConfig;
+export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions> {
   private _callCount = 0;
 
   private constructor(
-    name: string | undefined,
-    options: LlmOptions | undefined,
-    config: BedrockRuntimeClientConfig,
+    name: string,
+    settings: LlmSettings<LlmBedrockOptions, LlmBedrockOptions>,
+    library: BedrockRuntimeClientConfig | undefined,
   ) {
-    super('bedrock', name, options);
-    this._config = config;
+    super('bedrock', name, settings, library);
   }
 
   /** The setup of a Bedrock model. */
-  static create(name?: string): BedrockLlmSetup {
-    return new BedrockLlmSetup(
+  static create(name?: string): LlmBedrockSetup {
+    return new LlmBedrockSetup(
       name,
-      // attach() checks that .bedrock(...) was called.
-      (o, n) => new BedrockLlmModel(n, o.llm, o.bedrock ?? {}),
-      ['bedrock'],
+      (settings, n, library) => new LlmBedrock(n, settings, library),
+      LlmBedrockConfig,
     );
   }
 
+  /**
+   * @throws {DeveloperError} `leyyo.llm.bedrock.partial-credentials` with only one of
+   * `accessKeyId` and `secretAccessKey`.
+   */
   protected open(): Promise<BedrockRuntimeClient> {
-    return Promise.resolve(new BedrockRuntimeClient(this._config));
+    const { region, endpoint, accessKeyId, secretAccessKey, sessionToken, apiKey } =
+      this.resolved();
+    if ((accessKeyId === undefined) !== (secretAccessKey === undefined)) {
+      throw new DeveloperError(
+        'leyyo.llm.bedrock.partial-credentials',
+        'Bedrock credentials need both accessKeyId and secretAccessKey',
+        { llm: this.name },
+      );
+    }
+    const credentials =
+      accessKeyId === undefined || secretAccessKey === undefined
+        ? undefined
+        : {
+            accessKeyId,
+            secretAccessKey,
+            ...(sessionToken === undefined ? {} : { sessionToken }),
+          };
+    return Promise.resolve(
+      new BedrockRuntimeClient(
+        this.libraryOptionsOf<BedrockRuntimeClientConfig>({
+          region,
+          endpoint,
+          credentials,
+          token: apiKey === undefined ? undefined : { token: apiKey },
+        }),
+      ),
+    );
   }
 
   protected shut(native: BedrockRuntimeClient): Promise<void> {

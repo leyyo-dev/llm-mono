@@ -105,7 +105,7 @@ export type LlmToolChoice = LlmToolMode | { readonly name: string };
 
 /** What `chat` and `stream` send. */
 export interface LlmChatRequest {
-  /** The model; the `model` of `.llm(...)` when not given. */
+  /** The model; the `model` of the options when not given. */
   readonly model?: string;
   /** The system prompt. */
   readonly system?: string;
@@ -115,7 +115,7 @@ export interface LlmChatRequest {
   readonly tools?: readonly LlmTool[];
   /** Which tools it calls; `auto` when there are tools. */
   readonly toolChoice?: LlmToolChoice;
-  /** The most tokens of the answer; the `maxTokens` of `.llm(...)`, or the driver's default. */
+  /** The most tokens of the answer; the `maxTokens` of the options, or the driver's default. */
   readonly maxTokens?: number;
   /** How random the answer is, 0 to 2; the provider's default when not given. */
   readonly temperature?: number;
@@ -196,7 +196,7 @@ export interface LlmRunResult {
 
 /** What `embed` sends. */
 export interface LlmEmbedRequest {
-  /** The model; the `embeddingModel` of `.llm(...)` when not given. */
+  /** The model; the `embeddingModel` of the options when not given. */
   readonly model?: string;
   /** The texts; one vector each. */
   readonly inputs: readonly string[];

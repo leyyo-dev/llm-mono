@@ -2,6 +2,15 @@ import './guard.ts';
 import './literals.ts';
 
 export {
+  LLM_DEFAULT_NAME,
+  LlmBase,
+  type LlmBaseLeyyo,
+  type LlmEmbedded,
+  type LlmSettings,
+} from './base.ts';
+export { LlmConfig } from './config/llm-config.dto.ts';
+
+export {
   LlmAuthenticationError,
   LlmCancelledError,
   LlmOutputError,
@@ -12,18 +21,19 @@ export {
   LlmUnavailableError,
   type LlmErrorClass,
 } from './errors.ts';
+export type { LlmHook } from './hooks.ts';
+export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export { LlmHost } from './host.ts';
 export { InjectLlm } from './inject.ts';
 export { LlmFinishItems, type LlmFinish } from './llm-finish.ts';
 export { LlmRoleItems, type LlmRole } from './llm-role.ts';
 export { LlmToolModeItems, type LlmToolMode } from './llm-tool-mode.ts';
 export {
-  MemoryLlmModel,
-  MemoryLlmSetup,
+  LlmMemory,
+  LlmMemorySetup,
+  type LlmMemoryOptions,
   type MemoryLlmData,
-  type MemoryLlmOptions,
   type MemoryLlmReply,
-  type MemoryLlmSetupOptions,
 } from './memory.ts';
 export {
   llmMetrics,
@@ -33,9 +43,9 @@ export {
   type OperationResult,
   type TokenKind,
 } from './metrics.ts';
-export { LLM_DEFAULT_NAME, LlmModel, type LlmEmbedded } from './model.ts';
-export { llms, type LlmModelClass, type LlmPool } from './pool.ts';
-export { LlmSetup, type LlmFactory, type LlmOptions, type LlmSetupOptions } from './setup.ts';
+export type { LlmOptions } from './options.ts';
+export { llms, type LlmBaseClass, type LlmPool } from './pool.ts';
+export { LlmSetup, type LlmFactory, type LlmSetupLeyyo } from './setup.ts';
 export type {
   LlmAssistantMessage,
   LlmChatRequest,

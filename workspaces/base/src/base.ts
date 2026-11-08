@@ -1,4 +1,11 @@
-import { BaseError, DeveloperError } from '@leyyo/core';
+import {
+  BaseError,
+  DeveloperError,
+  logger,
+  sourceHookTool,
+  sourceSettings,
+  type SourceSettings,
+} from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmCancelledError,
@@ -13,7 +20,8 @@ import {
 import { LlmRoleItems } from './llm-role.ts';
 import { LlmToolModeItems } from './llm-tool-mode.ts';
 import { llmMetrics, type LlmOperation } from './metrics.ts';
-import type { LlmOptions } from './setup.ts';
+import { llmHooks } from './hooks.ts';
+import type { LlmOptions } from './options.ts';
 import type {
   LlmChatRequest,
   LlmChatResponse,
@@ -66,67 +74,107 @@ export interface LlmEmbedded {
   readonly inputTokens: number;
 }
 
-/** The name of a model connection created without one, the same as every leyyo connection's. */
+/** The name of a connection created without one, the same as every leyyo connection's. */
 export const LLM_DEFAULT_NAME = 'main';
 
 /**
- * A named model of an LLM provider: its client and the defaults of its calls. Drivers extend it;
- * the lifecycle opens it at bootstrap and closes it at shutdown. The base checks every argument
- * before the driver sees it, runs the tool loop of `run` and measures every call.
+ * Where a connection takes its settings from, given by its setup: the options themselves, or the
+ * config section to read them from at bootstrap (`SourceSettings` of `@leyyo/core`).
  */
-export abstract class LlmModel<N = unknown> {
-  /** The name of the connection, unique among the LLM models of the process. */
+export type LlmSettings<O extends object, C extends object> = SourceSettings<O, C>;
+
+/**
+ * What only the packages of leyyo use of a connection (`nam.1.6`).
+ * @internal
+ */
+export interface LlmBaseLeyyo<O> {
+  /** The options of the connection, read from its config on the first call (after the load). */
+  options(): O;
+  /** What `.native(...)` gave the driver; `undefined` without it. */
+  readonly library: unknown;
+}
+
+/**
+ * A named connection to an LLM provider: its client and the defaults of its calls. Drivers extend
+ * it; the lifecycle opens it at bootstrap and closes it at shutdown. The base checks every argument
+ * before the driver sees it, runs the tool loop of `run` and measures every call. `N` is the
+ * library's client, `O` the driver's options, `C` its config (`O` unless the driver says
+ * otherwise).
+ */
+export abstract class LlmBase<
+  N = unknown,
+  O extends LlmOptions = LlmOptions,
+  C extends object = O,
+> {
+  /** The name of the connection, unique among the LLM connections of the process. */
   readonly name: string;
   /** The driver, e.g. `openai`. */
   readonly tech: string;
   /** Whether the provider makes embeddings; `embed` refuses to run when it does not. */
   readonly hasEmbeddings: boolean = true;
   private _native: N | undefined;
-  private readonly _options: LlmOptions;
+  private readonly _llmSettings: LlmSettings<O, C>;
+  private readonly _llmLibrary: unknown;
+  private _llmResolved: O | undefined;
+  private _llmLeyyo: LlmBaseLeyyo<O> | undefined;
+  private _llmOpenedAt = 0;
 
   /**
-   * Takes the driver, the name and the options of `.llm(...)`.
+   * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
+   * given in code are checked here; those of a config when they are read.
    * @throws {DeveloperError} `leyyo.llm.invalid-name`, `leyyo.llm.invalid-options`.
    */
-  protected constructor(tech: string, name: string | undefined, options: LlmOptions = {}) {
+  protected constructor(
+    tech: string,
+    name: string | undefined,
+    settings: LlmSettings<O, C>,
+    library?: unknown,
+  ) {
     const given = name ?? LLM_DEFAULT_NAME;
     if (!NAME.test(given)) {
       throw new DeveloperError('leyyo.llm.invalid-name', 'An LLM name is kebab-case', {
         name: given,
       });
     }
-    for (const key of ['maxTokens', 'timeoutMs'] as const) {
-      const value = options[key];
-      if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
-        throw new DeveloperError('leyyo.llm.invalid-options', `${key} is a positive integer`, {
-          name: given,
-          [key]: value,
-        });
-      }
-    }
     this.tech = tech;
     this.name = given;
-    this._options = options;
+    this._llmSettings = settings;
+    this._llmLibrary = library;
+    if ('options' in settings) {
+      this._assertOptions(settings.options);
+    }
   }
 
-  /** The model of a chat that names none, when `.llm(...)` gave one. */
+  /**
+   * The view of the connection for the packages of leyyo.
+   * @internal
+   */
+  get $leyyo(): LlmBaseLeyyo<O> {
+    this._llmLeyyo ??= { options: () => this.resolved(), library: this._llmLibrary };
+    return this._llmLeyyo;
+  }
+
+  /**
+   * The model of a chat that names none, when the options give one. From a config it is known once
+   * the config is loaded.
+   */
   get model(): string | undefined {
-    return this._options.model;
+    return this.resolved().model;
   }
 
-  /** The model of an embedding that names none, when `.llm(...)` gave one. */
+  /** The model of an embedding that names none, when the options give one. */
   get embeddingModel(): string | undefined {
-    return this._options.embeddingModel;
+    return this.resolved().embeddingModel;
   }
 
   /**
    * The client of the driver's library, for what Leyyo does not offer.
-   * @throws {DeveloperError} `leyyo.llm.not-connected` before `connect`.
+   * @throws {DeveloperError} `leyyo.llm.not-open` before `connect`.
    */
   get native(): N {
     if (this._native === undefined) {
       throw new DeveloperError(
-        'leyyo.llm.not-connected',
+        'leyyo.llm.not-open',
         'The native client exists once the connection is open',
         { llm: this.name },
       );
@@ -140,15 +188,18 @@ export abstract class LlmModel<N = unknown> {
   }
 
   /**
-   * Creates the client; the lifecycle calls it at bootstrap. It makes no call to the provider,
-   * so a provider that is down does not stop the start (`ping` checks it). Does nothing when it
-   * is open.
+   * Creates the client; the lifecycle calls it at bootstrap, after the config is loaded. It makes
+   * no call to the provider, so a provider that is down does not stop the start (`ping` checks
+   * it). Does nothing when it is open. Once open, the hooks of `llms.hook(...)` are told
+   * (`opened`).
    * @throws {LlmProviderError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
+    // A missing or wrong config is the config's error, never one of the provider.
+    this.resolved();
     await this._measured('connect', async () => {
       try {
         this._native = await this.open();
@@ -156,10 +207,21 @@ export abstract class LlmModel<N = unknown> {
         throw this.mapError(e, 'connect');
       }
     });
+    this._llmOpenedAt = Date.now();
+    sourceHookTool.opened(llmHooks, {
+      area: 'llm',
+      tech: this.tech,
+      name: this.name,
+      driver: this,
+      settings: this._llmSettings,
+      options: this.resolved(),
+      library: this._llmLibrary,
+    });
   }
 
   /**
-   * Closes the client; the lifecycle calls it at shutdown. Does nothing when it is closed.
+   * Closes the client; the lifecycle calls it at shutdown. Does nothing when it is closed. The
+   * hooks are told (`closed`), also when the library fails to close it.
    * @throws {LlmProviderError} and the other error classes, mapped from the library's error.
    */
   async close(): Promise<void> {
@@ -172,6 +234,13 @@ export abstract class LlmModel<N = unknown> {
       await this.shut(native);
     } catch (e) {
       throw this.mapError(e, 'close');
+    } finally {
+      sourceHookTool.closed(llmHooks, {
+        area: 'llm',
+        tech: this.tech,
+        name: this.name,
+        openedAt: this._llmOpenedAt,
+      });
     }
   }
 
@@ -217,7 +286,7 @@ export abstract class LlmModel<N = unknown> {
     const idle = new AbortController();
     const signal =
       request.signal === undefined ? idle.signal : AbortSignal.any([request.signal, idle.signal]);
-    const timeoutMs = this._options.timeoutMs;
+    const timeoutMs = this.resolved().timeoutMs;
     let timer: NodeJS.Timeout | undefined;
     const arm = (): void => {
       clearTimeout(timer);
@@ -333,7 +402,7 @@ export abstract class LlmModel<N = unknown> {
           tech: this.tech,
         });
       }
-      const model = request.model ?? this._options.embeddingModel;
+      const model = request.model ?? this.resolved().embeddingModel;
       if (model === undefined || model === '') {
         throw this._noModel('embeddingModel');
       }
@@ -389,6 +458,56 @@ export abstract class LlmModel<N = unknown> {
     return e instanceof BaseError ? e : LlmProviderError.from(e, { llm: this.name, op });
   }
 
+  /**
+   * The options, resolved once: those given in code, or the values of the config, read after the
+   * config is loaded. Drivers read them when they open.
+   * @throws {ConfigLoadError}, {DeveloperError} `leyyo.llm.wrong-config`,
+   * `leyyo.llm.invalid-options`.
+   */
+  protected resolved(): O {
+    if (this._llmResolved === undefined) {
+      const read = sourceSettings.read(this._llmSettings, { area: 'llm', name: this.name });
+      const options = 'options' in read ? read.options : this.toOptions(read.config);
+      this._assertOptions(options);
+      this._llmResolved = options;
+    }
+    return this._llmResolved;
+  }
+
+  /**
+   * The options of a config: the config itself by default, since the config class implements the
+   * options interface (`C` = `O`). A driver whose config differs (`dsr.3.5`) turns it here.
+   */
+  protected toOptions(values: C): O {
+    return values as unknown as O;
+  }
+
+  /**
+   * The options of the library's client: `defaults`, then what `.native(...)` gave, then `own`, the
+   * values the driver takes from its options. `own` wins; where both set a value a warning is
+   * logged. Values of `own` that are `undefined` are left out, so they never hide one of
+   * `.native(...)`.
+   */
+  protected libraryOptionsOf<L extends object>(
+    own: { readonly [K in keyof L]?: L[K] | undefined },
+    defaults: Partial<L> = {},
+  ): L {
+    const library = (this._llmLibrary ?? {}) as Partial<L>;
+    const given = Object.fromEntries(
+      Object.entries(own).filter(([, v]) => v !== undefined),
+    ) as Partial<L>;
+    const overridden = Object.keys(given).filter(
+      (k) => (library as Record<string, unknown>)[k] !== undefined,
+    );
+    if (overridden.length > 0) {
+      logger.named(this).warn('Options of .native(...) are overridden by the options', {
+        llm: this.name,
+        options: overridden,
+      });
+    }
+    return { ...defaults, ...library, ...given } as L;
+  }
+
   /** Creates the client of the library; no call to the provider. */
   protected abstract open(): Promise<N>;
   /** Closes the client of the library. */
@@ -407,6 +526,19 @@ export abstract class LlmModel<N = unknown> {
    * rejects.
    */
   protected abstract embedTexts(native: N, embedding: LlmEmbedding): Promise<LlmEmbedded>;
+
+  /** @throws {DeveloperError} `leyyo.llm.invalid-options`. */
+  private _assertOptions(options: LlmOptions): void {
+    for (const key of ['maxTokens', 'timeoutMs'] as const) {
+      const value = options[key];
+      if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
+        throw new DeveloperError('leyyo.llm.invalid-options', `${key} is a positive integer`, {
+          name: this.name,
+          [key]: value,
+        });
+      }
+    }
+  }
 
   /** @throws {LlmUnavailableError} when the connection is not open. */
   private _nativeOf(op: string): N {
@@ -430,7 +562,7 @@ export abstract class LlmModel<N = unknown> {
   ): Promise<T> {
     const native = this._nativeOf(op);
     const controller = new AbortController();
-    const timeoutMs = this._options.timeoutMs;
+    const timeoutMs = this.resolved().timeoutMs;
     const timer =
       timeoutMs === undefined
         ? undefined
@@ -480,7 +612,7 @@ export abstract class LlmModel<N = unknown> {
   private _abortedError(op: string, given: AbortSignal | undefined): BaseError {
     return given?.aborted === true
       ? new LlmCancelledError({ llm: this.name, op })
-      : new LlmUnavailableError({ llm: this.name, op, timeoutMs: this._options.timeoutMs });
+      : new LlmUnavailableError({ llm: this.name, op, timeoutMs: this.resolved().timeoutMs });
   }
 
   /** Runs an operation and measures it for `llmMetrics`: its count by result and its duration. */
@@ -567,7 +699,7 @@ export abstract class LlmModel<N = unknown> {
    * @throws {DeveloperError} `leyyo.llm.invalid-request`, `leyyo.llm.no-model`.
    */
   private _promptOf(request: LlmChatRequest): Omit<LlmPrompt, 'signal'> {
-    const model = request.model ?? this._options.model;
+    const model = request.model ?? this.resolved().model;
     if (model === undefined || model === '') {
       throw this._noModel('model');
     }
@@ -599,7 +731,7 @@ export abstract class LlmModel<N = unknown> {
     } else if (!names.has(toolChoice.name)) {
       throw this._invalid(`the tool choice ${toolChoice.name} is not one of the tools`);
     }
-    const tokens = maxTokens ?? this._options.maxTokens;
+    const tokens = maxTokens ?? this.resolved().maxTokens;
     if (tokens !== undefined && (!Number.isInteger(tokens) || tokens < 1)) {
       throw this._invalid('maxTokens is a positive integer');
     }
@@ -749,7 +881,7 @@ export abstract class LlmModel<N = unknown> {
   private _noModel(option: 'model' | 'embeddingModel'): DeveloperError {
     return new DeveloperError(
       'leyyo.llm.no-model',
-      `The call names no model and .llm(...) gives no ${option}`,
+      `The call names no model and the options give no ${option}`,
       { llm: this.name },
     );
   }

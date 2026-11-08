@@ -9,7 +9,7 @@ const modelPool = llms as LlmPoolImpl;
 const checked = new Set<string>();
 
 /**
- * Puts the LLM models into the lifecycle: they open at bootstrap and close at shutdown.
+ * Puts the LLM connections into the lifecycle: they open at bootstrap and close at shutdown.
  * When the application has imported `@leyyo/app-infra`, every connection gets a non-critical
  * health check, `llm-<name>`, and `llmMetrics` measures the operations. Joins the
  * application when the package is imported; never call it yourself.

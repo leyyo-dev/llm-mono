@@ -1,14 +1,15 @@
 import {
-  LlmModel,
+  LlmBase,
   LlmQuotaError,
   LlmSetup,
+  type LlmOptions,
+  type LlmSettings,
   type LlmDelta,
   type LlmEmbedded,
   type LlmEmbedding,
   type LlmErrorClass,
   type LlmPrompt,
   type LlmReply,
-  type LlmSetupOptions,
 } from '@leyyo/llm';
 
 /** A fake native client: what was called, and what the next call gives or throws. */
@@ -38,29 +39,19 @@ export class FakeLibraryError extends Error {
   }
 }
 
-/** The options of the fake driver's own methods. */
-export interface FakeOptions {
+/** The options of the fake driver. */
+export interface FakeOptions extends LlmOptions {
   readonly hasEmbeddings?: boolean;
 }
 
-/** Options a fake setup collects, by setup method. */
-export interface FakeSetupOptions extends LlmSetupOptions {
-  readonly fake?: FakeOptions;
-  readonly other?: FakeOptions;
+/** What `.native(...)` of the fake takes. */
+export interface FakeLibraryOptions {
+  readonly label?: string;
+  readonly model?: string;
 }
 
-/** The setup of `FakeLlm`: `.fake(...)` or `.other(...)`, never both. */
-export class FakeSetup extends LlmSetup<FakeLlm, FakeSetupOptions> {
-  /** The fake's own options. */
-  fake(options: FakeOptions): this {
-    return this.set('fake', options);
-  }
-
-  /** The fake's second mode. */
-  other(options: FakeOptions): this {
-    return this.set('other', options);
-  }
-}
+/** The setup of `FakeLlm`. */
+export class FakeSetup extends LlmSetup<FakeLlm, FakeOptions, FakeOptions, FakeLibraryOptions> {}
 
 /** A text answer. */
 export function textReply(text: string, model = 'fake-1'): LlmReply {
@@ -73,20 +64,31 @@ export function textReply(text: string, model = 'fake-1'): LlmReply {
 }
 
 /** An LLM driver over the fake client, for the tests of the base. */
-export class FakeLlm extends LlmModel<FakeClient> {
+export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
   override readonly hasEmbeddings: boolean;
-  readonly options: Readonly<FakeSetupOptions>;
   /** `open` fails with it. */
   failOpen: Error | undefined;
 
   static create(name?: string): FakeSetup {
-    return new FakeSetup(name, (o, n) => new FakeLlm(n, o), ['fake', 'other']);
+    return new FakeSetup(
+      name,
+      (settings, n, library) => new FakeLlm(n, settings, library),
+      undefined,
+    );
   }
 
-  protected constructor(name: string | undefined, options: Readonly<FakeSetupOptions>) {
-    super('fake', name, options.llm);
-    this.options = options;
-    this.hasEmbeddings = (options.fake ?? options.other)?.hasEmbeddings ?? true;
+  protected constructor(
+    name: string,
+    settings: LlmSettings<FakeOptions, FakeOptions>,
+    library: FakeLibraryOptions | undefined,
+  ) {
+    super('fake', name, settings, library);
+    this.hasEmbeddings = ('options' in settings ? settings.options.hasEmbeddings : true) ?? true;
+  }
+
+  /** What the library would be given: `.native(...)` with the options over it. */
+  libraryOptions(): FakeLibraryOptions {
+    return this.libraryOptionsOf<FakeLibraryOptions>({ model: this.model }, { label: 'default' });
   }
 
   protected open(): Promise<FakeClient> {

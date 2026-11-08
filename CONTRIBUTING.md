@@ -14,9 +14,13 @@ The developer tools (version, commit, publish, banner) come from the global leyy
 - `@leyyo/llm` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
 - The library of a driver is installed by that driver only and re-exported from it (`openai`,
   `anthropic`, `google`, `mistral`, `bedrock`, `ollama`).
-- `@leyyo/llm-qwen` runs on the OpenAI-compatible API of DashScope and builds on
-  `@leyyo/llm-openai` (`OpenAiCompatibleLlmModel`) as a peer dependency; it installs no library.
-- No package reads environment variables; the application passes the options.
+- `@leyyo/llm-qwen` (DashScope) and `@leyyo/llm-azure-openai` (an Azure OpenAI resource) speak
+  OpenAI's protocol and build on `@leyyo/llm-openai` as a peer dependency (`LlmQwen` and
+  `LlmAzureOpenai` extend `LlmOpenai`); they install no library. Each has its own config, never a
+  fork of `LlmOpenaiConfig`, with no fallback to `LLM_OPENAI_*` (`dsr.5.7`).
+- No package reads `process.env` itself; a driver's config class (`LLM_{DRIVER}_*`, on demand) is
+  read by the config engine when a connection uses it, and the options of code need none. A
+  driver gives its library every value explicitly, so the library reads no variable of its own.
 - There is no `llm-contracts` and no `llm-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/llm-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
@@ -27,12 +31,17 @@ The code rules of leyyo/common-mono's `CONTRIBUTING.md` apply here as they are: 
 every export, `.ts` extensions in relative imports, `import type`, full strictness, no `any`,
 standard TC39 decorators, `@leyyo/core` imported first.
 
-- LLM providers are not providers in the `prv` sense (`prv.6.1`): a driver extends `LlmModel`,
-  its setup `LlmSetup`; `.attach()` adds the model to the pool (`llms.get(name)`, `@InjectLlm`),
-  and `LlmHost` opens and closes them with the lifecycle.
-- A driver's own setup method (`.openai(...)`, `.anthropic(...)`) is required and passes the
-  options of the library's client through.
-- The base checks every argument before a driver sees it, fills the defaults of `.llm(...)`, runs
+- LLM providers are data sources (the leyyo `dsr` rule), not providers (`prv.6.1`): a driver
+  `Llm{Driver}` extends `LlmBase`, its setup `Llm{Driver}Setup` extends `LlmSetup`
+  (`.configure(...)`, `.native(...)`, `.attach()`); its options `Llm{Driver}Options` extend
+  `LlmOptions`, its config `Llm{Driver}Config` (`LLM_{DRIVER}_*`, token `LLM_{DRIVER}_CONFIG`)
+  extends `LlmConfig`, API keys and AWS secrets `@Secret()`, the library's own non-secret
+  variables as aliases. `.attach()` adds the connection to the pool (`llms.get(name)`, `main` by
+  default, `@InjectLlm`), and `LlmHost` opens and closes them with the lifecycle.
+- A driver builds its client in `open()` from `this.resolved()` and `libraryOptionsOf(own,
+defaults)`: the defaults, then `.native(...)`, then the options, a warning where the options
+  override `.native(...)`.
+- The base checks every argument before a driver sees it, fills the defaults of the options, runs
   the tool loop, parses structured output and handles the timeout and the caller's signal; a
   driver implements the protected methods (`complete`, `streamReply`, `embedTexts`, `check`, ...)
   and maps the errors of its library to the error classes of `@leyyo/llm` in `errorClassOf`.
@@ -42,6 +51,11 @@ standard TC39 decorators, `@leyyo/core` imported first.
   (`llm_operations_total{connection, op, result}`, `llm_operation_duration_seconds{connection,
 op}`, `llm_tokens_total{connection, model, kind}`); labels never hold a prompt or an answer
   (`inf.4.3`). The package never loads it itself.
+- Hooks (`docs/hooks.md` of leyyo/common-mono): `llms.hook(...)` attaches an `LlmHook`
+  (`SourceHook` of `@leyyo/core`) or a transport to `llmHooks` (`src/hooks.ts`, not exported).
+  `LlmBase.connect()` calls `sourceHookTool.opened(...)` after a successful open and `close()`
+  calls `sourceHookTool.closed(...)`, so every driver and the memory model report; `llms.$testReset()`
+  forgets the hooks too.
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 - Error and literal texts live in `src/assets/i18n/en.json` (the leyyo `txt` rule); a test checks
@@ -51,21 +65,23 @@ op}`, `llm_tokens_total{connection, model, kind}`); labels never hold a prompt o
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
 - Test runs are quiet: console output shows only for failing tests.
-- The memory implementation of the base (`prv.6.8`) is `MemoryLlmModel`; the shared suite of
-  `@leyyo/llm/testing` (`llmSuite`) runs against it, and every driver runs it too when its
-  credentials or address are set. Every driver also has offline tests on a fake HTTP server.
-  | Variable                       | Value                                                              |
-  | ------------------------------ | ------------------------------------------------------------------ |
-  | `OPENAI_API_KEY`, `OPENAI_URL` | OpenAI, or a compatible server (`http://localhost:11434/v1`)       |
-  | `OPENAI_MODEL`                 | the chat model, `gpt-5-mini` by default                            |
-  | `DASHSCOPE_API_KEY`            | Qwen on Model Studio (international)                               |
-  | `ANTHROPIC_API_KEY`            | Anthropic; `ANTHROPIC_MODEL`                                       |
-  | `GEMINI_API_KEY`               | the Gemini API; `GOOGLE_MODEL`, `GOOGLE_EMBEDDING_MODEL`           |
-  | `MISTRAL_API_KEY`              | Mistral; `MISTRAL_MODEL`, `MISTRAL_EMBEDDING_MODEL`                |
-  | `BEDROCK_REGION`               | Bedrock, AWS credentials from the environment; `BEDROCK_MODEL`     |
-  | `OLLAMA_URL`                   | `http://localhost:11434`; `OLLAMA_MODEL`, `OLLAMA_EMBEDDING_MODEL` |
-- A local run, in a throwaway container: `ollama/ollama` with `qwen2.5:1.5b` and `all-minilm`
-  (`ollama pull`); it serves the Ollama driver and, at `/v1`, the OpenAI driver.
+- The memory implementation of the base (`prv.6.8`, `dsr.6.1`) is `LlmMemory`, without a config;
+  the shared suite of `@leyyo/llm/testing` (`llmSuite`) runs against it, and every driver runs it
+  too when its own keys are set (`dsr.7.1`, read with `llmEnvOf('LLM_OPENAI')`), skipped
+  otherwise. Every driver also has offline tests on a fake HTTP server; no test calls a provider
+  without its keys.
+  | Keys                                                                                         | Provider                                                     |
+  | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+  | `LLM_OPENAI_API_KEY` or `LLM_OPENAI_BASE_URL`; `_MODEL`                                      | OpenAI, or a compatible server (`http://localhost:11434/v1`) |
+  | `LLM_AZURE_OPENAI_ENDPOINT`, `_API_KEY`, `_API_VERSION`, `_MODEL`                            | Azure OpenAI; the models are deployments                     |
+  | `LLM_QWEN_API_KEY`, `_REGION`                                                                | Qwen on Model Studio                                         |
+  | `LLM_ANTHROPIC_API_KEY`; `_MODEL`                                                            | Anthropic                                                    |
+  | `LLM_GOOGLE_API_KEY`; `_MODEL`, `_EMBEDDING_MODEL`                                           | the Gemini API                                               |
+  | `LLM_MISTRAL_API_KEY`; `_MODEL`, `_EMBEDDING_MODEL`                                          | Mistral                                                      |
+  | `LLM_BEDROCK_REGION`, with `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` or the AWS chain; `_MODEL` | Bedrock                                                      |
+  | `LLM_OLLAMA_BASE_URL`; `_MODEL`, `_EMBEDDING_MODEL`                                          | Ollama, `http://localhost:11434`                             |
+- A local run: the container `my-ollama` of the Docker catalog with `qwen2.5:1.5b` and
+  `all-minilm`; it serves the Ollama driver and, at `/v1`, the OpenAI driver.
 
 ## Before committing
 

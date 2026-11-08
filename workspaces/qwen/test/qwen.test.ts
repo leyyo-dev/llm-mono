@@ -1,18 +1,25 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, envSource } from '@leyyo/core';
 import { LlmUnavailableError, llms } from '@leyyo/llm';
-import { llmSuite } from '@leyyo/llm/testing';
-import { QwenLlmModel } from '@leyyo/llm-qwen';
+import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { LLM_QWEN_CONFIG, LlmQwen } from '@leyyo/llm-qwen';
 
-const apiKey = process.env['DASHSCOPE_API_KEY'];
+// Runs against Model Studio when LLM_QWEN_API_KEY is set (with LLM_QWEN_REGION for a key of
+// mainland China); skipped otherwise.
+const env = llmEnvOf('LLM_QWEN');
 
-describe.skipIf(apiKey === undefined)('[2] the shared suite on Qwen', () => {
+describe.skipIf(env['apiKey'] === undefined)('[2] the shared suite on Qwen', () => {
   llmSuite(2, {
     attach: (name) =>
-      QwenLlmModel.create(name)
-        .llm({ model: 'qwen-plus', embeddingModel: 'text-embedding-v4' })
-        .qwen({ apiKey: apiKey ?? '' })
+      LlmQwen.create(name)
+        .configure({
+          model: env['model'] ?? 'qwen-plus',
+          embeddingModel: env['embeddingModel'] ?? 'text-embedding-v4',
+          apiKey: env['apiKey'],
+          region: env['region'] === 'china' ? 'china' : 'international',
+        })
         .attach(),
   });
 });
@@ -59,12 +66,13 @@ describe('[3.1] Qwen', () => {
 
   afterEach(() => {
     llms.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
   });
 
   it('[3.1.1] sends max_tokens and asks for a JSON object with the schema in the system prompt', async () => {
-    const llm = QwenLlmModel.create('local')
-      .llm({ model: 'qwen-plus' })
-      .qwen({ apiKey: 'none', baseURL: url })
+    const llm = LlmQwen.create('local')
+      .configure({ model: 'qwen-plus', apiKey: 'none', baseUrl: url })
       .attach();
     await llm.connect();
     const response = await llm.chat({
@@ -88,19 +96,37 @@ describe('[3.1] Qwen', () => {
   });
 
   it('[3.1.2] the region picks the address; a server that cannot be reached is unavailable', async () => {
-    const china = QwenLlmModel.create('china')
-      .llm({ model: 'qwen-plus' })
-      .qwen({ apiKey: 'x', region: 'china' })
+    const china = LlmQwen.create('china')
+      .configure({ model: 'qwen-plus', apiKey: 'x', region: 'china' })
       .attach();
     await china.connect();
     expect(china.native.baseURL).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1');
-    const missing = QwenLlmModel.create('missing')
-      .llm({ model: 'qwen-plus' })
-      .qwen({ apiKey: 'x', baseURL: 'http://127.0.0.1:1', maxRetries: 0 })
+    const missing = LlmQwen.create('missing')
+      .configure({ model: 'qwen-plus', apiKey: 'x' })
+      .native({ baseURL: 'http://127.0.0.1:1', maxRetries: 0 })
       .attach();
     await missing.connect();
     await expect(missing.chat({ messages: [{ role: 'user', content: 'Hi' }] })).rejects.toThrow(
       LlmUnavailableError,
     );
+  });
+
+  it('[3.1.3] reads LLM_QWEN_* with its region, never the keys of OpenAI', async () => {
+    vi.stubEnv('LLM_QWEN_API_KEY', 'sk-qwen');
+    vi.stubEnv('LLM_QWEN_REGION', 'china');
+    vi.stubEnv('LLM_QWEN_MODEL', 'qwen-max');
+    vi.stubEnv('LLM_OPENAI_API_KEY', 'sk-openai');
+    vi.stubEnv('OPENAI_BASE_URL', 'http://openai.local/v1');
+    const llm = LlmQwen.create().configure(LLM_QWEN_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(llm.$leyyo.options()).toMatchObject({
+      apiKey: 'sk-qwen',
+      region: 'china',
+      model: 'qwen-max',
+    });
+    expect(llm.$leyyo.options().baseUrl).toBeUndefined();
+    await llm.connect();
+    expect(llm.native.apiKey).toBe('sk-qwen');
+    expect(llm.native.baseURL).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1');
   });
 });

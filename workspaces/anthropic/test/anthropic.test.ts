@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { DeveloperError } from '@leyyo/core';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, envSource, type DeveloperError } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -11,18 +11,17 @@ import {
   llms,
   type LlmChatResponse,
 } from '@leyyo/llm';
-import { llmSuite } from '@leyyo/llm/testing';
-import { AnthropicLlmModel, anthropic } from '@leyyo/llm-anthropic';
+import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { LLM_ANTHROPIC_CONFIG, LlmAnthropic, anthropic } from '@leyyo/llm-anthropic';
 
-const apiKey = process.env['ANTHROPIC_API_KEY'];
-const model = process.env['ANTHROPIC_MODEL'] ?? 'claude-haiku-5-5';
+// Runs against Anthropic when LLM_ANTHROPIC_API_KEY is set; skipped otherwise.
+const env = llmEnvOf('LLM_ANTHROPIC');
 
-describe.skipIf(apiKey === undefined)('[2] the shared suite on Anthropic', () => {
+describe.skipIf(env['apiKey'] === undefined)('[2] the shared suite on Anthropic', () => {
   llmSuite(2, {
     attach: (name) =>
-      AnthropicLlmModel.create(name)
-        .llm({ model })
-        .anthropic({ apiKey: apiKey ?? '' })
+      LlmAnthropic.create(name)
+        .configure({ model: env['model'] ?? 'claude-haiku-5-5', apiKey: env['apiKey'] })
         .attach(),
   });
 });
@@ -99,14 +98,16 @@ describe('[3.1] Anthropic', () => {
 
   afterEach(() => {
     llms.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
     status = 200;
   });
 
   /** An attached, connected model on the fake server, or on the given address. */
-  const connected = async (name: string, baseURL = url): Promise<AnthropicLlmModel> => {
-    const llm = AnthropicLlmModel.create(name)
-      .llm({ model: 'claude-haiku-5-5' })
-      .anthropic({ apiKey: 'none', baseURL, maxRetries: 0 })
+  const connected = async (name: string, baseUrl = url): Promise<LlmAnthropic> => {
+    const llm = LlmAnthropic.create(name)
+      .configure({ model: 'claude-haiku-5-5', apiKey: 'none', baseUrl })
+      .native({ maxRetries: 0 })
       .attach();
     await llm.connect();
     return llm;
@@ -412,5 +413,33 @@ describe('[3.1] Anthropic', () => {
       outputTokens: 2,
     });
     expect(last?.type === 'done' ? last.response.finish : undefined).toBe('stop');
+  });
+
+  it('[3.1.9] reads LLM_ANTHROPIC_*; the client reads no variable of its own', async () => {
+    vi.stubEnv('LLM_ANTHROPIC_API_KEY', 'sk-ant');
+    vi.stubEnv('LLM_ANTHROPIC_MODEL', 'claude-opus');
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'http://anthropic.local');
+    vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'token-env');
+    const llm = LlmAnthropic.create().configure(LLM_ANTHROPIC_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(llm.$leyyo.options()).toMatchObject({
+      apiKey: 'sk-ant',
+      model: 'claude-opus',
+      baseUrl: 'http://anthropic.local',
+    });
+    await llm.connect();
+    expect(llm.native.apiKey).toBe('sk-ant');
+    expect(llm.native.authToken).toBeNull();
+    expect(llm.native.baseURL).toBe('http://anthropic.local');
+    const plain = LlmAnthropic.create('plain')
+      .configure({ model: 'claude-haiku-5-5' })
+      .native({ authToken: 'token-own' })
+      .attach();
+    vi.stubEnv('ANTHROPIC_API_KEY', 'sk-env');
+    vi.stubEnv('ANTHROPIC_BASE_URL', undefined);
+    await plain.connect();
+    expect(plain.native.apiKey).toBeNull();
+    expect(plain.native.authToken).toBe('token-own');
+    expect(plain.native.baseURL).toBe('https://api.anthropic.com');
   });
 });

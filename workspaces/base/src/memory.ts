@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { LlmRequestError, type LlmErrorClass } from './errors.ts';
 import type { LlmFinish } from './llm-finish.ts';
-import { LlmModel, type LlmEmbedded } from './model.ts';
-import { LlmSetup, type LlmSetupOptions } from './setup.ts';
+import { LlmBase, type LlmEmbedded, type LlmSettings } from './base.ts';
+import type { LlmOptions } from './options.ts';
+import { LlmSetup } from './setup.ts';
 import type {
   LlmDelta,
   LlmEmbedding,
@@ -27,7 +28,7 @@ export interface MemoryLlmReply {
   readonly finish?: LlmFinish;
 }
 
-/** The state of a memory model; the `native` of `MemoryLlmModel`. */
+/** The state of a memory model; the `native` of `LlmMemory`. */
 export interface MemoryLlmData {
   /** Answers to give, in order, before the model answers on its own; a text is a text answer. */
   readonly replies: (string | MemoryLlmReply)[];
@@ -35,50 +36,37 @@ export interface MemoryLlmData {
   readonly prompts: LlmPrompt[];
 }
 
-/** The options of `.memory(...)`. */
-export interface MemoryLlmOptions {
+/** The options of a memory model: those of every driver, and how it answers. */
+export interface LlmMemoryOptions extends LlmOptions {
   /** The models it answers as; any model when not given, another one is `LlmRequestError`. */
-  readonly models?: readonly string[];
+  readonly models?: readonly string[] | undefined;
   /** The number of values of a vector when the call gives no `dimensions`; 16 by default. */
-  readonly dimensions?: number;
+  readonly dimensions?: number | undefined;
 }
 
-/** Options a memory setup collects, by setup method. */
-export interface MemoryLlmSetupOptions extends LlmSetupOptions {
-  readonly memory?: MemoryLlmOptions;
-}
-
-/** The setup of `MemoryLlmModel`: `.llm(...)`, `.memory(...)`, `.attach()`. */
-export class MemoryLlmSetup extends LlmSetup<MemoryLlmModel, MemoryLlmSetupOptions> {
-  /** Answers in the process; required. */
-  memory(options: MemoryLlmOptions = {}): this {
-    return this.set('memory', options);
-  }
-}
+/** The setup of `LlmMemory`: `.configure({ model })` (options only) and `.attach()`. */
+export class LlmMemorySetup extends LlmSetup<LlmMemory, LlmMemoryOptions> {}
 
 /**
- * An LLM in the process, for tests: `MemoryLlmModel.create().llm({ model: 'memory' }).memory()
- * .attach()`. It answers with the replies pushed to `native.replies`, and on its own otherwise:
+ * An LLM in the process, for tests: `LlmMemory.create().configure({ model: 'memory' }).attach()`.
+ * It has no config: `.configure(...)` takes only options. It answers with the replies pushed to
+ * `native.replies`, and on its own otherwise:
  * JSON of the schema for structured output (texts `text`, numbers their minimum or 0), a call
  * of a tool when the last user message names it (or a tool is forced), the outputs of the tools
  * after their results, and the last user text otherwise. A word is a token: `maxTokens` cuts the
  * answer to that many words, with `length`. Its embeddings hash the words of a text, so texts
  * that share words are close. It keeps every prompt in `native.prompts`.
  */
-export class MemoryLlmModel extends LlmModel<MemoryLlmData> {
-  private readonly _models: readonly string[] | undefined;
-  private readonly _dimensions: number;
+export class LlmMemory extends LlmBase<MemoryLlmData, LlmMemoryOptions> {
   private _callCount = 0;
 
   /** The setup of a memory model. */
-  static create(name?: string): MemoryLlmSetup {
-    return new MemoryLlmSetup(name, (o, n) => new MemoryLlmModel(n, o), ['memory']);
+  static create(name?: string): LlmMemorySetup {
+    return new LlmMemorySetup(name, (settings, n) => new LlmMemory(n, settings), undefined);
   }
 
-  protected constructor(name: string | undefined, options: Readonly<MemoryLlmSetupOptions>) {
-    super('memory', name, options.llm);
-    this._models = options.memory?.models;
-    this._dimensions = options.memory?.dimensions ?? 16;
+  protected constructor(name: string, settings: LlmSettings<LlmMemoryOptions, LlmMemoryOptions>) {
+    super('memory', name, settings);
   }
 
   protected open(): Promise<MemoryLlmData> {
@@ -117,7 +105,7 @@ export class MemoryLlmModel extends LlmModel<MemoryLlmData> {
   /** The vectors of an embedding. */
   private _embeddedOf(embedding: LlmEmbedding): LlmEmbedded {
     this._assertModel(embedding.model);
-    const size = embedding.dimensions ?? this._dimensions;
+    const size = embedding.dimensions ?? this.resolved().dimensions ?? 16;
     const vectors = embedding.inputs.map((i) => this._vectorOf(i, size));
     const inputTokens = embedding.inputs.reduce((sum, i) => sum + this._wordsOf(i).length, 0);
     return { model: embedding.model, vectors, inputTokens };
@@ -246,7 +234,8 @@ export class MemoryLlmModel extends LlmModel<MemoryLlmData> {
 
   /** @throws {LlmRequestError} for a model it does not answer as. */
   private _assertModel(model: string): void {
-    if (this._models !== undefined && !this._models.includes(model)) {
+    const models = this.resolved().models;
+    if (models !== undefined && !models.includes(model)) {
       throw new LlmRequestError({ llm: this.name, model, reason: 'unknown-model' });
     }
   }

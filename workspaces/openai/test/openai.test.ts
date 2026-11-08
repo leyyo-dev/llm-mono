@@ -1,41 +1,52 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { config, envSource, logger, type SourceOpened } from '@leyyo/core';
 import {
   LlmAuthenticationError,
+  LlmProviderError,
   LlmQuotaError,
   LlmRequestError,
   LlmUnavailableError,
   llms,
 } from '@leyyo/llm';
-import { llmSuite } from '@leyyo/llm/testing';
-import { OpenAiLlmModel, openai } from '@leyyo/llm-openai';
+import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { LLM_OPENAI_CONFIG, LlmOpenai, openai } from '@leyyo/llm-openai';
 
-const apiKey = process.env['OPENAI_API_KEY'];
-const url = process.env['OPENAI_URL'];
-const model = process.env['OPENAI_MODEL'] ?? 'gpt-5-mini';
-const embeddingModel = process.env['OPENAI_EMBEDDING_MODEL'] ?? 'text-embedding-3-small';
+// Runs against OpenAI when LLM_OPENAI_API_KEY is set, or against a compatible server when
+// LLM_OPENAI_BASE_URL is (`http://localhost:11434/v1` of my-ollama); skipped otherwise.
+const env = llmEnvOf('LLM_OPENAI');
 
-describe.skipIf(apiKey === undefined && url === undefined)('[2] the shared suite on OpenAI', () => {
-  llmSuite(2, {
-    attach: (name) =>
-      OpenAiLlmModel.create(name)
-        .llm({ model, embeddingModel })
-        .openai({ apiKey: apiKey ?? 'none', ...(url === undefined ? {} : { baseURL: url }) })
-        .attach(),
-  });
-});
+describe.skipIf(env['apiKey'] === undefined && env['baseUrl'] === undefined)(
+  '[2] the shared suite on OpenAI',
+  () => {
+    llmSuite(2, {
+      attach: (name) =>
+        LlmOpenai.create(name)
+          .configure({
+            model: env['model'] ?? 'gpt-5-mini',
+            embeddingModel: env['embeddingModel'] ?? 'text-embedding-3-small',
+            apiKey: env['apiKey'],
+            baseUrl: env['baseUrl'],
+          })
+          .attach(),
+    });
+  },
+);
 
 describe('[3.1] OpenAI', () => {
   afterEach(() => {
     llms.$testReset();
+    config.$testReset();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   /** An attached model on a client of its own. */
-  const attached = (name: string, baseURL = 'http://127.0.0.1:1'): OpenAiLlmModel =>
-    OpenAiLlmModel.create(name)
-      .llm({ model: 'gpt-5-mini' })
-      .openai({ apiKey: 'none', baseURL, maxRetries: 0 })
+  const attached = (name: string, baseUrl = 'http://127.0.0.1:1'): LlmOpenai =>
+    LlmOpenai.create(name)
+      .configure({ model: 'gpt-5-mini', apiKey: 'none', baseUrl })
+      .native({ maxRetries: 0 })
       .attach();
 
   it('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
@@ -63,14 +74,72 @@ describe('[3.1] OpenAI', () => {
     expect(of(503)).toBeInstanceOf(LlmUnavailableError);
   });
 
-  it('[3.1.3] an Azure model takes the options of AzureOpenAI', async () => {
-    const llm = OpenAiLlmModel.create('azure')
-      .llm({ model: 'gpt-5-mini' })
-      .azure({ endpoint: 'http://127.0.0.1:1', apiKey: 'none', apiVersion: '2025-04-01-preview' })
+  it('[3.1.4] the main connection reads LLM_OPENAI_*, another name its own keys', async () => {
+    vi.stubEnv('LLM_OPENAI_API_KEY', 'sk-main');
+    vi.stubEnv('LLM_OPENAI_MODEL', 'gpt-main');
+    vi.stubEnv('LLM_OPENAI_MAX_TOKENS', '300');
+    vi.stubEnv('OPENAI_BASE_URL', 'http://main.local/v1');
+    vi.stubEnv('LLM_OPENAI_SUMMARY_API_KEY', 'sk-summary');
+    vi.stubEnv('LLM_OPENAI_SUMMARY_BASE_URL', 'http://summary.local/v1');
+    const main = LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach();
+    const summary = LlmOpenai.create('summary').configure(LLM_OPENAI_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(main.$leyyo.options()).toMatchObject({
+      apiKey: 'sk-main',
+      model: 'gpt-main',
+      maxTokens: 300,
+      baseUrl: 'http://main.local/v1',
+    });
+    expect(main.model).toBe('gpt-main');
+    expect(summary.$leyyo.options()).toMatchObject({
+      apiKey: 'sk-summary',
+      baseUrl: 'http://summary.local/v1',
+    });
+    await main.connect();
+    expect(main.native.apiKey).toBe('sk-main');
+    expect(main.native.baseURL).toBe('http://main.local/v1');
+  });
+
+  it('[3.1.5] the client reads no environment variable; the options win over .native()', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'sk-env');
+    vi.stubEnv('OPENAI_BASE_URL', 'http://env.local/v1');
+    vi.stubEnv('OPENAI_ORG_ID', 'org-env');
+    const warn = vi.fn();
+    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
+      typeof logger.named
+    >);
+    const keyless = LlmOpenai.create('keyless').configure({ model: 'm' }).attach();
+    await expect(keyless.connect()).rejects.toThrow(LlmProviderError);
+    const plain = LlmOpenai.create('plain').configure({ model: 'm', apiKey: 'sk-own' }).attach();
+    await plain.connect();
+    expect(plain.native.apiKey).toBe('sk-own');
+    expect(plain.native.baseURL).toBe('https://api.openai.com/v1');
+    expect(plain.native.organization).toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+    const both = LlmOpenai.create('both')
+      .configure({ model: 'm', apiKey: 'sk-own' })
+      .native({ apiKey: 'sk-native', organization: 'org-native', maxRetries: 0 })
       .attach();
+    await both.connect();
+    expect(both.native.apiKey).toBe('sk-own');
+    expect(both.native.organization).toBe('org-native');
+    expect(both.native.maxRetries).toBe(0);
+    expect(warn).toHaveBeenCalledWith('Options of .native(...) are overridden by the options', {
+      llm: 'both',
+      options: ['apiKey'],
+    });
+  });
+
+  it('[3.1.6] a hook gets the API key as a digest, never the key', async () => {
+    const opened: SourceOpened[] = [];
+    llms.hook({ opened: (e) => void opened.push(e) });
+    const llm = LlmOpenai.create('hooked').configure({ model: 'm', apiKey: 'sk-secret' }).attach();
     await llm.connect();
-    expect(llm.native).toBeInstanceOf(openai.AzureOpenAI);
-    expect(llm.tech).toBe('openai');
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(opened[0]).toMatchObject({ area: 'llm', tech: 'openai', given: 'options' });
+    expect(opened[0]?.fields['model']).toBe('m');
+    expect(JSON.stringify(opened[0])).not.toContain('sk-secret');
+    expect(opened[0]?.omitted).toContain('apiKey');
   });
 });
 
@@ -110,10 +179,10 @@ describe('[3.2] the Chat Completions API', () => {
   });
 
   /** An open model on the fake server. */
-  const opened = async (): Promise<OpenAiLlmModel> => {
-    const llm = OpenAiLlmModel.create('fake')
-      .llm({ model: 'gpt-x', embeddingModel: 'emb-x' })
-      .openai({ apiKey: 'none', baseURL: url, maxRetries: 0 })
+  const opened = async (): Promise<LlmOpenai> => {
+    const llm = LlmOpenai.create('fake')
+      .configure({ model: 'gpt-x', embeddingModel: 'emb-x', apiKey: 'none', baseUrl: url })
+      .native({ maxRetries: 0 })
       .attach();
     await llm.connect();
     return llm;

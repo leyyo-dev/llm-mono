@@ -17,8 +17,7 @@ describe('[7.1] metrics', () => {
     llmMetrics.attach(service);
     llmMetrics.attach(service);
     const llm = FakeLlm.create('main')
-      .llm({ model: 'fake-1', embeddingModel: 'fake-e' })
-      .fake({})
+      .configure({ model: 'fake-1', embeddingModel: 'fake-e' })
       .attach();
     await llm.connect();
     await llm.ping();
@@ -46,7 +45,7 @@ describe('[7.1] metrics', () => {
   });
 
   it('[7.1.2] nothing is measured before the metrics are attached', async () => {
-    const llm = FakeLlm.create('quiet').fake({}).attach();
+    const llm = FakeLlm.create('quiet').configure({}).attach();
     await llm.connect();
     await llm.ping();
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });

@@ -10,7 +10,7 @@ import {
 } from 'ollama';
 import {
   LlmAuthenticationError,
-  LlmModel,
+  LlmBase,
   LlmQuotaError,
   LlmRequestError,
   LlmSetup,
@@ -20,30 +20,26 @@ import {
   type LlmEmbedding,
   type LlmErrorClass,
   type LlmFinish,
-  type LlmOptions,
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
-  type LlmSetupOptions,
+  type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
 } from '@leyyo/llm';
+import { LlmOllamaConfig, type LlmOllamaOptions } from './config/ollama.config.ts';
 
-/** Options an Ollama setup collects, by setup method. */
-export interface OllamaLlmSetupOptions extends LlmSetupOptions {
-  readonly ollama?: Partial<Config>;
-}
-
-/** The setup of `OllamaLlmModel`: `.llm(...)`, `.ollama({ host })`, `.attach()`. */
-export class OllamaLlmSetup extends LlmSetup<OllamaLlmModel, OllamaLlmSetupOptions> {
-  /**
-   * The options of the `Ollama` client, passed through: `host` (`http://127.0.0.1:11434` when
-   * not given), `headers` and `fetch`. Required, also as `.ollama({})`.
-   */
-  ollama(options: Partial<Config>): this {
-    return this.set('ollama', options);
-  }
-}
+/**
+ * The setup of `LlmOllama`: `.configure(...)`, `.native(...)` with the config of the `Ollama`
+ * client (`headers`, `fetch`, `proxy`; the address and the API key of the options win),
+ * `.attach()`.
+ */
+export class LlmOllamaSetup extends LlmSetup<
+  LlmOllama,
+  LlmOllamaOptions,
+  LlmOllamaOptions,
+  Partial<Config>
+> {}
 
 /** Codes of Node.js for a server that cannot be reached or a connection that broke. */
 const NETWORK_CODES = new Set([
@@ -62,9 +58,10 @@ const NETWORK_CODES = new Set([
 ]);
 
 /**
- * A model of Ollama, a local or self-hosted server: `OllamaLlmModel.create('local')
- * .llm({ model: 'qwen2.5:1.5b', embeddingModel: 'all-minilm' }).ollama({ host:
- * 'http://localhost:11434' }).attach()`.
+ * A model of Ollama, a local or self-hosted server:
+ * `LlmOllama.create().configure(LLM_OLLAMA_CONFIG).attach()` reads `LLM_OLLAMA_*`,
+ * `.configure({ baseUrl: 'http://localhost:11434', model: 'qwen2.5:1.5b', embeddingModel:
+ * 'all-minilm' })` takes the options.
  *
  * Differences from the other drivers:
  * - Ollama has no tool choice. `none` sends no tools and `auto` the tools; `required` and
@@ -77,29 +74,34 @@ const NETWORK_CODES = new Set([
  *   client a `fetch` that adds the signal of the current call, so each call is cancelled alone.
  * - Thinking models keep their thinking out of the text; it is not returned.
  */
-export class OllamaLlmModel extends LlmModel<Ollama> {
-  private readonly _config: Partial<Config>;
+export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
   private readonly _signals = new AsyncLocalStorage<AbortSignal>();
   private _calls = 0;
 
   private constructor(
-    name: string | undefined,
-    options: LlmOptions | undefined,
-    config: Partial<Config>,
+    name: string,
+    settings: LlmSettings<LlmOllamaOptions, LlmOllamaOptions>,
+    library: Partial<Config> | undefined,
   ) {
-    super('ollama', name, options);
-    this._config = config;
+    super('ollama', name, settings, library);
   }
 
   /** The setup of an Ollama model. */
-  static create(name?: string): OllamaLlmSetup {
-    return new OllamaLlmSetup(name, (o, n) => new OllamaLlmModel(n, o.llm, o.ollama ?? {}), [
-      'ollama',
-    ]);
+  static create(name?: string): LlmOllamaSetup {
+    return new LlmOllamaSetup(
+      name,
+      (settings, n, library) => new LlmOllama(n, settings, library),
+      LlmOllamaConfig,
+    );
   }
 
   protected open(): Promise<Ollama> {
-    const given = this._config.fetch;
+    const { baseUrl, apiKey } = this.resolved();
+    const config = this.libraryOptionsOf<Partial<Config>>(
+      { host: baseUrl },
+      { host: 'http://127.0.0.1:11434' },
+    );
+    const given = config.fetch;
     const signals = this._signals;
     const signalled: typeof fetch = (input, init) => {
       const call = signals.getStore();
@@ -109,7 +111,21 @@ export class OllamaLlmModel extends LlmModel<Ollama> {
       const options = signal === undefined ? init : { ...init, signal };
       return (given ?? globalThis.fetch)(input, options);
     };
-    return Promise.resolve(new Ollama({ ...this._config, fetch: signalled }));
+    // The API key joins the headers of `.native(...)`, so the library never reads OLLAMA_API_KEY.
+    const client: Partial<Config> =
+      apiKey === undefined ? config : { ...config, headers: this._headersOf(config, apiKey) };
+    return Promise.resolve(new Ollama({ ...client, fetch: signalled }));
+  }
+
+  /** The headers of `.native(...)`, in any form `fetch` takes, with the API key as a bearer token. */
+  private _headersOf(config: Partial<Config>, apiKey: string): Record<string, string> {
+    const given: unknown = config.headers;
+    const headers: Record<string, string> = {};
+    new Headers(given as ConstructorParameters<typeof Headers>[0]).forEach((value, key) => {
+      headers[key] = value;
+    });
+    headers['authorization'] = `Bearer ${apiKey}`;
+    return headers;
   }
 
   protected shut(native: Ollama): Promise<void> {
