@@ -107,6 +107,19 @@ llms.hook(httpHookTransport(client), { digestKey: { id: 'k1', secret } }); // or
   built while no hook is attached. Only the application attaches (`attachGuard`). Memory
   connections report too.
 
+A hook is attached at three levels (`docs/hooks.md` of leyyo/common-mono, section 1.1):
+
+| Level             | Call                                                          | Reaches                        |
+| ----------------- | ------------------------------------------------------------- | ------------------------------ |
+| every data source | `sourceHooks.hook(h, { override? })` of `@leyyo/core`         | every connection of every area |
+| the LLM area      | `llms.hook(h, { override? })`                                 | every LLM connection           |
+| one connection    | `LlmOpenai.create('summary').configure(...).hook(h).attach()` | that connection only           |
+
+A connection without hooks of its own sends to every default (every data source, then `llms`). A
+connection with hooks of its own sends only to them, unless a default was attached with
+`override: true`: that one takes its events and its own hooks are skipped. `.hook(...)` of a setup
+may be called several times, each call adding a hook.
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `LlmHost` gives every connection a

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { HookSet, type HookTransport, type SourceClosed, type SourceOpened } from '@leyyo/core';
+import {
+  DeveloperError,
+  HookSet,
+  sourceHooks,
+  type HookTransport,
+  type SourceClosed,
+  type SourceOpened,
+} from '@leyyo/core';
 import { LlmMemory, llms, type LlmHook } from '@leyyo/llm';
 
 /** Lets the hooks, which run after the work without being awaited, finish. */
@@ -19,6 +26,7 @@ function recordingTransport(sent: { channel: string; data: object }[]): HookTran
 
 afterEach(() => {
   llms.$testReset();
+  sourceHooks.$testReset();
   vi.restoreAllMocks();
 });
 
@@ -74,12 +82,13 @@ describe('[8.1] hooks of the LLM connections', () => {
   });
 
   it('[8.1.3] without a hook nothing is built', async () => {
-    const view = vi.spyOn(HookSet.prototype, '$leyyo', 'get');
+    // Without a hook the base stops at `isIdle`; no event is built or emitted.
+    const emit = vi.spyOn(HookSet.prototype as unknown as { _emit(): void }, '_emit');
     const db = LlmMemory.create().configure({}).attach();
     await db.connect();
     await db.close();
     await flush();
-    expect(view).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
   });
 
   it('[8.1.4] a failing hook or transport fails neither connect nor close', async () => {
@@ -109,5 +118,69 @@ describe('[8.1] hooks of the LLM connections', () => {
     await db.connect();
     await flush();
     expect(opened).toHaveLength(0);
+  });
+
+  it('[8.1.6] a connection with its own hook sends only to it, not to the hook of llms', async () => {
+    const area: string[] = [];
+    const own: string[] = [];
+    llms.hook({ opened: (e) => void area.push(e.name), closed: (e) => void area.push(e.name) });
+    const db = LlmMemory.create('summary')
+      .configure({})
+      .hook({ opened: (e) => void own.push(`opened:${e.name}`) })
+      .hook({ closed: (e) => void own.push(`closed:${e.name}`) })
+      .attach();
+    await db.connect();
+    await db.close();
+    await flush();
+    expect(own).toEqual(['opened:summary', 'closed:summary']);
+    expect(area).toEqual([]);
+  });
+
+  it('[8.1.7] another connection without its own hook still sends to the hook of llms', async () => {
+    const area: string[] = [];
+    const own: string[] = [];
+    llms.hook({ opened: (e) => void area.push(e.name) });
+    const mine = LlmMemory.create('summary')
+      .configure({})
+      .hook({ opened: (e) => void own.push(e.name) })
+      .attach();
+    const other = LlmMemory.create('chat').configure({}).attach();
+    await mine.connect();
+    await other.connect();
+    await flush();
+    expect(own).toEqual(['summary']);
+    expect(area).toEqual(['chat']);
+  });
+
+  it('[8.1.8] a hook of llms with override takes the events of a connection with its own hook', async () => {
+    const area: string[] = [];
+    const own: string[] = [];
+    llms.hook({ opened: (e) => void area.push(e.name) }, { override: true });
+    const db = LlmMemory.create('summary')
+      .configure({})
+      .hook({ opened: (e) => void own.push(e.name) })
+      .attach();
+    await db.connect();
+    await flush();
+    expect(area).toEqual(['summary']);
+    expect(own).toEqual([]);
+  });
+
+  it('[8.1.9] a hook of every data source reaches an LLM connection', async () => {
+    const sent: { channel: string; data: object }[] = [];
+    sourceHooks.hook(recordingTransport(sent));
+    const db = LlmMemory.create().configure({}).attach();
+    await db.connect();
+    await db.close();
+    await flush();
+    expect(sent.map((s) => s.channel)).toEqual(['llm.opened', 'llm.closed']);
+    expect(sent[0]?.data).toMatchObject({ area: 'llm', tech: 'memory', name: 'main' });
+  });
+
+  it('[8.1.10] .hook(...) after attach is refused', () => {
+    const setup = LlmMemory.create().configure({});
+    setup.attach();
+    expect(() => setup.hook({})).toThrow(DeveloperError);
+    expect(() => setup.hook({})).toThrow(/already attached/);
   });
 });

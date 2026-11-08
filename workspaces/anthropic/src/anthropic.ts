@@ -6,7 +6,7 @@ import type {
   MessageParam,
   ToolChoice,
 } from '@anthropic-ai/sdk/resources/messages';
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmBase,
@@ -21,6 +21,7 @@ import {
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
+  type LlmHook,
   type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
@@ -94,15 +95,16 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
     name: string,
     settings: LlmSettings<LlmAnthropicOptions, LlmAnthropicOptions>,
     library: ClientOptions | undefined,
+    hooks?: HookSet<LlmHook>,
   ) {
-    super('anthropic', name, settings, library);
+    super('anthropic', name, settings, library, hooks);
   }
 
   /** The setup of an Anthropic model. */
   static create(name?: string): LlmAnthropicSetup {
     return new LlmAnthropicSetup(
       name,
-      (settings, n, library) => new LlmAnthropic(n, settings, library),
+      (settings, n, library, hooks) => new LlmAnthropic(n, settings, library, hooks),
       LlmAnthropicConfig,
     );
   }

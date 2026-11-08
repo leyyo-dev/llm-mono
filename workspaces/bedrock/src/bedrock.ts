@@ -1,4 +1,4 @@
-import { DeveloperError } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   BedrockRuntimeClient,
   ConverseCommand,
@@ -29,6 +29,7 @@ import {
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
+  type LlmHook,
   type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
@@ -140,15 +141,16 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     name: string,
     settings: LlmSettings<LlmBedrockOptions, LlmBedrockOptions>,
     library: BedrockRuntimeClientConfig | undefined,
+    hooks?: HookSet<LlmHook>,
   ) {
-    super('bedrock', name, settings, library);
+    super('bedrock', name, settings, library, hooks);
   }
 
   /** The setup of a Bedrock model. */
   static create(name?: string): LlmBedrockSetup {
     return new LlmBedrockSetup(
       name,
-      (settings, n, library) => new LlmBedrock(n, settings, library),
+      (settings, n, library, hooks) => new LlmBedrock(n, settings, library, hooks),
       LlmBedrockConfig,
     );
   }

@@ -13,6 +13,7 @@ import {
   RequestTimeoutError,
   SDKValidationError,
 } from '@mistralai/mistralai/models/errors';
+import type { HookSet } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmBase,
@@ -28,6 +29,7 @@ import {
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
+  type LlmHook,
   type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
@@ -83,15 +85,16 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
     name: string,
     settings: LlmSettings<LlmMistralOptions, LlmMistralOptions>,
     library: SDKOptions | undefined,
+    hooks?: HookSet<LlmHook>,
   ) {
-    super('mistral', name, settings, library);
+    super('mistral', name, settings, library, hooks);
   }
 
   /** The setup of a Mistral model. */
   static create(name?: string): LlmMistralSetup {
     return new LlmMistralSetup(
       name,
-      (settings, n, library) => new LlmMistral(n, settings, library),
+      (settings, n, library, hooks) => new LlmMistral(n, settings, library, hooks),
       LlmMistralConfig,
     );
   }

@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
+import type { HookSet } from '@leyyo/core';
 import { LlmRequestError, type LlmErrorClass } from './errors.ts';
 import type { LlmFinish } from './llm-finish.ts';
+import type { LlmHook } from './hooks.ts';
 import { LlmBase, type LlmEmbedded, type LlmSettings } from './base.ts';
 import type { LlmOptions } from './options.ts';
 import { LlmSetup } from './setup.ts';
@@ -62,11 +64,19 @@ export class LlmMemory extends LlmBase<MemoryLlmData, LlmMemoryOptions> {
 
   /** The setup of a memory model. */
   static create(name?: string): LlmMemorySetup {
-    return new LlmMemorySetup(name, (settings, n) => new LlmMemory(n, settings), undefined);
+    return new LlmMemorySetup(
+      name,
+      (settings, n, _library, hooks) => new LlmMemory(n, settings, hooks),
+      undefined,
+    );
   }
 
-  protected constructor(name: string, settings: LlmSettings<LlmMemoryOptions, LlmMemoryOptions>) {
-    super('memory', name, settings);
+  protected constructor(
+    name: string,
+    settings: LlmSettings<LlmMemoryOptions, LlmMemoryOptions>,
+    hooks?: HookSet<LlmHook>,
+  ) {
+    super('memory', name, settings, undefined, hooks);
   }
 
   protected open(): Promise<MemoryLlmData> {

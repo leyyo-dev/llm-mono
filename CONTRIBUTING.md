@@ -56,6 +56,12 @@ op}`, `llm_tokens_total{connection, model, kind}`); labels never hold a prompt o
   `LlmBase.connect()` calls `sourceHookTool.opened(...)` after a successful open and `close()`
   calls `sourceHookTool.closed(...)`, so every driver and the memory model report; `llms.$testReset()`
   forgets the hooks too.
+- A connection's own hooks: `.hook(...)` of `LlmSetup` collects them into a `HookSet` of that
+  connection (created on the first call; its `add` runs `attachGuard`). The set travels like
+  `.native(...)`'s library: the factory's last argument, every driver's constructor, `LlmBase`'s
+  constructor, which passes it as `own` to `sourceHookTool.opened(...)` and `.closed(...)`. A new
+  driver passes `hooks` through its `create` lambda and constructor. `llms.hook(...)` takes
+  `HookAddOptions` (`override`).
 - Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
   `index.ts`.
 - Error and literal texts live in `src/assets/i18n/en.json` (the leyyo `txt` rule); a test checks

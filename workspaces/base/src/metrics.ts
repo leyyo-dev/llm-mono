@@ -1,3 +1,5 @@
+import { testResets } from '@leyyo/core';
+
 /** A counter of `@leyyo/app-infra`, as far as the LLM base uses it. */
 interface MetricCounter {
   inc(labels: Readonly<Record<string, string>>, value?: number): void;
@@ -92,3 +94,8 @@ class LlmMetricsImpl implements LlmMetrics {
 
 /** The metrics of the LLM models of the process. */
 export const llmMetrics: LlmMetrics = new LlmMetricsImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.llm.metrics', () => {
+  llmMetrics.$testReset();
+});

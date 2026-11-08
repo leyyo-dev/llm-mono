@@ -8,6 +8,7 @@ import {
   type Tool,
   type ToolCall,
 } from 'ollama';
+import type { HookSet } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmBase,
@@ -23,6 +24,7 @@ import {
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
+  type LlmHook,
   type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
@@ -82,15 +84,16 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
     name: string,
     settings: LlmSettings<LlmOllamaOptions, LlmOllamaOptions>,
     library: Partial<Config> | undefined,
+    hooks?: HookSet<LlmHook>,
   ) {
-    super('ollama', name, settings, library);
+    super('ollama', name, settings, library, hooks);
   }
 
   /** The setup of an Ollama model. */
   static create(name?: string): LlmOllamaSetup {
     return new LlmOllamaSetup(
       name,
-      (settings, n, library) => new LlmOllama(n, settings, library),
+      (settings, n, library, hooks) => new LlmOllama(n, settings, library, hooks),
       LlmOllamaConfig,
     );
   }

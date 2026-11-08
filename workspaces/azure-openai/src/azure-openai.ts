@@ -1,4 +1,5 @@
-import type { LlmSettings } from '@leyyo/llm';
+import type { HookSet } from '@leyyo/core';
+import type { LlmHook, LlmSettings } from '@leyyo/llm';
 import { LlmOpenai, LlmOpenaiSetup, openai } from '@leyyo/llm-openai';
 import { LlmAzureOpenaiConfig, type LlmAzureOpenaiOptions } from './config/azure-openai.config.ts';
 
@@ -28,7 +29,7 @@ export class LlmAzureOpenai extends LlmOpenai<LlmAzureOpenaiOptions> {
   static override create(name?: string): LlmAzureOpenaiSetup {
     return new LlmAzureOpenaiSetup(
       name,
-      (settings, n, library) => new LlmAzureOpenai(n, settings, library),
+      (settings, n, library, hooks) => new LlmAzureOpenai(n, settings, library, hooks),
       LlmAzureOpenaiConfig,
     );
   }
@@ -37,8 +38,9 @@ export class LlmAzureOpenai extends LlmOpenai<LlmAzureOpenaiOptions> {
     name: string,
     settings: LlmSettings<LlmAzureOpenaiOptions, LlmAzureOpenaiOptions>,
     library: openai.AzureClientOptions | undefined,
+    hooks?: HookSet<LlmHook>,
   ) {
-    super('azure-openai', name, settings, library);
+    super('azure-openai', name, settings, library, hooks);
   }
 
   protected override clientOf(options: LlmAzureOpenaiOptions): openai.OpenAI {

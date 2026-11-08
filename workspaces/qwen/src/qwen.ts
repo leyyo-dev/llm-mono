@@ -1,4 +1,5 @@
-import type { LlmPrompt, LlmSettings } from '@leyyo/llm';
+import type { HookSet } from '@leyyo/core';
+import type { LlmHook, LlmPrompt, LlmSettings } from '@leyyo/llm';
 import { LlmOpenai, LlmOpenaiSetup, type openai } from '@leyyo/llm-openai';
 import { LlmQwenConfig, type LlmQwenOptions } from './config/qwen.config.ts';
 import type { QwenRegion } from './qwen-region.ts';
@@ -31,7 +32,7 @@ export class LlmQwen extends LlmOpenai<LlmQwenOptions> {
   static override create(name?: string): LlmQwenSetup {
     return new LlmQwenSetup(
       name,
-      (settings, n, library) => new LlmQwen(n, settings, library),
+      (settings, n, library, hooks) => new LlmQwen(n, settings, library, hooks),
       LlmQwenConfig,
     );
   }
@@ -40,8 +41,9 @@ export class LlmQwen extends LlmOpenai<LlmQwenOptions> {
     name: string,
     settings: LlmSettings<LlmQwenOptions, LlmQwenOptions>,
     library: openai.ClientOptions | undefined,
+    hooks?: HookSet<LlmHook>,
   ) {
-    super('qwen', name, settings, library);
+    super('qwen', name, settings, library, hooks);
   }
 
   /** The address of the region, when neither the options nor `.native(...)` give one. */

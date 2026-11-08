@@ -11,6 +11,7 @@ import {
   type Part,
   type ToolConfig,
 } from '@google/genai';
+import type { HookSet } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmBase,
@@ -26,6 +27,7 @@ import {
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
+  type LlmHook,
   type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
@@ -124,15 +126,16 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
     name: string,
     settings: LlmSettings<LlmGoogleOptions, LlmGoogleOptions>,
     library: GoogleGenAIOptions | undefined,
+    hooks?: HookSet<LlmHook>,
   ) {
-    super('google', name, settings, library);
+    super('google', name, settings, library, hooks);
   }
 
   /** The setup of a Google model. */
   static create(name?: string): LlmGoogleSetup {
     return new LlmGoogleSetup(
       name,
-      (settings, n, library) => new LlmGoogle(n, settings, library),
+      (settings, n, library, hooks) => new LlmGoogle(n, settings, library, hooks),
       LlmGoogleConfig,
     );
   }

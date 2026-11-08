@@ -5,6 +5,7 @@ import type {
   ChatCompletionMessageParam,
   ChatCompletionToolChoiceOption,
 } from 'openai/resources/chat/completions';
+import type { HookSet } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmBase,
@@ -20,6 +21,7 @@ import {
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
+  type LlmHook,
   type LlmSettings,
   type LlmTextPart,
   type LlmToolCallPart,
@@ -71,7 +73,8 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
   static create(name?: string): LlmOpenaiSetup {
     return new LlmOpenaiSetup<LlmOpenai, LlmOpenaiOptions>(
       name,
-      (settings, n, library) => new LlmOpenai<LlmOpenaiOptions>('openai', n, settings, library),
+      (settings, n, library, hooks) =>
+        new LlmOpenai<LlmOpenaiOptions>('openai', n, settings, library, hooks),
       LlmOpenaiConfig,
     );
   }
@@ -82,8 +85,9 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     name: string,
     settings: LlmSettings<O, O>,
     library: ClientOptions | undefined,
+    hooks?: HookSet<LlmHook>,
   ) {
-    super(tech, name, settings, library);
+    super(tech, name, settings, library, hooks);
   }
 
   protected open(): Promise<OpenAI> {

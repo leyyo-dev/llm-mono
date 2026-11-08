@@ -1,4 +1,4 @@
-import { DeveloperError, type HookTransport, type TransportHookOptions } from '@leyyo/core';
+import { DeveloperError, type HookAddOptions, type HookTransport, testResets } from '@leyyo/core';
 import { LLM_DEFAULT_NAME, type LlmBase } from './base.ts';
 import { llmHooks, type LlmHook } from './hooks.ts';
 
@@ -34,11 +34,13 @@ export interface LlmPool {
    * Attaches a hook that is told when a connection opens and closes (`docs/hooks.md` of
    * leyyo/common-mono): an `LlmHook`, or a transport that sends its events on `llm.opened` and
    * `llm.closed`. `options.digestKey` digests the secrets of the options (the API keys); without it
-   * they are left out. Only the application attaches.
+   * they are left out. It reaches every LLM connection without hooks of its own (`.hook(...)` of its
+   * setup); with `options.override` also those, and their own hooks are skipped (section 1.1). Only
+   * the application attaches.
    * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
    * `leyyo.core.pool.attach-from-package`.
    */
-  hook(hookOrTransport: LlmHook | HookTransport, options?: TransportHookOptions): void;
+  hook(hookOrTransport: LlmHook | HookTransport, options?: HookAddOptions): void;
   /** Only for tests: forgets every connection, setup and hook without closing them. */
   $testReset(): void;
 }
@@ -79,7 +81,7 @@ export class LlmPoolImpl implements LlmPool {
     return [...this._models.values()];
   }
 
-  hook(hookOrTransport: LlmHook | HookTransport, options?: TransportHookOptions): void {
+  hook(hookOrTransport: LlmHook | HookTransport, options?: HookAddOptions): void {
     llmHooks.add(hookOrTransport, options);
   }
 
@@ -132,3 +134,8 @@ export class LlmPoolImpl implements LlmPool {
 
 /** The LLMs of the process: `llms.get('summary')`. */
 export const llms: LlmPool = new LlmPoolImpl();
+
+// Back to the start in a test: testResets.$testRun() of @leyyo/core.
+testResets.register('leyyo.llm.llms', () => {
+  llms.$testReset();
+});

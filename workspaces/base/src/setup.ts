@@ -1,22 +1,30 @@
 import {
   attachGuard,
   DeveloperError,
+  HookSet,
   sourceSettings,
   type ConfigClass,
   type ConfigRef,
+  type HookTransport,
+  type TransportHookOptions,
 } from '@leyyo/core';
 import { LLM_DEFAULT_NAME, type LlmBase, type LlmSettings } from './base.ts';
+import type { LlmHook } from './hooks.ts';
 import type { LlmOptions } from './options.ts';
 import { llms, type LlmPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const modelPool = llms as LlmPoolImpl;
 
-/** Creates an LLM connection from where its settings come from, its name and `.native(...)`. */
+/**
+ * Creates an LLM connection from where its settings come from, its name, `.native(...)` and its own
+ * hooks (`.hook(...)`; `undefined` without them).
+ */
 export type LlmFactory<D extends LlmBase, O extends LlmOptions, C extends object, L> = (
   settings: LlmSettings<O, C>,
   name: string,
   native: L | undefined,
+  hooks: HookSet<LlmHook> | undefined,
 ) => D;
 
 /**
@@ -34,8 +42,8 @@ export interface LlmSetupLeyyo<D extends LlmBase> {
 }
 
 /**
- * The setup of an LLM connection: `.configure(...)` (required), `.native(...)` (optional), `.attach()`.
- * Each method is called at most once; a setup is attached once, and one never attached stops the
+ * The setup of an LLM connection: `.configure(...)` (required), `.native(...)` (optional),
+ * `.hook(...)` (optional, repeatable), `.attach()`. Every other method is called at most once; a setup is attached once, and one never attached stops the
  * start. `L` is the type of the library's own options.
  */
 export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object = O, L = never> {
@@ -43,11 +51,17 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
   // Method syntax keeps the setup of a driver assignable to the setup of the driver it extends
   // (`LlmAzureOpenai` on `LlmOpenai`, `dsr.5.7`), whose library options differ.
   private readonly _factory: {
-    create(settings: LlmSettings<O, C>, name: string, native: L | undefined): D;
+    create(
+      settings: LlmSettings<O, C>,
+      name: string,
+      native: L | undefined,
+      hooks: HookSet<LlmHook> | undefined,
+    ): D;
   };
   private readonly _own: ConfigClass<C> | undefined;
   private _given: { readonly value: O | ConfigRef<C> } | undefined;
   private _native: { readonly value: L } | undefined;
+  private _hooks: HookSet<LlmHook> | undefined;
   private _isUsed = false;
   private _leyyo: LlmSetupLeyyo<D> | undefined;
 
@@ -89,6 +103,23 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * Attaches a hook of this connection only (`docs/hooks.md` of leyyo/common-mono, section 1.1): an
+   * `LlmHook`, or a transport that sends its events on `llm.opened` and `llm.closed`.
+   * `options.digestKey` digests the secrets of the options; without it they are left out. The one
+   * setup method that may be called several times: each call adds a hook. A connection with hooks
+   * of its own sends only to them, not to those of `llms.hook(...)` or `sourceHooks.hook(...)`,
+   * unless one of those was attached with `override: true`. Only the application attaches.
+   * @throws {DeveloperError} `leyyo.core.pool.attach-in-construction`,
+   * `leyyo.core.pool.attach-from-package` (`attachGuard`), `leyyo.llm.attached`.
+   */
+  hook(value: LlmHook | HookTransport, options?: TransportHookOptions): this {
+    this._assertOpen();
+    this._hooks ??= new HookSet<LlmHook>('llm', '@leyyo/llm');
+    this._hooks.add(value, options);
     return this;
   }
 
@@ -143,7 +174,7 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
       { area: 'llm', name: this._name },
       LLM_DEFAULT_NAME,
     );
-    return this._factory.create(settings, this._name, this._native?.value);
+    return this._factory.create(settings, this._name, this._native?.value, this._hooks);
   }
 
   private _assertOnce(value: unknown, method: string): void {

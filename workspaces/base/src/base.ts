@@ -3,6 +3,7 @@ import {
   DeveloperError,
   logger,
   sourceHookTool,
+  type HookSet,
   sourceSettings,
   type SourceSettings,
 } from '@leyyo/core';
@@ -20,7 +21,7 @@ import {
 import { LlmRoleItems } from './llm-role.ts';
 import { LlmToolModeItems } from './llm-tool-mode.ts';
 import { llmMetrics, type LlmOperation } from './metrics.ts';
-import { llmHooks } from './hooks.ts';
+import { llmHooks, type LlmHook } from './hooks.ts';
 import type { LlmOptions } from './options.ts';
 import type {
   LlmChatRequest,
@@ -115,13 +116,15 @@ export abstract class LlmBase<
   private _native: N | undefined;
   private readonly _llmSettings: LlmSettings<O, C>;
   private readonly _llmLibrary: unknown;
+  private readonly _llmHooks: HookSet<LlmHook> | undefined;
   private _llmResolved: O | undefined;
   private _llmLeyyo: LlmBaseLeyyo<O> | undefined;
   private _llmOpenedAt = 0;
 
   /**
-   * Takes the driver, the name, where the settings come from and what `.native(...)` gave. Options
-   * given in code are checked here; those of a config when they are read.
+   * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
+   * connection's own hooks (`.hook(...)` of its setup). Options given in code are checked here;
+   * those of a config when they are read.
    * @throws {DeveloperError} `leyyo.llm.invalid-name`, `leyyo.llm.invalid-options`.
    */
   protected constructor(
@@ -129,6 +132,7 @@ export abstract class LlmBase<
     name: string | undefined,
     settings: LlmSettings<O, C>,
     library?: unknown,
+    hooks?: HookSet<LlmHook>,
   ) {
     const given = name ?? LLM_DEFAULT_NAME;
     if (!NAME.test(given)) {
@@ -140,6 +144,7 @@ export abstract class LlmBase<
     this.name = given;
     this._llmSettings = settings;
     this._llmLibrary = library;
+    this._llmHooks = hooks;
     if ('options' in settings) {
       this._assertOptions(settings.options);
     }
@@ -216,6 +221,7 @@ export abstract class LlmBase<
       settings: this._llmSettings,
       options: this.resolved(),
       library: this._llmLibrary,
+      own: this._llmHooks,
     });
   }
 
@@ -240,6 +246,7 @@ export abstract class LlmBase<
         tech: this.tech,
         name: this.name,
         openedAt: this._llmOpenedAt,
+        own: this._llmHooks,
       });
     }
   }
