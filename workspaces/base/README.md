@@ -36,9 +36,9 @@ injects them with `@InjectLlm`.
 import { InjectLlm, LlmMemory, type LlmBase } from '@leyyo/llm';
 import { LLM_OPENAI_CONFIG, LlmOpenai } from '@leyyo/llm-openai';
 
-LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach(); // `main`, reads LLM_OPENAI_*
-LlmOpenai.create('summary').configure(LLM_OPENAI_CONFIG).attach(); // LLM_OPENAI_SUMMARY_*
-LlmMemory.create('test').configure({ model: 'memory' }).attach(); // options, no environment
+LlmOpenai.configure(LLM_OPENAI_CONFIG); // `main`, reads LLM_OPENAI_*
+LlmOpenai.named('summary').configure(LLM_OPENAI_CONFIG); // LLM_OPENAI_SUMMARY_*
+LlmMemory.named('test').configure({ model: 'memory' }); // options, no environment
 
 class AnswerService {
   @InjectLlm() accessor chat!: LlmBase;
