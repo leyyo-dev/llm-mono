@@ -43,8 +43,9 @@ export interface LlmSetupLeyyo<D extends LlmBase> {
 
 /**
  * The setup of an LLM connection: `.configure(...)` (required), `.native(...)` (optional),
- * `.hook(...)` (optional, repeatable), `.attach()`. Every other method is called at most once; a setup is attached once, and one never attached stops the
- * start. `L` is the type of the library's own options.
+ * `.hook(...)` (optional, repeatable), `.attach()` (optional). Every other method is called at
+ * most once; a setup is attached once, and one left without `.attach()` is attached at the start.
+ * `L` is the type of the library's own options.
  */
 export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object = O, L = never> {
   private readonly _name: string;
@@ -170,7 +171,12 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
       throw new DeveloperError(
         'leyyo.llm.missing-options',
         'An LLM setup needs .configure(...) before .attach()',
-        { name: this._name, method: 'configure' },
+        {
+          name: this._name,
+          method: 'configure',
+          hint: 'A connection needs its settings: the options, or the config read from the environment at bootstrap.',
+          fix: `Call .configure(...) on the "${this._name}" setup, e.g. LlmOpenai.named('${this._name}').configure(LLM_OPENAI_CONFIG), or .configure({ apiKey, model }) with options.`,
+        },
       );
     }
     this._isUsed = true;
@@ -188,7 +194,11 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
       throw new DeveloperError(
         'leyyo.llm.repeated-option',
         `.${method}() can be called once on an LLM setup`,
-        { method },
+        {
+          method,
+          hint: `A setup has one .${method}(...); a second call would silently replace the first.`,
+          fix: `Call .${method}(...) once on the "${this._name}" setup with everything it needs; for a second connection create another setup with another name.`,
+        },
       );
     }
   }
@@ -198,6 +208,11 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
       throw new DeveloperError(
         'leyyo.llm.attached',
         'This LLM setup is already attached; create a new one',
+        {
+          name: this._name,
+          hint: 'A setup creates one connection when it is attached; after that its methods no longer reach anything.',
+          fix: "Call .configure(...), .native(...) and .hook(...) before .attach(), or let the start attach it; for another connection create a new setup: LlmOpenai.named('other-name').",
+        },
       );
     }
   }

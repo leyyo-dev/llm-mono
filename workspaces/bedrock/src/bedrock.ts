@@ -166,7 +166,11 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
       throw new DeveloperError(
         'leyyo.llm.bedrock.partial-credentials',
         'Bedrock credentials need both accessKeyId and secretAccessKey',
-        { llm: this.name },
+        {
+          llm: this.name,
+          hint: 'An AWS access key is a pair: the id names the key and the secret signs the requests, so one is useless without the other.',
+          fix: 'Set both LLM_BEDROCK_ACCESS_KEY_ID and LLM_BEDROCK_SECRET_ACCESS_KEY (or both options), or neither to use the default AWS credential chain; a credential provider goes into .native({ credentials }).',
+        },
       );
     }
     const credentials =

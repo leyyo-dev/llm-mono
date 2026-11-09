@@ -231,6 +231,8 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
       new DeveloperError('leyyo.llm.no-embeddings', 'This LLM makes no embeddings', {
         llm: this.name,
         tech: this.tech,
+        hint: `The ${this.tech} driver makes no embeddings (hasEmbeddings is false), so embed cannot run on it.`,
+        fix: "Embed on a connection whose driver makes embeddings, e.g. LlmOpenai.named('embedding').configure(LLM_OPENAI_CONFIG) and llms.get('embedding').embed({ inputs }); check llm.hasEmbeddings before calling embed.",
       }),
     );
   }

@@ -159,6 +159,8 @@ export abstract class LlmBase<
     if (!NAME.test(given)) {
       throw new DeveloperError('leyyo.llm.invalid-name', 'An LLM name is kebab-case', {
         name: given,
+        hint: 'The name of a connection is part of its config keys, labels and lookups (llms.get(name)), so it is kebab-case.',
+        fix: "Give the setup a kebab-case name: LlmOpenai.named('order-summary').configure(LLM_OPENAI_CONFIG).",
       });
     }
     this.tech = tech;
@@ -202,7 +204,11 @@ export abstract class LlmBase<
       throw new DeveloperError(
         'leyyo.llm.not-open',
         'The native client exists once the connection is open',
-        { llm: this.name },
+        {
+          llm: this.name,
+          hint: 'The client of the library is created when the connection opens at bootstrap, not when the setup is made.',
+          fix: 'Read .native in code that runs after bootstrap (a request handler, a job), never at module level or in a constructor; llm.isConnected tells whether it is open.',
+        },
       );
     }
     return this._native;
@@ -428,6 +434,8 @@ export abstract class LlmBase<
         throw new DeveloperError('leyyo.llm.no-embeddings', 'This LLM makes no embeddings', {
           llm: this.name,
           tech: this.tech,
+          hint: `The ${this.tech} driver makes no embeddings (hasEmbeddings is false), so embed cannot run on it.`,
+          fix: "Embed on a connection whose driver makes embeddings, e.g. LlmOpenai.named('embedding').configure(LLM_OPENAI_CONFIG) and llms.get('embedding').embed({ inputs }); check llm.hasEmbeddings before calling embed.",
         });
       }
       const model = request.model ?? this.resolved().embeddingModel;
@@ -563,6 +571,8 @@ export abstract class LlmBase<
         throw new DeveloperError('leyyo.llm.invalid-options', `${key} is a positive integer`, {
           name: this.name,
           [key]: value,
+          hint: `${key} counts ${key === 'maxTokens' ? 'tokens' : 'milliseconds'}, so it is a whole number of at least 1.`,
+          fix: `Give ${key} a positive integer in the options or the config (${key === 'maxTokens' ? 'maxTokens: 1024' : 'timeoutMs: 60000'}), or leave it out for the default.`,
         });
       }
     }
@@ -903,6 +913,8 @@ export abstract class LlmBase<
   private _invalid(reason: string): DeveloperError {
     return new DeveloperError('leyyo.llm.invalid-request', `Invalid LLM request: ${reason}`, {
       llm: this.name,
+      hint: 'A request is checked before it goes to the provider, so a malformed one fails here and costs no call.',
+      fix: 'Correct the request as the message says; the fields and their ranges are in the JSDoc of LlmChatRequest, LlmRunRequest and LlmEmbedRequest of @leyyo/llm.',
     });
   }
 
@@ -910,7 +922,11 @@ export abstract class LlmBase<
     return new DeveloperError(
       'leyyo.llm.no-model',
       `The call names no model and the options give no ${option}`,
-      { llm: this.name },
+      {
+        llm: this.name,
+        hint: `Every ${option === 'model' ? 'chat' : 'embedding'} runs on a model: the one the request names, else the ${option} of the connection's options.`,
+        fix: `Set ${option} in the options or the config of the connection (LLM_{DRIVER}_${option === 'model' ? 'MODEL' : 'EMBEDDING_MODEL'}), or name it in the request: { model: '...', ... }.`,
+      },
     );
   }
 }

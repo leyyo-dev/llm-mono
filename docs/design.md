@@ -135,7 +135,7 @@ const { vectors } = await chat.embed({ inputs: ['a text', 'another'] });
 Mistakes in the code are `DeveloperError`s with a key: `leyyo.llm.invalid-name`,
 `invalid-options`, `invalid-request`, `no-model`, `no-embeddings`, `not-open`, the setup's
 `missing-options`, `repeated-option`, `attached`, `no-config`, `wrong-config`, and the pool's
-`not-found`, `wrong-class`, `duplicate-name`, `not-attached`.
+`not-found`, `wrong-class`, `duplicate-name`.
 
 ## 6. Lifecycle, health and metrics
 

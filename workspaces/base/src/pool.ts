@@ -61,13 +61,21 @@ export class LlmPoolImpl implements LlmPool {
     if (found === undefined) {
       throw new DeveloperError('leyyo.llm.not-found', 'No LLM of this name', {
         name: given,
+        hint: 'llms.get finds only the connections set up by the application; each name is set up once, main when none is given.',
+        fix: `Set the connection up at start, e.g. LlmOpenai.named('${given}').configure(LLM_OPENAI_CONFIG), or get one of the names that exist (llms.list()); use llms.find(name) when it may be missing.`,
       });
     }
     if (cls !== undefined && !Object.prototype.isPrototypeOf.call(cls.prototype, found)) {
       throw new DeveloperError(
         'leyyo.llm.wrong-class',
         'The LLM of this name is of another class',
-        { name: given, expected: cls.name, actual: found.constructor.name },
+        {
+          name: given,
+          expected: cls.name,
+          actual: found.constructor.name,
+          hint: `llms.get(${cls.name}, name) checks the class of the connection, and "${given}" was set up with ${found.constructor.name}.`,
+          fix: `Ask for the class it was set up with, llms.get(${found.constructor.name}, '${given}'), or llms.get('${given}') for an LlmBase; or set "${given}" up with ${cls.name}.`,
+        },
       );
     }
     return found;
@@ -111,7 +119,11 @@ export class LlmPoolImpl implements LlmPool {
       throw new DeveloperError(
         'leyyo.llm.duplicate-name',
         'An LLM of this name is already attached',
-        { name: model.name },
+        {
+          name: model.name,
+          hint: 'A connection is found by its name (llms.get, @InjectLlm), so each name is set up once in the process.',
+          fix: `Set "${model.name}" up in one place, or give the second connection another name: LlmOpenai.named('other-name').configure(...).`,
+        },
       );
     }
     this._models.set(model.name, model);
