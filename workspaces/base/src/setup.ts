@@ -1,5 +1,6 @@
 import {
   attachGuard,
+  connections,
   DeveloperError,
   HookSet,
   sourceSettings,
@@ -64,6 +65,7 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
   private _native: { readonly value: L } | undefined;
   private _hooks: HookSet<LlmHook> | undefined;
   private _isUsed = false;
+  private _isOptional = false;
   private _leyyo: LlmSetupLeyyo<D> | undefined;
 
   /**
@@ -110,6 +112,21 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
     this._assertOpen();
     this._assertOnce(this._native, 'native');
     this._native = { value: options };
+    return this;
+  }
+
+  /**
+   * Makes the connection optional: the application starts without it. When it cannot open, or a
+   * call finds the provider unavailable, it is logged once as down and tried again in the
+   * background; its calls fail at once with `LlmUnavailableError` until it is back. Every
+   * connection is required otherwise.
+   * @throws {DeveloperError} `leyyo.llm.repeated-option`, `leyyo.llm.attached`.
+   */
+  optional(): this {
+    this._assertOpen();
+    this._assertOnce(this._isOptional ? true : undefined, 'optional');
+    this._isOptional = true;
+    connections.markOptional('llm', this._name);
     return this;
   }
 

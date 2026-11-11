@@ -1,4 +1,4 @@
-import { builtin, registry } from '@leyyo/core';
+import { builtin, connections, registry } from '@leyyo/core';
 import type { LlmBase } from './base.ts';
 import { llms, type LlmBaseClass } from './pool.ts';
 
@@ -15,7 +15,12 @@ const injectLlmDef = builtin('leyyo.llm.InjectLlm', () =>
     category: 'di',
     tags: ['llm'],
     replace: ({ cls, name }) => ({
-      get: (): LlmBase => (cls === undefined ? llms.get(name) : llms.get(cls, name)),
+      get(this: object): LlmBase {
+        const model = cls === undefined ? llms.get(name) : llms.get(cls, name);
+        // The class that injects it uses it (`usedBy` of /infra/ready).
+        connections.find('llm', model.name)?.use(this.constructor.name);
+        return model;
+      },
     }),
   }),
 );

@@ -1,5 +1,6 @@
 import {
   BaseError,
+  connections,
   DeveloperError,
   logger,
   sourceHookTool,
@@ -314,6 +315,8 @@ export abstract class LlmBase<
    * @throws {LlmUnavailableError} and the other errors of `chat`, while iterating.
    */
   async *stream(request: LlmChatRequest): AsyncGenerator<LlmChunk, void, undefined> {
+    const connection = connections.find('llm', this.name);
+    connection?.assertUp();
     const startedAt = performance.now();
     const prompt = this._promptOf(request);
     const native = this._nativeOf('stream');
@@ -354,12 +357,15 @@ export abstract class LlmBase<
       }
       const response = this._responseOf(prompt, reply, 'stream');
       llmMetrics.measured(this.name, 'stream', 'ok', (performance.now() - startedAt) / 1000);
+      connection?.report();
       yield { type: 'done', response };
     } catch (e) {
       llmMetrics.measured(this.name, 'stream', 'error', (performance.now() - startedAt) / 1000);
-      throw signal.aborted
+      const error = signal.aborted
         ? this._abortedError('stream', request.signal)
         : this.mapError(e, 'stream');
+      connection?.report(error);
+      throw error;
     } finally {
       clearTimeout(timer);
       // Not awaited: a driver stuck in a call ends its return only when that call does.
@@ -655,12 +661,20 @@ export abstract class LlmBase<
 
   /** Runs an operation and measures it for `llmMetrics`: its count by result and its duration. */
   private async _measured<T>(op: LlmOperation, work: () => Promise<T>): Promise<T> {
+    // The state of an optional connection: down, its operations fail at once (not the ping, which
+    // tells whether it is back, nor the open of the host).
+    const connection = op === 'connect' ? undefined : connections.find('llm', this.name);
+    if (op !== 'ping') {
+      connection?.assertUp();
+    }
     const startedAt = performance.now();
     try {
       const value = await work();
       llmMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
+      connection?.report();
       return value;
     } catch (e) {
+      connection?.report(e);
       llmMetrics.measured(this.name, op, 'error', (performance.now() - startedAt) / 1000);
       throw e;
     }

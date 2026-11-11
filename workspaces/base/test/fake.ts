@@ -2,6 +2,7 @@ import {
   LlmBase,
   LlmQuotaError,
   LlmSetup,
+  LlmUnavailableError,
   type LlmOptions,
   type LlmSettings,
   type LlmDelta,
@@ -31,9 +32,9 @@ export interface FakeClient {
 
 /** An error of the fake library, with the kind the fake maps it by. */
 export class FakeLibraryError extends Error {
-  readonly kind: 'quota' | 'other';
+  readonly kind: 'quota' | 'unavailable' | 'other';
 
-  constructor(kind: 'quota' | 'other', message = '') {
+  constructor(kind: 'quota' | 'unavailable' | 'other', message = '') {
     super(message);
     this.kind = kind;
   }
@@ -140,7 +141,14 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
   }
 
   protected errorClassOf(e: unknown): LlmErrorClass | undefined {
-    return e instanceof FakeLibraryError && e.kind === 'quota' ? LlmQuotaError : undefined;
+    if (!(e instanceof FakeLibraryError)) {
+      return undefined;
+    }
+    return e.kind === 'quota'
+      ? LlmQuotaError
+      : e.kind === 'unavailable'
+        ? LlmUnavailableError
+        : undefined;
   }
 
   private async _enter(native: FakeClient, call: string, prompt?: LlmPrompt): Promise<void> {

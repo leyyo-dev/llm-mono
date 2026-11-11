@@ -120,6 +120,22 @@ connection with hooks of its own sends only to them, unless a default was attach
 `override: true`: that one takes its events and its own hooks are skipped. `.hook(...)` of a setup
 may be called several times, each call adding a hook.
 
+## Optional connections
+
+Every connection is required: one that cannot open at bootstrap stops the start. A provider the
+application can run without says so where it is defined:
+
+```ts
+LlmOllama.named('local').configure(LLM_OLLAMA_CONFIG).optional();
+```
+
+Most providers are API clients that open without a call, so an optional one usually goes down
+later: a call that fails with `LlmUnavailableError` (or `LlmAuthenticationError`) marks it down,
+logged once (`connections` of `@leyyo/core`), and a `ping` is tried in the background; its
+calls (`chat`, `stream`, `embed`) fail at once with `LlmUnavailableError` until it answers,
+logged once too. One that cannot open at bootstrap is handled the same way. Its health check
+shows `required: false`, and `usedBy` lists the classes that inject it (`@InjectLlm`).
+
 ## Health and metrics
 
 When the application has imported `@leyyo/app-infra`, `LlmHost` gives every connection a
