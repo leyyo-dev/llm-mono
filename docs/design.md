@@ -20,8 +20,9 @@ Out of scope, for good or for now:
 
 - **Agent frameworks** (LangChain, LangGraph, Mastra, the Agents SDKs). `run` is the only loop; an
   adapter may come later (`todo.md`).
-- **Audio, image generation, uploaded files (file ids), batches, fine-tuning, realtime.**
-  Through `native`. Images and documents inline or by URL are message parts.
+- **Audio output, speech to text and text to speech, image generation, uploaded files (file
+  ids), batches, fine-tuning, realtime.** Through `native`. Images, documents and recordings
+  inline or by URL are message parts.
 - **Prompt templates, memory of conversations, retrieval.** The application's business; vectors
   go to leyyo/vector-mono.
 - **Reading `process.env`.** Every driver has an on-demand config (`LLM_{DRIVER}_*`) that the
@@ -97,14 +98,35 @@ const { vectors } = await chat.embed({ inputs: ['a text', 'another'] });
 ```
 
 - **Messages.** `user` (text, images inline or by `url`, files: `{ type: 'file', mediaType, data
-| url, name? }`), `assistant` (reasoning, text, tool calls) and `tool` (tool results); the
+| url, name? }`, recordings: `{ type: 'audio', mediaType, data | url }` of an `audio/*` type),
+  `assistant` (reasoning, text, tool calls) and `tool` (tool results); the
   system prompt is `system`. Content is a text or a list of parts; drivers receive parts only.
   The first message is from the user (Anthropic and Gemini require it).
 - **What a driver takes.** The base refuses, with `leyyo.llm.not-supported`, what the driver
   cannot pass on, never leaving it out silently, by the flags of `LlmBase`: `hasImageUrls`,
-  `fileTypes` (media types, `text/*` for a whole kind), `hasFileUrls`, `hasReasoning`,
-  `hasReasoningBudget`, `hasPromptCache` (and `hasEmbeddings`). They are getters; a driver
-  overrides only what its provider does (OpenAI's `hasFileUrls` depends on its `api`).
+  `fileTypes` (media types, `text/*` for a whole kind), `hasFileUrls`, `audioTypes`,
+  `hasAudioUrls`, `hasReasoning`, `hasReasoningBudget`, `hasPromptCache` (and `hasEmbeddings`).
+  They are getters; a driver overrides only what its provider does (OpenAI's `hasFileUrls` and
+  `audioTypes` depend on its `api`).
+- **Audio.** A recording is a message part of the base (the leyyo `prd.5.1`: a type of a message
+  the drivers map, at no cost to those who don't send one). OpenAI (Chat Completions, also
+  Azure): `input_audio` of wav and mp3, inline, for the audio models; Qwen: `input_audio` inline as
+  a data URL or by address (Qwen-Omni); Gemini: `inlineData` or `fileData` of WAV, MP3, AIFF, AAC,
+  OGG, FLAC; Mistral: `input_audio` chunks of WAV, MP3, FLAC, OGG, inline (Voxtral); Bedrock:
+  Converse `audio` blocks (AAC, FLAC, M4A, MP3, OGG, Opus, PCM, WAV, WebM), inline. Anthropic,
+  Ollama and OpenAI's Responses API take none. The adapters map LangChain's `audio` and
+  `input_audio` blocks and the AI SDK's `audio/*` file parts.
+- **Computer use** is a tool of one provider, so it lives in its driver (`prd.5.3`):
+  `computerUse: { displayWidth, displayHeight, environment }` of `@leyyo/llm-openai` (the
+  Responses API only) adds the `computer_use_preview` tool. A
+  `computer_call` of the answer is a tool call named `openaiComputer.toolName` (`computer`),
+  its input an `OpenaiComputerCall` (`actions` in camelCase, `safetyChecks`, the `itemId` sent
+  back); `openaiComputer.resultOf(call, screenshot, acknowledged)` makes its result, sent as a
+  `computer_call_output` with the screenshot. The reasoning items keep their id (in `signature`)
+  and go back before the call, as the API needs. `run` stops at a computer call (no handler has
+  its name); the application drives the computer. The part that drives one (screenshots, clicks)
+  is a workspace of its own later, `@leyyo/llm-computer` (`todo.md`), so the driver stays
+  light.
 - **Tools** have a name, a description and a JSON Schema or a zod schema (`@leyyo/rule-zod`) of
   their arguments; drivers get JSON Schema only (`LlmPromptTool`), a zod schema turned with
   `z.toJSONSchema` (its output shape, `additionalProperties: false` for objects, no `$schema`). `toolChoice` is
@@ -134,8 +156,9 @@ const { vectors } = await chat.embed({ inputs: ['a text', 'another'] });
 - **Retries.** `maxRetries` of the options and the config goes to each library's own retry:
   `maxRetries` of OpenAI and Anthropic, `httpOptions.retryOptions.attempts` of Google,
   `maxAttempts` of Bedrock, a backoff of about that many waits for Mistral (its SDK retries by
-  time); the Ollama library has none, so more than 0 stops `connect`. A retry policy of the
-  platform is later (`todo.md`).
+  time); the Ollama library has none, so more than 0 stops `connect`. No retry policy of its own
+  (`prd.5.4`): a retry shared by the areas is util-mono's `@leyyo/util-retry`, which an
+  application wraps a call in; a retry that must survive a restart is a job of a queue.
 - **The tool loop.** `run` sends the chat, runs every called tool that has `execute`, sends the
   results back, and stops when the model answers without tools, when it calls a tool without code
   (for the application to answer), or with `LlmStepLimitError` after `maxSteps` (10). A tool that
@@ -164,7 +187,8 @@ const { vectors } = await chat.embed({ inputs: ['a text', 'another'] });
 
 Mistakes in the code are `DeveloperError`s with a key: `leyyo.llm.invalid-name`,
 `invalid-options`, `invalid-request`, `no-model`, `no-embeddings`, `not-supported`, `not-open`,
-the drivers' `leyyo.llm.openai.responses-only`, `openai.no-stop`, `qwen.no-responses`,
+the drivers' `leyyo.llm.openai.responses-only`, `openai.no-stop`, `openai.invalid-computer-use`,
+`openai.computer-tool-name`, `openai.computer-output`, `qwen.no-responses`,
 `google.no-media-type`, `ollama.no-retries`, the setup's
 `missing-options`, `repeated-option`, `attached`, `no-config`, `wrong-config`, and the pool's
 `not-found`, `wrong-class`, `duplicate-name`.
@@ -239,3 +263,9 @@ API.
   it (DashScope's compatible API is Chat Completions).
 - 2026-11-13: `maxRetries` goes to each library's own retry; `prices` give a `cost` per call and
   `llm_cost_total`.
+- 2026-11-14: recordings are message parts of the base (`LlmAudioPart`, `audioTypes`,
+  `hasAudioUrls`), mapped by OpenAI, Azure OpenAI, Qwen, Google, Mistral and Bedrock and by both
+  adapters; computer use of OpenAI's Responses API is mapped in `@leyyo/llm-openai`
+  (`computerUse`, `openaiComputer`), the computer itself is left to `@leyyo/llm-computer`; no
+  retry policy of the LLM area: `maxRetries` stays the libraries', shared retries come from
+  `@leyyo/util-retry` of util-mono and durable ones are queue jobs (`prd.5`).

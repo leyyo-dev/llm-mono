@@ -4,6 +4,7 @@ import {
   ConverseCommand,
   ConverseStreamCommand,
   InvokeModelCommand,
+  type AudioFormat,
   type BedrockRuntimeClientConfig,
   type ContentBlock,
   type ConverseRequest,
@@ -85,6 +86,23 @@ const DOCUMENT_FORMATS: Readonly<Record<string, DocumentFormat>> = {
   'text/markdown': 'md',
 };
 
+/** The audio formats of the Converse API, by media type. */
+const AUDIO_FORMATS: Readonly<Record<string, AudioFormat>> = {
+  'audio/aac': 'aac',
+  'audio/x-aac': 'x-aac',
+  'audio/flac': 'flac',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'audio/ogg': 'ogg',
+  'audio/opus': 'opus',
+  'audio/pcm': 'pcm',
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/webm': 'webm',
+};
+
 /** The block that ends a cached prefix. */
 const CACHE_POINT = { cachePoint: { type: 'default' } } as const;
 
@@ -159,7 +177,8 @@ type PendingBlock =
  *   credentials (or the token, when `apiKey` is given), so missing or broken ones fail.
  * - Images go inline only; files are Converse documents (PDF, CSV, Word, Excel, HTML, text,
  *   Markdown), inline, named after their `name` (letters, digits, spaces, `-`, `()`, `[]`; other
- *   characters become `-`) or `document-<n>`.
+ *   characters become `-`) or `document-<n>`. Recordings are Converse audio blocks (AAC, FLAC,
+ *   M4A, MP3, OGG, Opus, PCM, WAV, WebM), inline, for the models that hear (Nova Sonic, ...).
  * - `reasoning` is the extended thinking of the Anthropic models
  *   (`additionalModelRequestFields.thinking` with `budget_tokens`, the budget of the effort when
  *   only an effort is given; without `maxTokens` 4096 tokens of answer on top); another model is
@@ -177,6 +196,13 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
    */
   override get fileTypes(): readonly string[] {
     return Object.keys(DOCUMENT_FORMATS);
+  }
+
+  /**
+   *
+   */
+  override get audioTypes(): readonly string[] {
+    return Object.keys(AUDIO_FORMATS);
   }
 
   /**
@@ -650,6 +676,13 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
           }
           if (p.type === 'file') {
             return this._documentOf(p, index);
+          }
+          if (p.type === 'audio') {
+            // The base takes only the types of AUDIO_FORMATS, inline.
+            const audio = AUDIO_FORMATS[p.mediaType] ?? 'wav';
+            return {
+              audio: { format: audio, source: { bytes: Buffer.from(p.data ?? '', 'base64') } },
+            };
           }
           const format = p.mediaType === undefined ? undefined : IMAGE_FORMATS[p.mediaType];
           if (format === undefined) {

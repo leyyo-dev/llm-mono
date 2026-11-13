@@ -65,6 +65,7 @@ const MAX_STEPS = 100;
 const DEFAULT_STEPS = 10;
 const MIN_BUDGET = 1024;
 const MEDIA_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/;
+const AUDIO_TYPE = /^audio\/[a-z0-9.+-]+$/;
 const URL_SCHEMES = ['https:', 'http:', 'gs:', 's3:'];
 
 /** The error classes of the package; an error of them is never mapped again. */
@@ -176,6 +177,21 @@ export abstract class LlmBase<
   /** Whether the provider takes files by their address (`{ type: 'file', url }`). */
   // eslint-disable-next-line @typescript-eslint/class-literal-property-style -- a getter, so drivers may override it with a getter that reads their options
   get hasFileUrls(): boolean {
+    return false;
+  }
+
+  /**
+   * The media types the provider takes as audio parts (`audio/wav`, `audio/mpeg`, ...; `audio/*`
+   * for every audio type); a recording of another type is refused before the call. Empty when it
+   * takes none.
+   */
+  get audioTypes(): readonly string[] {
+    return [];
+  }
+
+  /** Whether the provider takes recordings by their address (`{ type: 'audio', url }`). */
+  // eslint-disable-next-line @typescript-eslint/class-literal-property-style -- a getter, so drivers may override it with a getter that reads their options
+  get hasAudioUrls(): boolean {
     return false;
   }
 
@@ -1053,7 +1069,7 @@ export abstract class LlmBase<
       throw this._invalid(`${at} has no content`);
     }
     const allowed: Readonly<Record<string, readonly string[]>> = {
-      user: ['text', 'image', 'file'],
+      user: ['text', 'image', 'file', 'audio'],
       assistant: ['reasoning', 'text', 'tool-call'],
       tool: ['tool-result'],
     };
@@ -1107,6 +1123,9 @@ export abstract class LlmBase<
       case 'file':
         this._assertFile(part, at);
         return;
+      case 'audio':
+        this._assertAudio(part, at);
+        return;
       case 'reasoning':
         if (
           !isText(part['text']) ||
@@ -1151,13 +1170,7 @@ export abstract class LlmBase<
     if (data !== undefined && (typeof data !== 'string' || data === '')) {
       throw this._invalid(`${at} has a file whose data is not base64 text`);
     }
-    const isTaken = this.fileTypes.some(
-      (t) =>
-        t === mediaType ||
-        t === '*/*' ||
-        (t.endsWith('/*') && mediaType.startsWith(t.slice(0, -1))),
-    );
-    if (!isTaken) {
+    if (!this._takes(this.fileTypes, mediaType)) {
       throw this._unsupported(
         `files of ${mediaType}`,
         'fileTypes',
@@ -1171,6 +1184,49 @@ export abstract class LlmBase<
         'Download the file and send it inline: { type: "file", mediaType, data } with its bytes in base64.',
       );
     }
+  }
+
+  /** @throws {DeveloperError} `leyyo.llm.invalid-request`, `leyyo.llm.not-supported`. */
+  private _assertAudio(part: Record<string, unknown>, at: string): void {
+    const { mediaType, data, url } = part;
+    if (typeof mediaType !== 'string' || !AUDIO_TYPE.test(mediaType)) {
+      throw this._invalid(`${at} has a recording whose media type is not an audio type`);
+    }
+    if ((url === undefined) === (data === undefined)) {
+      throw this._invalid(`${at} has a recording without base64 data or a URL, or with both`);
+    }
+    if (url !== undefined && !this._isUrl(url)) {
+      throw this._invalid(`${at} has a recording whose address is not a URL`);
+    }
+    if (data !== undefined && (typeof data !== 'string' || data === '')) {
+      throw this._invalid(`${at} has a recording whose data is not base64 text`);
+    }
+    if (!this._takes(this.audioTypes, mediaType)) {
+      throw this._unsupported(
+        `recordings of ${mediaType}`,
+        'audioTypes',
+        this.audioTypes.length === 0
+          ? 'Send recordings to a driver that takes audio (llm.audioTypes lists the types), or transcribe the recording to text first.'
+          : `Convert the recording to one of ${this.audioTypes.join(', ')} (llm.audioTypes), or transcribe it to text first.`,
+      );
+    }
+    if (url !== undefined && !this.hasAudioUrls) {
+      throw this._unsupported(
+        'recordings by URL',
+        'hasAudioUrls',
+        'Download the recording and send it inline: { type: "audio", mediaType, data } with its bytes in base64.',
+      );
+    }
+  }
+
+  /** Whether a media type is one of the types; a type may end in a `*` wildcard. */
+  private _takes(types: readonly string[], mediaType: string): boolean {
+    return types.some(
+      (t) =>
+        t === mediaType ||
+        t === '*/*' ||
+        (t.endsWith('/*') && mediaType.startsWith(t.slice(0, -1))),
+    );
   }
 
   /** Whether the value is an absolute URL of a scheme a provider may take. */

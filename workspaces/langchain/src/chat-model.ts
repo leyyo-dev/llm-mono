@@ -89,8 +89,9 @@ export interface LeyyoChatModelFields extends BaseChatModelParams {
  * A LangChain chat model over a Leyyo LLM, so chains, agents and `withStructuredOutput` of
  * LangChain run on any driver: `new LeyyoChatModel({ llm: 'summary' })`.
  *
- * It maps system, human, AI and tool messages: text, images and files (`image_url` with a data or
- * an `https` URL, the standard `image` and `file` blocks with base64 data or a URL), tool calls and
+ * It maps system, human, AI and tool messages: text, images, files and recordings (`image_url`
+ * with a data or an `https` URL, the standard `image`, `file` and `audio` blocks with base64 data
+ * or a URL, a `file` of an `audio/*` type as a recording, OpenAI's `input_audio`), tool calls and
  * their results, reasoning (`reasoning` content blocks, their signatures in `extras`, sent back
  * with the next chat; the `reasoning` call option asks for it), `bindTools`
  * with the tool choice (`any` is `required`), structured output (`jsonSchema` and `jsonMode` ask the
@@ -457,21 +458,33 @@ export class LeyyoChatModel extends BaseChatModel<LeyyoChatModelCallOptions> {
         }
         case 'image':
         case 'file':
+        case 'audio':
           return this._fileOf(b['type'], b);
+        case 'input_audio': {
+          const given = (b['input_audio'] ?? {}) as Block;
+          if (typeof given['data'] === 'string') {
+            const format = typeof given['format'] === 'string' ? given['format'] : 'wav';
+            return this._fileOf('audio', {
+              data: given['data'],
+              mimeType: format === 'mp3' ? 'audio/mpeg' : `audio/${format}`,
+            });
+          }
+          break;
+        }
       }
       throw langChainShared.unsupported(
         `a ${String(b['type'])} block in a human message`,
-        'Send text, image_url, image and file blocks in human messages.',
+        'Send text, image_url, image, file, audio and input_audio blocks in human messages.',
       );
     });
   }
 
   /**
-   * An image or a file of a block: base64 data (`data`, `base64`, a data URL) or an `https` URL;
-   * the media type from `mimeType` or `mime_type`, or the data URL.
+   * An image, a file or a recording of a block: base64 data (`data`, `base64`, a data URL) or an
+   * `https` URL; the media type from `mimeType` or `mime_type`, or the data URL.
    * @throws {DeveloperError} `leyyo.llm.langchain.unsupported` for an id of the provider.
    */
-  private _fileOf(kind: 'image' | 'file', block: Block): UserPart {
+  private _fileOf(kind: 'image' | 'file' | 'audio', block: Block): UserPart {
     const metadata = (block['metadata'] ?? {}) as Block;
     const given = block['mimeType'] ?? block['mime_type'];
     let mediaType = typeof given === 'string' ? given : undefined;
@@ -495,6 +508,9 @@ export class LeyyoChatModel extends BaseChatModel<LeyyoChatModelCallOptions> {
         `an ${kind} without data or a URL (an id of the provider)`,
         `Give the ${kind} as base64 data or an https URL.`,
       );
+    }
+    if (kind === 'audio' || (kind === 'file' && mediaType?.startsWith('audio/') === true)) {
+      return { type: 'audio', mediaType: mediaType ?? '', ...source };
     }
     if (kind === 'image' || mediaType?.startsWith('image/') === true) {
       return {

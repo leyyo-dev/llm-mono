@@ -616,4 +616,22 @@ describe('[3.1] Anthropic', () => {
     await llm.connect();
     expect(llm.native.maxRetries).toBe(1);
   });
+
+  it('[3.1.14] audio is refused before a call', async () => {
+    const llm = await connected('audio');
+    expect(llm.audioTypes).toEqual([]);
+    const count = paths.length;
+    const error = await llm
+      .chat({
+        messages: [
+          { role: 'user', content: [{ type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' }] },
+        ],
+      })
+      .then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect((error as DeveloperError).code).toBe('leyyo.llm.not-supported');
+    expect(paths.length).toBe(count);
+  });
 });

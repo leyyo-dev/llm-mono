@@ -85,8 +85,9 @@ keys for every driver's config):
 `maxRetries` goes to each library as its own retry setting (the library's default when it is not
 given, 0 turns it off): `maxRetries` of OpenAI and Anthropic, the `httpOptions` retry of Google,
 `maxAttempts` of Bedrock, a backoff of about that many waits for Mistral (its SDK retries by
-time); the Ollama library has none and refuses more than 0. A retry policy of the platform is
-for later.
+time); the Ollama library has none and refuses more than 0. There is no retry policy of the LLM
+area: a shared retry is `@leyyo/util-retry` of util-mono, a retry that must survive a restart a
+job of a queue.
 
 A call may name another model. Structured output (`output: { name, schema }`) is parsed into
 `output`.
@@ -94,8 +95,9 @@ A call may name another model. Structured output (`output: { name, schema }`) is
 ## Messages, reasoning and caching
 
 A user message holds text, images (`{ type: 'image', mediaType, data }` inline, or
-`{ type: 'image', url }`) and files (`{ type: 'file', mediaType, data | url, name? }`: PDFs and
-other documents). The base checks every part and refuses, with the developer error
+`{ type: 'image', url }`), files (`{ type: 'file', mediaType, data | url, name? }`: PDFs and
+other documents) and recordings (`{ type: 'audio', mediaType, data | url }` of an `audio/*`
+type). The base checks every part and refuses, with the developer error
 `leyyo.llm.not-supported`, what the driver cannot pass on, by its flags:
 
 | Flag                 | What the driver takes                                  |
@@ -103,6 +105,8 @@ other documents). The base checks every part and refuses, with the developer err
 | `hasImageUrls`       | images by URL                                          |
 | `fileTypes`          | the media types of files (`application/pdf`, `text/*`) |
 | `hasFileUrls`        | files by URL                                           |
+| `audioTypes`         | the media types of recordings (`audio/wav`, ...)       |
+| `hasAudioUrls`       | recordings by URL                                      |
 | `hasReasoning`       | `reasoning: { effort }` (`low`, `medium`, `high`)      |
 | `hasReasoningBudget` | `reasoning: { budgetTokens }` (at least 1024)          |
 | `hasPromptCache`     | `promptCache: true`                                    |
@@ -119,6 +123,18 @@ other documents). The base checks every part and refuses, with the developer err
 | Bedrock      | no         | PDF, CSV, Word, Excel, ... | no               | Anthropic only | yes    | markers   |
 | Ollama       | no         | none                       | no               | `think`        | no     | automatic |
 | Memory       | yes        | every type                 | yes              | yes            | yes    | yes       |
+
+| Driver       | Audio                                            | Audio URLs |
+| ------------ | ------------------------------------------------ | ---------- |
+| OpenAI       | wav, mp3 (Chat Completions; none on `responses`) | no         |
+| Azure OpenAI | wav, mp3 (Chat Completions; none on `responses`) | no         |
+| Qwen         | wav, mp3 (Qwen-Omni)                             | yes        |
+| Anthropic    | none                                             | no         |
+| Google       | WAV, MP3, AIFF, AAC, OGG, FLAC                   | yes        |
+| Mistral      | WAV, MP3, FLAC, OGG (Voxtral)                    | no         |
+| Bedrock      | AAC, FLAC, M4A, MP3, OGG, Opus, PCM, WAV, WebM   | no         |
+| Ollama       | none                                             | no         |
+| Memory       | every `audio/*` type                             | yes        |
 
 `reasoning` asks a reasoning model to think first, by an effort or a budget of tokens (not both;
 a provider of budgets gets the budget of an effort, `LLM_REASONING_BUDGETS`). The reasoning comes

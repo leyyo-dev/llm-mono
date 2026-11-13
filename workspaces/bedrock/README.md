@@ -58,7 +58,8 @@ no call to Bedrock: it resolves the credentials (or the token).
 
 Images go inline only. Files are Converse documents, inline: PDF, CSV, Word, Excel, HTML, text
 and Markdown, named after their `name` (letters, digits, spaces, `-`, `()`, `[]`; other
-characters become `-`) or `document-<n>`. `reasoning` is the extended thinking of the Anthropic
+characters become `-`) or `document-<n>`. Recordings are Converse `audio` blocks, inline (AAC,
+FLAC, M4A, MP3, OGG, Opus, PCM, WAV, WebM), for the models that take audio. `reasoning` is the extended thinking of the Anthropic
 models (`additionalModelRequestFields.thinking`, the budget of an effort when no `budgetTokens`
 is given, 4096 tokens of answer on top without `maxTokens`); on another model it is
 `LlmRequestError`. The reasoning of any model comes back signed as reasoning parts and goes back

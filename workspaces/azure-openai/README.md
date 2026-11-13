@@ -59,7 +59,8 @@ call). Microsoft Entra ID instead of an API key goes into `.native({ azureADToke
 client reads no environment variable itself; a missing API version or credential stops `connect`.
 Its config is its own, with no fallback to `LLM_OPENAI_*` (`dsr.5.7`).
 
-What the OpenAI driver takes it takes too: images by URL, PDFs, `reasoning`, `maxRetries`, and
+What the OpenAI driver takes it takes too: images by URL, PDFs, wav and mp3 recordings (the audio
+deployments), `reasoning`, `maxRetries`, and
 the Responses API with `api: 'responses'` (`LLM_AZURE_OPENAI_API`) where the resource has it.
 
 ## Environment variables

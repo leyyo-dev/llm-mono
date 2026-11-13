@@ -71,6 +71,30 @@ export type LlmFilePart = {
 );
 
 /**
+ * A recording (speech, a sound), inline (`data`) or by its address (`url`). A driver takes the
+ * media types of its `audioTypes`, and an address only with `hasAudioUrls`.
+ */
+export type LlmAudioPart = {
+  /** The kind of the part. */
+  readonly type: 'audio';
+  /** The media type, an `audio/*` type: `audio/wav`, `audio/mpeg`, `audio/flac`, ... */
+  readonly mediaType: string;
+} & (
+  | {
+      /** The bytes of the recording in base64. */
+      readonly data: string;
+      /** Not with `data`. */
+      readonly url?: undefined;
+    }
+  | {
+      /** The address of the recording, `https:`. */
+      readonly url: string;
+      /** Not with `url`. */
+      readonly data?: undefined;
+    }
+);
+
+/**
  * The reasoning (thinking) of a model before its answer, as the provider shows it. It stays in
  * the answer's message, so a driver whose provider needs it back (Anthropic signs it) sends it
  * with the next chat; the others leave it out.
@@ -118,15 +142,21 @@ export interface LlmToolResultPart {
 
 /** A part of a message. */
 export type LlmPart =
-  LlmTextPart | LlmImagePart | LlmFilePart | LlmReasoningPart | LlmToolCallPart | LlmToolResultPart;
+  | LlmTextPart
+  | LlmImagePart
+  | LlmFilePart
+  | LlmAudioPart
+  | LlmReasoningPart
+  | LlmToolCallPart
+  | LlmToolResultPart;
 
 /** A part of a message of the user. */
-export type LlmUserPart = LlmTextPart | LlmImagePart | LlmFilePart;
+export type LlmUserPart = LlmTextPart | LlmImagePart | LlmFilePart | LlmAudioPart;
 
 /** A part of a message of the model. */
 export type LlmAssistantPart = LlmReasoningPart | LlmTextPart | LlmToolCallPart;
 
-/** A message of the user: text, images and files. */
+/** A message of the user: text, images, files and recordings. */
 export interface LlmUserMessage {
   /** Who it is from. */
   readonly role: 'user';

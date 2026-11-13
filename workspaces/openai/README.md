@@ -55,7 +55,8 @@ what the options and `.native(...)` leave out is `null` for it. `LlmOpenai` is t
 drivers of other providers with this API (`@leyyo/llm-qwen`, `@leyyo/llm-azure-openai`), each with
 its own config.
 
-Images go by URL or inline, PDFs inline (`file_data`). `reasoning` is `reasoning_effort` (no
+Images go by URL or inline, PDFs inline (`file_data`), recordings of wav and mp3 inline
+(`input_audio`, for the audio models such as `gpt-4o-audio-preview`). `reasoning` is `reasoning_effort` (no
 budget); compatible servers that give their reasoning text (`reasoning_content`, `reasoning`:
 DeepSeek, vLLM, Ollama's `/v1`) have it in the answer. OpenAI caches prompts on its own, so
 `promptCache` changes nothing; the cached and the reasoning tokens come in the usage.
@@ -68,12 +69,51 @@ system prompt is its `instructions`, structured output its `text.format`, the re
 as its summary (in the stream too), and PDFs go by URL as well. Only it has the built-in tools,
 given to every call of the connection: `webSearch: true` (`web_search`) and `fileSearchStores`
 (`file_search` over these vector stores); on the Chat Completions API they stop `connect`. It has
-no stop sequences: a call with `stop` is refused.
+no stop sequences: a call with `stop` is refused. It takes no recordings (its messages have no
+audio input).
 
 ```ts
 const research = LlmOpenai.create('research')
   .configure({ apiKey, model: 'gpt-5', api: 'responses', webSearch: true })
   .attach();
+```
+
+### Computer use
+
+`computerUse: { displayWidth, displayHeight, environment }` (options only; the Responses API
+only, with `computer-use-preview`) gives the model OpenAI's computer use tool
+(`computer_use_preview`). The application drives the computer: a
+`computer_call` of the answer is a tool call named `openaiComputer.toolName` (`computer`), read
+with `openaiComputer.callOf(call)` as an `OpenaiComputerCall` (its `actions`: `click`,
+`double-click`, `drag`, `keypress`, `move`, `screenshot`, `scroll`, `type`, `wait`; the
+`safetyChecks` waiting). After the actions it sends `openaiComputer.resultOf(call, screenshot,
+acknowledged)` in a tool message, which goes to OpenAI as the `computer_call_output` with the
+screenshot (inline or by URL) and the safety checks it acknowledges. `run` stops at a computer
+call, since no handler has its name. A function tool named `computer` is refused next to it.
+
+```ts
+const browser = LlmOpenai.create('browser')
+  .configure({
+    apiKey,
+    model: 'computer-use-preview',
+    api: 'responses',
+    computerUse: { displayWidth: 1280, displayHeight: 800, environment: 'browser' },
+  })
+  .attach();
+
+let messages: LlmMessage[] = [{ role: 'user', content: 'Find the release notes' }];
+for (;;) {
+  const answer = await browser.chat({ messages });
+  const call = answer.toolCalls[0];
+  const computer = call === undefined ? undefined : openaiComputer.callOf(call);
+  if (call === undefined || computer === undefined) break;
+  const screenshot = await performAll(computer.actions); // the application's own code
+  messages = [
+    ...messages,
+    answer.message,
+    { role: 'tool', content: [openaiComputer.resultOf(call, screenshot)] },
+  ];
+}
 ```
 
 ## Environment variables

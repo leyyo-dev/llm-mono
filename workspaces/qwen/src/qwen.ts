@@ -1,5 +1,5 @@
 import { DeveloperError, type HookSet } from '@leyyo/core';
-import type { LlmHook, LlmPrompt, LlmReasoning, LlmSettings } from '@leyyo/llm';
+import type { LlmAudioPart, LlmHook, LlmPrompt, LlmReasoning, LlmSettings } from '@leyyo/llm';
 import { LlmOpenai, LlmOpenaiSetup, type openai } from '@leyyo/llm-openai';
 import { LlmQwenConfig, type LlmQwenOptions } from './config/qwen.config.ts';
 import type { QwenRegion } from './qwen-region.ts';
@@ -23,8 +23,9 @@ export class LlmQwenSetup extends LlmOpenaiSetup<LlmQwen, LlmQwenOptions> {}
  * options. It is the OpenAI driver with these differences: the limit of the answer is
  * `max_tokens`, structured output is a `json_object` response format with the schema in the
  * system prompt, an embedding request takes at most 10 texts, it runs on the Chat Completions API
- * only (no `api: 'responses'`, no built-in tools), it takes no files, and `reasoning` is
- * DashScope's thinking: `enable_thinking` with a `thinking_budget` (the budget of the effort, or
+ * only (no `api: 'responses'`, no built-in tools), it takes no files, recordings (wav, mp3; the
+ * Qwen-Omni models) go as `input_audio` inline as a data URL or by their address, and `reasoning`
+ * is DashScope's thinking: `enable_thinking` with a `thinking_budget` (the budget of the effort, or
  * `budgetTokens`); the thinking comes back as `reasoning_content`. Some models think only in a
  * stream. Qwen models served by Ollama or vLLM go through `@leyyo/llm-ollama` or
  * `@leyyo/llm-openai`.
@@ -44,6 +45,13 @@ export class LlmQwen extends LlmOpenai<LlmQwenOptions> {
    */
   override get hasFileUrls(): boolean {
     return false;
+  }
+
+  /**
+   *
+   */
+  override get hasAudioUrls(): boolean {
+    return true;
   }
 
   /**
@@ -76,15 +84,20 @@ export class LlmQwen extends LlmOpenai<LlmQwenOptions> {
    * tool.
    */
   protected override open(): Promise<openai.OpenAI> {
-    const { api, webSearch, fileSearchStores } = this.resolved();
-    if (api === 'responses' || webSearch === true || (fileSearchStores ?? []).length > 0) {
+    const { api, webSearch, fileSearchStores, computerUse } = this.resolved();
+    if (
+      api === 'responses' ||
+      webSearch === true ||
+      (fileSearchStores ?? []).length > 0 ||
+      computerUse !== undefined
+    ) {
       throw new DeveloperError(
         'leyyo.llm.qwen.no-responses',
         'Qwen runs on Chat Completions only',
         {
           llm: this.name,
           hint: "The Qwen driver speaks DashScope's OpenAI-compatible Chat Completions API; OpenAI's Responses API and its built-in tools are not there.",
-          fix: 'Leave api, webSearch and fileSearchStores out of the options of a Qwen connection.',
+          fix: 'Leave api, webSearch, fileSearchStores and computerUse out of the options of a Qwen connection.',
         },
       );
     }
@@ -95,6 +108,12 @@ export class LlmQwen extends LlmOpenai<LlmQwenOptions> {
   protected override defaultsOf(): Partial<openai.ClientOptions> {
     const region = this.resolved().region ?? 'international';
     return { ...super.defaultsOf(), baseURL: BASE_URLS[region] };
+  }
+
+  /** DashScope takes the audio by its address, or inline as a data URL. */
+  protected override inputAudioOf(audio: LlmAudioPart): { data: string; format: 'wav' | 'mp3' } {
+    const { format } = super.inputAudioOf(audio);
+    return { data: audio.url ?? `data:;base64,${audio.data}`, format };
   }
 
   protected override tokenLimitOf(maxTokens: number): Record<string, number> {

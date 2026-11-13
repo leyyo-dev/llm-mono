@@ -51,8 +51,9 @@ its own, with no fallback to `LLM_OPENAI_*` (`dsr.5.7`). Qwen models on Ollama o
 `@leyyo/llm-ollama` or `@leyyo/llm-openai`.
 
 It runs on the Chat Completions API only: `api: 'responses'` and the built-in tools stop
-`connect`. It takes no files. `reasoning` is DashScope's thinking (`enable_thinking` with a
-`thinking_budget`: `budgetTokens`, or the budget of the effort); the thinking comes back as
+`connect`. It takes no files. Recordings of wav and mp3 go as `input_audio`, inline as a data URL
+or by their address (the Qwen-Omni models). `reasoning` is DashScope's thinking
+(`enable_thinking` with a `thinking_budget`: `budgetTokens`, or the budget of the effort); the thinking comes back as
 `reasoning_content`, some models think only in a stream.
 
 ## Environment variables

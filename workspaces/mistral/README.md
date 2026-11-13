@@ -49,7 +49,8 @@ const chat = LlmMistral.create('chat')
 tool call arguments may arrive as JSON text or as an object. Without an API key the client gets
 an empty one, never `MISTRAL_API_KEY`.
 
-Images go by URL or inline, PDFs as `document_url` chunks (an address, or the data as a data URL).
+Images go by URL or inline, PDFs as `document_url` chunks (an address, or the data as a data URL),
+recordings of WAV, MP3, FLAC and OGG as `input_audio` chunks, inline only (the Voxtral models).
 `reasoning` is `reasoningEffort`; the thinking chunks of reasoning models come back as reasoning.
 Mistral has no prompt cache to ask for (`promptCache` is refused). The SDK retries by time, not
 by count: `maxRetries` 0 turns retries off; `n` is a backoff from 0.5 s, doubled up to 8 s, that

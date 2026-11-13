@@ -573,4 +573,42 @@ describe('[3.1] Google Gemini', () => {
     );
     expect(received.length - count).toBe(3);
   });
+
+  it('[3.1.12] recordings inline or by address; another audio type is refused', async () => {
+    const llm = await opened('audio');
+    handler = (_request, response) => {
+      json(response, answerOf([{ text: 'Heard' }], 'STOP'));
+    };
+    expect(llm.hasAudioUrls).toBe(true);
+    const response = await llm.chat({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Transcribe' },
+            { type: 'audio', mediaType: 'audio/mpeg', data: 'SUQz' },
+            { type: 'audio', mediaType: 'audio/flac', url: 'gs://bucket/a.flac' },
+          ],
+        },
+      ],
+    });
+    expect(response.text).toBe('Heard');
+    expect((received.at(-1)?.body['contents'] as unknown[])[0]).toEqual({
+      role: 'user',
+      parts: [
+        { text: 'Transcribe' },
+        { inlineData: { mimeType: 'audio/mpeg', data: 'SUQz' } },
+        { fileData: { fileUri: 'gs://bucket/a.flac', mimeType: 'audio/flac' } },
+      ],
+    });
+    const count = received.length;
+    await expect(
+      llm.chat({
+        messages: [
+          { role: 'user', content: [{ type: 'audio', mediaType: 'audio/webm', data: 'GkXf' }] },
+        ],
+      }),
+    ).rejects.toThrow(DeveloperError);
+    expect(received.length).toBe(count);
+  });
 });

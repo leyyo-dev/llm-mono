@@ -12,7 +12,14 @@ import {
   type LlmChunk,
 } from '@leyyo/llm';
 import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
-import { LLM_OPENAI_CONFIG, LlmOpenai, OpenaiApiItems, openai } from '@leyyo/llm-openai';
+import {
+  LLM_OPENAI_CONFIG,
+  LlmOpenai,
+  OpenaiApiItems,
+  OpenaiComputerEnvironmentItems,
+  openai,
+  openaiComputer,
+} from '@leyyo/llm-openai';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
 // Runs against OpenAI when LLM_OPENAI_API_KEY is set, or against a compatible server when
@@ -696,6 +703,265 @@ describe('[3.2] the Chat Completions API', () => {
     });
     expect(bodies.at(-1)).toMatchObject({ stream: true });
   });
+
+  it('[3.2.9] sends wav and mp3 recordings as input_audio; the Responses API takes none', async () => {
+    const llm = await opened();
+    expect(llm.audioTypes).toEqual([
+      'audio/wav',
+      'audio/x-wav',
+      'audio/wave',
+      'audio/mpeg',
+      'audio/mp3',
+    ]);
+    expect(llm.hasAudioUrls).toBe(false);
+    answers.set('/chat/completions', () => completion({ content: 'Heard' }, 'stop'));
+    const answer = await llm.chat({
+      model: 'gpt-4o-audio-preview',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Transcribe' },
+            { type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' },
+            { type: 'audio', mediaType: 'audio/mpeg', data: 'SUQz' },
+          ],
+        },
+      ],
+    });
+    expect(answer.text).toBe('Heard');
+    expect((bodies.at(-1)?.['messages'] as unknown[])[0]).toEqual({
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Transcribe' },
+        { type: 'input_audio', input_audio: { data: 'UklGRg==', format: 'wav' } },
+        { type: 'input_audio', input_audio: { data: 'SUQz', format: 'mp3' } },
+      ],
+    });
+    const count = bodies.length;
+    const refused = async (content: unknown[]): Promise<void> => {
+      await expect(
+        llm.chat({ messages: [{ role: 'user', content }] } as Parameters<LlmOpenai['chat']>[0]),
+      ).rejects.toThrow(DeveloperError);
+    };
+    await refused([{ type: 'audio', mediaType: 'audio/flac', data: 'ZkxhQw==' }]);
+    await refused([{ type: 'audio', mediaType: 'audio/wav', url: 'https://x.io/a.wav' }]);
+    const responses = await responding();
+    expect(responses.audioTypes).toEqual([]);
+    await expect(
+      responses.chat({
+        messages: [
+          { role: 'user', content: [{ type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' }] },
+        ],
+      }),
+    ).rejects.toThrow(DeveloperError);
+    expect(bodies.length).toBe(count);
+  });
+
+  it('[3.2.10] computer use: the tool, its calls as typed tool calls, the screenshot back', async () => {
+    const options = {
+      model: 'computer-use-preview',
+      apiKey: 'none',
+      baseUrl: url,
+      api: 'responses',
+      computerUse: { displayWidth: 1280, displayHeight: 800, environment: 'browser' },
+    } as const;
+    const llm = LlmOpenai.create('computer').configure(options).native({ maxRetries: 0 }).attach();
+    await llm.connect();
+    answers.set('/responses', () =>
+      JSON.stringify(
+        response([
+          { type: 'reasoning', id: 'rs_1', summary: [] },
+          {
+            type: 'computer_call',
+            id: 'cu_1',
+            call_id: 'call_1',
+            status: 'completed',
+            action: { type: 'click', button: 'left', x: 10, y: 20 },
+            pending_safety_checks: [
+              { id: 'sc_1', code: 'malicious_instructions', message: 'Careful' },
+            ],
+          },
+        ]),
+      ),
+    );
+    const first = await llm.chat({ messages: [{ role: 'user', content: 'Open the docs' }] });
+    expect(bodies.at(-1)).toMatchObject({
+      model: 'computer-use-preview',
+      tools: [
+        {
+          type: 'computer_use_preview',
+          display_width: 1280,
+          display_height: 800,
+          environment: 'browser',
+        },
+      ],
+    });
+    expect(first.finish).toBe('tool-calls');
+    const [call] = first.toolCalls;
+    expect(call?.name).toBe(openaiComputer.toolName);
+    const computer = call === undefined ? undefined : openaiComputer.callOf(call);
+    expect(computer).toEqual({
+      actions: [{ type: 'click', button: 'left', x: 10, y: 20 }],
+      safetyChecks: [{ id: 'sc_1', code: 'malicious_instructions', message: 'Careful' }],
+      itemId: 'cu_1',
+    });
+    expect(openaiComputer.callOf({ id: 'x', name: 'find', input: {} })).toBeUndefined();
+    if (call === undefined || computer === undefined) {
+      return;
+    }
+    answers.set('/responses', () =>
+      JSON.stringify(
+        response([
+          {
+            type: 'computer_call',
+            id: 'cu_2',
+            call_id: 'call_2',
+            status: 'completed',
+            actions: [
+              { type: 'type', text: 'leyyo' },
+              { type: 'keypress', keys: ['ENTER'] },
+              { type: 'scroll', x: 1, y: 2, scroll_x: 0, scroll_y: 300 },
+              { type: 'double_click', x: 3, y: 4, keys: null },
+              {
+                type: 'drag',
+                path: [
+                  { x: 0, y: 0 },
+                  { x: 5, y: 5 },
+                ],
+              },
+              { type: 'move', x: 6, y: 7 },
+              { type: 'screenshot' },
+              { type: 'wait' },
+            ],
+            pending_safety_checks: [],
+          },
+        ]),
+      ),
+    );
+    const second = await llm.chat({
+      messages: [
+        { role: 'user', content: 'Open the docs' },
+        first.message,
+        {
+          role: 'tool',
+          content: [
+            openaiComputer.resultOf(
+              call,
+              { type: 'image', mediaType: 'image/png', data: 'iVBO' },
+              computer.safetyChecks,
+            ),
+          ],
+        },
+      ],
+    });
+    expect((bodies.at(-1)?.['input'] as unknown[]).slice(1)).toEqual([
+      { type: 'reasoning', id: 'rs_1', summary: [] },
+      {
+        type: 'computer_call',
+        id: 'cu_1',
+        call_id: 'call_1',
+        action: { type: 'click', button: 'left', x: 10, y: 20 },
+        pending_safety_checks: [{ id: 'sc_1', code: 'malicious_instructions', message: 'Careful' }],
+        status: 'completed',
+      },
+      {
+        type: 'computer_call_output',
+        call_id: 'call_1',
+        output: { type: 'computer_screenshot', image_url: 'data:image/png;base64,iVBO' },
+        acknowledged_safety_checks: [
+          { id: 'sc_1', code: 'malicious_instructions', message: 'Careful' },
+        ],
+      },
+    ]);
+    const next = second.toolCalls[0];
+    expect(next === undefined ? undefined : openaiComputer.callOf(next)?.actions).toEqual([
+      { type: 'type', text: 'leyyo' },
+      { type: 'keypress', keys: ['ENTER'] },
+      { type: 'scroll', x: 1, y: 2, scrollX: 0, scrollY: 300 },
+      { type: 'double-click', x: 3, y: 4 },
+      {
+        type: 'drag',
+        path: [
+          { x: 0, y: 0 },
+          { x: 5, y: 5 },
+        ],
+      },
+      { type: 'move', x: 6, y: 7 },
+      { type: 'screenshot' },
+      { type: 'wait' },
+    ]);
+    const count = bodies.length;
+    await expect(
+      llm.chat({
+        messages: [
+          { role: 'user', content: 'Open the docs' },
+          first.message,
+          {
+            role: 'tool',
+            content: [{ type: 'tool-result', id: 'call_1', name: 'computer', output: 'done' }],
+          },
+        ],
+      }),
+    ).rejects.toThrow(DeveloperError);
+    await expect(
+      llm.chat({
+        messages: [{ role: 'user', content: 'Hi' }],
+        tools: [{ name: openaiComputer.toolName, description: 'Clash' }],
+      }),
+    ).rejects.toThrow(DeveloperError);
+    expect(bodies.length).toBe(count);
+    if (next === undefined) {
+      return;
+    }
+    await llm.chat({
+      messages: [
+        { role: 'user', content: 'Open the docs' },
+        second.message,
+        {
+          role: 'tool',
+          content: [openaiComputer.resultOf(next, { type: 'image', url: 'https://x.io/s.png' })],
+        },
+      ],
+    });
+    const sent = bodies.at(-1)?.['input'] as Record<string, unknown>[];
+    expect(sent[1]).toMatchObject({ type: 'computer_call', id: 'cu_2', call_id: 'call_2' });
+    expect((sent[1]?.['actions'] as unknown[])[2]).toEqual({
+      type: 'scroll',
+      x: 1,
+      y: 2,
+      scroll_x: 0,
+      scroll_y: 300,
+    });
+    expect(sent[2]).toEqual({
+      type: 'computer_call_output',
+      call_id: 'call_2',
+      output: { type: 'computer_screenshot', image_url: 'https://x.io/s.png' },
+    });
+  });
+
+  it('[3.2.11] computer use needs the Responses API and a valid display', async () => {
+    const make = (name: string, options: Record<string, unknown>): LlmOpenai =>
+      LlmOpenai.create(name)
+        .configure({ model: 'computer-use-preview', apiKey: 'none', baseUrl: url, ...options })
+        .attach();
+    const display = { displayWidth: 1024, displayHeight: 768, environment: 'mac' };
+    await expect(make('chat-computer', { computerUse: display }).connect()).rejects.toThrow(
+      DeveloperError,
+    );
+    for (const computerUse of [
+      { ...display, displayWidth: 0 },
+      { ...display, displayHeight: 1.5 },
+      { ...display, environment: 'amiga' },
+    ]) {
+      await expect(
+        make('bad-computer', { api: 'responses', computerUse }).connect(),
+      ).rejects.toThrow(DeveloperError);
+      llms.$testReset();
+    }
+    await expect(
+      make('good-computer', { api: 'responses', computerUse: display }).connect(),
+    ).resolves.toBeUndefined();
+  });
 });
 
 describe('[3.3] en texts', () => {
@@ -703,6 +969,13 @@ describe('[3.3] en texts', () => {
     const texts = en as Record<string, Record<string, string> | undefined>;
     expect(Object.keys(texts['leyyo.llm.openai.OpenaiApi'] ?? {}).sort()).toEqual(
       [...OpenaiApiItems].sort(),
+    );
+  });
+
+  it('[3.3.2] every computer environment has a text', () => {
+    const texts = en as Record<string, Record<string, string> | undefined>;
+    expect(Object.keys(texts['leyyo.llm.openai.OpenaiComputerEnvironment'] ?? {}).sort()).toEqual(
+      [...OpenaiComputerEnvironmentItems].sort(),
     );
   });
 });

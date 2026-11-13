@@ -52,7 +52,8 @@ defaults)`: the defaults, then `.native(...)`, then the options, a warning where
   driver implements the protected methods (`complete`, `streamReply`, `embedTexts`, `check`, ...)
   and maps the errors of its library to the error classes of `@leyyo/llm` in `errorClassOf`.
 - A driver whose provider makes no embeddings sets `hasEmbeddings` to `false` (Anthropic). The
-  other flags (`hasImageUrls`, `fileTypes`, `hasFileUrls`, `hasReasoning`, `hasReasoningBudget`,
+  other flags (`hasImageUrls`, `fileTypes`, `hasFileUrls`, `audioTypes`, `hasAudioUrls`,
+  `hasReasoning`, `hasReasoningBudget`,
   `hasPromptCache`) are getters, `false` or empty in the base; a driver overrides what its
   provider takes, and the base refuses the rest before the driver sees it. A driver gives
   `maxRetries` to its library's own retry.

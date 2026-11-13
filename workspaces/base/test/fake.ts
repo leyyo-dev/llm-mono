@@ -49,6 +49,8 @@ export interface FakeOptions extends LlmOptions {
     readonly imageUrls?: boolean;
     readonly fileTypes?: readonly string[];
     readonly fileUrls?: boolean;
+    readonly audioTypes?: readonly string[];
+    readonly audioUrls?: boolean;
     readonly reasoning?: boolean;
     readonly budget?: boolean;
     readonly cache?: boolean;
@@ -107,6 +109,14 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
 
   override get hasFileUrls(): boolean {
     return this.resolved().takes?.fileUrls ?? false;
+  }
+
+  override get audioTypes(): readonly string[] {
+    return this.resolved().takes?.audioTypes ?? [];
+  }
+
+  override get hasAudioUrls(): boolean {
+    return this.resolved().takes?.audioUrls ?? false;
   }
 
   override get hasReasoning(): boolean {

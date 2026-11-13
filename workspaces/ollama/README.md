@@ -46,7 +46,7 @@ token next to the headers of `.native(...)` (Ollama's cloud, a proxy), so the li
 prompt. Each call is cancelled alone through the `fetch` the driver gives the client.
 
 `reasoning` is `think` (the effort, or `true`; no budget); the thinking of a thinking model comes
-back as reasoning. Images go inline only, files not at all. Ollama reuses the prefix of the
+back as reasoning. Images go inline only, files and recordings not at all. Ollama reuses the prefix of the
 prompt it last ran on its own, so `promptCache` changes nothing. The library does not retry:
 `maxRetries` above 0 stops `connect`.
 

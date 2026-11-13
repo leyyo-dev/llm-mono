@@ -207,9 +207,9 @@ describe('[2.1] chat model', () => {
     ).toBe('a call of the tool lookup without an id');
     expect(
       await refusedOf(
-        model.invoke([new HumanMessage({ content: [{ type: 'audio', data: 'AA' }] })]),
+        model.invoke([new HumanMessage({ content: [{ type: 'video', data: 'AA' }] })]),
       ),
-    ).toBe('a audio block in a human message');
+    ).toBe('a video block in a human message');
     expect(
       await refusedOf(
         model.invoke([
@@ -380,6 +380,33 @@ describe('[2.4] more shapes', () => {
     expect(await refusedOf(model.bindTools([{ type: 'web_search' }]).invoke('hi'))).toBe(
       'a web_search tool',
     );
+  });
+  it('[2.4.3] sends recordings of audio, input_audio and audio file blocks', async () => {
+    const chat = vi.spyOn(llm, 'chat');
+    const model = new LeyyoChatModel({ llm: 'mem' });
+    await model.invoke([
+      new HumanMessage({
+        content: [
+          { type: 'text', text: 'hear' },
+          { type: 'audio', data: 'UklGRg==', mimeType: 'audio/wav' },
+          { type: 'audio', url: 'https://example.com/a.mp3', mimeType: 'audio/mpeg' },
+          { type: 'input_audio', input_audio: { data: 'SUQz', format: 'mp3' } },
+          { type: 'file', data: 'ZkxhQw==', mimeType: 'audio/flac' },
+        ],
+      }),
+    ]);
+    expect(chat.mock.calls[0]?.[0].messages[0]?.content).toEqual([
+      { type: 'text', text: 'hear' },
+      { type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' },
+      { type: 'audio', mediaType: 'audio/mpeg', url: 'https://example.com/a.mp3' },
+      { type: 'audio', mediaType: 'audio/mpeg', data: 'SUQz' },
+      { type: 'audio', mediaType: 'audio/flac', data: 'ZkxhQw==' },
+    ]);
+    expect(
+      await refusedOf(
+        model.invoke([new HumanMessage({ content: [{ type: 'audio', fileId: 'f' }] })]),
+      ),
+    ).toBe('an audio without data or a URL (an id of the provider)');
   });
 });
 

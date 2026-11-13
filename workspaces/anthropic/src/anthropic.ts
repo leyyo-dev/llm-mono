@@ -100,7 +100,7 @@ export class LlmAnthropicSetup extends LlmSetup<
  * - Structured output uses `output_config.format` (`json_schema`); the output name is not sent.
  * - A `temperature` above 1 is refused by the API (`LlmRequestError`).
  * - Images and PDFs go inline or by URL, `text/plain` files inline (as text documents, the name
- *   as their title).
+ *   as their title). No audio: the Messages API has no audio input.
  * - `reasoning` is extended thinking: a `budgetTokens` (or an effort's budget given as
  *   `budgetTokens`) is `thinking: { type: 'enabled', budget_tokens }`, an effort is adaptive
  *   thinking with `output_config.effort`; the thinking comes back summarized, signed, as
@@ -417,20 +417,25 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
   private _blocksOf(message: LlmPromptMessage): ContentBlockParam[] {
     switch (message.role) {
       case 'user':
-        return message.content.map((p): ContentBlockParam => {
+        return message.content.flatMap((p): ContentBlockParam[] => {
           switch (p.type) {
             case 'text':
-              return { type: 'text', text: p.text };
+              return [{ type: 'text', text: p.text }];
             case 'image':
-              return {
-                type: 'image',
-                source:
-                  p.url === undefined
-                    ? { type: 'base64', media_type: p.mediaType as ImageMediaType, data: p.data }
-                    : { type: 'url', url: p.url },
-              };
+              return [
+                {
+                  type: 'image',
+                  source:
+                    p.url === undefined
+                      ? { type: 'base64', media_type: p.mediaType as ImageMediaType, data: p.data }
+                      : { type: 'url', url: p.url },
+                },
+              ];
             case 'file':
-              return this._documentOf(p);
+              return [this._documentOf(p)];
+            case 'audio':
+              // Never here: Claude takes no audio (audioTypes is empty), so the base refuses it.
+              return [];
           }
         });
       case 'assistant':

@@ -687,4 +687,42 @@ describe('[3.1] Amazon Bedrock', () => {
     await retrying.connect();
     expect(await retrying.native.config.maxAttempts()).toBe(5);
   });
+
+  it('[3.1.13] sends recordings as audio blocks, inline only', async () => {
+    const llm = await opened('audio');
+    expect(llm.hasAudioUrls).toBe(false);
+    await llm.chat({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Hear' },
+            { type: 'audio', mediaType: 'audio/mpeg', data: 'SUQz' },
+            { type: 'audio', mediaType: 'audio/x-m4a', data: 'AAAA' },
+          ],
+        },
+      ],
+    });
+    expect(bodies.at(-1)?.['messages']).toEqual([
+      {
+        role: 'user',
+        content: [
+          { text: 'Hear' },
+          { audio: { format: 'mp3', source: { bytes: 'SUQz' } } },
+          { audio: { format: 'm4a', source: { bytes: 'AAAA' } } },
+        ],
+      },
+    ]);
+    const refused = async (part: unknown): Promise<unknown> =>
+      llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect(
+      await refused({ type: 'audio', mediaType: 'audio/mpeg', url: 'https://example.com/a.mp3' }),
+    ).toBeInstanceOf(DeveloperError);
+    expect(await refused({ type: 'audio', mediaType: 'audio/aiff', data: 'AAAA' })).toBeInstanceOf(
+      DeveloperError,
+    );
+  });
 });

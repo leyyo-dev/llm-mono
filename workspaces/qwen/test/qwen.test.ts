@@ -155,4 +155,39 @@ describe('[3.1] Qwen', () => {
       .attach();
     await expect(responses.connect()).rejects.toThrow(DeveloperError);
   });
+
+  it('[3.1.5] recordings go as input_audio, inline as a data URL or by their address', async () => {
+    const llm = LlmQwen.create('omni')
+      .configure({ model: 'qwen-omni-turbo', apiKey: 'none', baseUrl: url })
+      .attach();
+    await llm.connect();
+    expect(llm.hasAudioUrls).toBe(true);
+    await llm.chat({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' },
+            { type: 'audio', mediaType: 'audio/mpeg', url: 'https://x.io/a.mp3' },
+          ],
+        },
+      ],
+    });
+    expect((bodies.at(-1)?.['messages'] as unknown[])[0]).toEqual({
+      role: 'user',
+      content: [
+        { type: 'input_audio', input_audio: { data: 'data:;base64,UklGRg==', format: 'wav' } },
+        { type: 'input_audio', input_audio: { data: 'https://x.io/a.mp3', format: 'mp3' } },
+      ],
+    });
+    const computer = LlmQwen.create('computer')
+      .configure({
+        model: 'qwen-plus',
+        apiKey: 'none',
+        baseUrl: url,
+        computerUse: { displayWidth: 800, displayHeight: 600, environment: 'browser' },
+      })
+      .attach();
+    await expect(computer.connect()).rejects.toThrow(DeveloperError);
+  });
 });

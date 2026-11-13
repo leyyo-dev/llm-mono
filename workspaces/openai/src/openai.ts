@@ -7,6 +7,7 @@ import type {
 } from 'openai/resources/chat/completions';
 import type {
   Response,
+  ResponseComputerToolCall,
   ResponseCreateParamsNonStreaming,
   ResponseInputContent,
   ResponseInputItem,
@@ -24,6 +25,7 @@ import {
   LlmSetup,
   LlmUnavailableError,
   type LlmAssistantPart,
+  type LlmAudioPart,
   type LlmDelta,
   type LlmEmbedded,
   type LlmEmbedding,
@@ -38,9 +40,18 @@ import {
   type LlmHook,
   type LlmSettings,
   type LlmToolCallPart,
+  type LlmToolResultPart,
 } from '@leyyo/llm';
 
+import { openaiComputer } from './computer.ts';
 import { LlmOpenaiConfig, type LlmOpenaiOptions } from './config/openai.config.ts';
+import { OpenaiComputerEnvironmentItems } from './openai-computer-environment.ts';
+import type {
+  OpenaiComputerAction,
+  OpenaiComputerCall,
+  OpenaiComputerOutput,
+  OpenaiSafetyCheck,
+} from './types.ts';
 
 /**
  * The setup of `LlmOpenai` (and of a driver on its protocol): `.configure(...)`, `.native(...)`
@@ -77,6 +88,18 @@ interface PendingCall {
   arguments: string;
 }
 
+/** The formats of `input_audio`, by media type. */
+const AUDIO_FORMATS: Readonly<Record<string, 'wav' | 'mp3'>> = {
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/wave': 'wav',
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+};
+
+/** An action of a computer call as the Responses API gives it. */
+type WireAction = NonNullable<ResponseComputerToolCall['action']>;
+
 const FINISHES: Readonly<Record<string, LlmFinish>> = {
   stop: 'stop',
   length: 'length',
@@ -99,7 +122,10 @@ const FINISHES: Readonly<Record<string, LlmFinish>> = {
  * `instructions`, structured output its `text.format`, the reasoning comes back as its summary,
  * and the built-in tools are there (`webSearch`, `fileSearchStores`); it has no stop sequences.
  *
- * Images go by URL or inline, PDFs inline (`file_data`; by URL on the Responses API). `reasoning`
+ * Images go by URL or inline, PDFs inline (`file_data`; by URL on the Responses API), wav and mp3
+ * recordings inline as `input_audio` (Chat Completions only). With `computerUse` (Responses only)
+ * the model drives a computer through `openaiComputer`: its calls are tool calls named
+ * `computer`, their results carry the screenshot. `reasoning`
  * is `reasoning_effort` (Responses: `reasoning.effort` with an `auto` summary); compatible
  * servers that give their reasoning text (`reasoning_content`, `reasoning`) have it in the
  * answer. Prompt caching is OpenAI's own, on every prompt: `promptCache` changes nothing, and
@@ -128,6 +154,13 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
    */
   override get hasFileUrls(): boolean {
     return this.resolved().api === 'responses';
+  }
+
+  /**
+   *
+   */
+  override get audioTypes(): readonly string[] {
+    return this.resolved().api === 'responses' ? [] : Object.keys(AUDIO_FORMATS);
   }
 
   /**
@@ -171,19 +204,31 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
    */
   protected open(): Promise<OpenAI> {
     const options = this.resolved();
-    const hasBuiltIns = options.webSearch === true || (options.fileSearchStores ?? []).length > 0;
+    const hasBuiltIns =
+      options.webSearch === true ||
+      (options.fileSearchStores ?? []).length > 0 ||
+      options.computerUse !== undefined;
     if (hasBuiltIns && options.api !== 'responses') {
       throw new DeveloperError(
         'leyyo.llm.openai.responses-only',
         'The built-in tools of OpenAI need the Responses API',
         {
           llm: this.name,
-          hint: 'Web search and file search are tools of the Responses API; the Chat Completions API has none of them.',
-          fix: "Add api: 'responses' to the options (LLM_OPENAI_API=responses), or leave webSearch and fileSearchStores out.",
+          hint: 'Web search, file search and computer use are tools of the Responses API; the Chat Completions API has none of them.',
+          fix: "Add api: 'responses' to the options (LLM_OPENAI_API=responses), or leave webSearch, fileSearchStores and computerUse out.",
         },
       );
     }
+    this._assertComputerUse(options);
     return Promise.resolve(this.clientOf(options));
+  }
+
+  /**
+   * The audio of an `input_audio` part: its base64 data and its format. A server on the same
+   * protocol that takes other data (an address, a data URL) gives it here.
+   */
+  protected inputAudioOf(audio: LlmAudioPart): { data: string; format: 'wav' | 'mp3' } {
+    return { data: audio.data ?? '', format: AUDIO_FORMATS[audio.mediaType] ?? 'wav' };
   }
 
   /** The client of the options: `.native(...)` with the options over it. */
@@ -427,6 +472,8 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
                     type: 'file',
                     file: { file_data: this._dataUrlOf(p), filename: p.name ?? 'document' },
                   };
+                case 'audio':
+                  return { type: 'input_audio', input_audio: this.inputAudioOf(p) };
               }
             }),
           },
@@ -530,6 +577,27 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     if (stores.length > 0) {
       tools.push({ type: 'file_search', vector_store_ids: [...stores] });
     }
+    const computer = options.computerUse;
+    if (computer !== undefined) {
+      if (prompt.tools.some((t) => t.name === openaiComputer.toolName)) {
+        throw new DeveloperError(
+          'leyyo.llm.openai.computer-tool-name',
+          'A tool has the name of the computer tool',
+          {
+            llm: this.name,
+            tool: openaiComputer.toolName,
+            hint: 'With computerUse the calls of the computer come back as tool calls of that name, so a function tool of the same name could not be told apart.',
+            fix: 'Rename the function tool.',
+          },
+        );
+      }
+      tools.push({
+        type: 'computer_use_preview',
+        display_width: computer.displayWidth,
+        display_height: computer.displayHeight,
+        environment: computer.environment,
+      });
+    }
     const choice = prompt.toolChoice;
     const toolChoice: ToolChoiceOptions | ToolChoiceFunction =
       typeof choice === 'string' ? choice : { type: 'function', name: choice.name };
@@ -566,26 +634,43 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
         return [
           {
             role: 'user',
-            content: message.content.map((p): ResponseInputContent => {
+            content: message.content.flatMap((p): ResponseInputContent[] => {
               switch (p.type) {
                 case 'text':
-                  return { type: 'input_text', text: p.text };
+                  return [{ type: 'input_text', text: p.text }];
                 case 'image':
-                  return { type: 'input_image', image_url: this._imageUrlOf(p), detail: 'auto' };
+                  return [{ type: 'input_image', image_url: this._imageUrlOf(p), detail: 'auto' }];
                 case 'file':
-                  return p.url === undefined
-                    ? {
-                        type: 'input_file',
-                        file_data: this._dataUrlOf(p),
-                        filename: p.name ?? 'document',
-                      }
-                    : { type: 'input_file', file_url: p.url };
+                  return [
+                    p.url === undefined
+                      ? {
+                          type: 'input_file',
+                          file_data: this._dataUrlOf(p),
+                          filename: p.name ?? 'document',
+                        }
+                      : { type: 'input_file', file_url: p.url },
+                  ];
+                case 'audio':
+                  // Never here: audioTypes is empty on the Responses API, so the base refuses it.
+                  return [];
               }
             }),
           },
         ];
       case 'assistant': {
         const items: ResponseInputItem[] = [];
+        if (this.resolved().computerUse !== undefined) {
+          // A computer call needs the reasoning item before it; it goes back by its id.
+          for (const part of message.content) {
+            if (part.type === 'reasoning' && part.signature?.startsWith('rs_') === true) {
+              items.push({
+                type: 'reasoning',
+                id: part.signature,
+                summary: part.text === '' ? [] : [{ type: 'summary_text', text: part.text }],
+              });
+            }
+          }
+        }
         const text = message.content
           .filter((p) => p.type === 'text')
           .map((p) => p.text)
@@ -594,6 +679,11 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
           items.push({ role: 'assistant', content: text });
         }
         for (const call of message.content.filter((p) => p.type === 'tool-call')) {
+          const computer = this._computerCallOf(call);
+          if (computer !== undefined) {
+            items.push(computer);
+            continue;
+          }
           items.push({
             type: 'function_call',
             call_id: call.id,
@@ -604,22 +694,224 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
         return items;
       }
       case 'tool':
-        return message.content.map((r) => ({
-          type: 'function_call_output',
-          call_id: r.id,
-          output: r.isError === true ? `Error: ${r.output}` : r.output,
-        }));
+        return message.content.map((r): ResponseInputItem =>
+          this._isComputerResult(r)
+            ? this._computerOutputOf(r)
+            : {
+                type: 'function_call_output',
+                call_id: r.id,
+                output: r.isError === true ? `Error: ${r.output}` : r.output,
+              },
+        );
+    }
+  }
+
+  /**
+   * @throws {DeveloperError} `leyyo.llm.openai.invalid-computer-use` for a display without a
+   * positive size or an unknown environment.
+   */
+  private _assertComputerUse(options: O): void {
+    const computer = options.computerUse;
+    if (computer === undefined) {
+      return;
+    }
+    const isSize = (v: unknown): boolean => Number.isInteger(v) && (v as number) > 0;
+    if (
+      !isSize(computer.displayWidth) ||
+      !isSize(computer.displayHeight) ||
+      !(OpenaiComputerEnvironmentItems as readonly unknown[]).includes(computer.environment)
+    ) {
+      throw new DeveloperError(
+        'leyyo.llm.openai.invalid-computer-use',
+        'The computer use options are not valid',
+        {
+          llm: this.name,
+          hint: 'computerUse gives the model the size of the display in whole pixels and the kind of computer.',
+          fix: `Give computerUse: { displayWidth: 1280, displayHeight: 800, environment: 'browser' }; the environments are ${OpenaiComputerEnvironmentItems.join(', ')}.`,
+        },
+      );
+    }
+  }
+
+  /** The `computer_call` item of a tool call of the computer; `undefined` for another call. */
+  private _computerCallOf(call: LlmToolCallPart): ResponseInputItem | undefined {
+    if (this.resolved().computerUse === undefined) {
+      return undefined;
+    }
+    const computer = openaiComputer.callOf(call);
+    if (computer === undefined) {
+      return undefined;
+    }
+    const actions = computer.actions.map((a) => this._wireActionOf(a));
+    const [first] = actions;
+    return {
+      type: 'computer_call',
+      id: computer.itemId,
+      call_id: call.id,
+      ...(actions.length === 1 && first !== undefined ? { action: first } : { actions }),
+      pending_safety_checks: computer.safetyChecks.map((c) => ({ ...c })),
+      status: 'completed',
+    };
+  }
+
+  /** Whether a tool result answers a computer call. */
+  private _isComputerResult(result: LlmToolResultPart): boolean {
+    return this.resolved().computerUse !== undefined && result.name === openaiComputer.toolName;
+  }
+
+  /**
+   * The `computer_call_output` item of a computer call's result.
+   * @throws {DeveloperError} `leyyo.llm.openai.computer-output` for an output that is not the JSON
+   * of `openaiComputer.resultOf(...)`.
+   */
+  private _computerOutputOf(result: LlmToolResultPart): ResponseInputItem {
+    let output: Partial<OpenaiComputerOutput> = {};
+    try {
+      output = JSON.parse(result.output) as Partial<OpenaiComputerOutput>;
+    } catch {
+      // Not JSON: refused below.
+    }
+    if (typeof output.screenshot !== 'string' || output.screenshot === '') {
+      throw new DeveloperError(
+        'leyyo.llm.openai.computer-output',
+        'The result of a computer call has no screenshot',
+        {
+          llm: this.name,
+          call: result.id,
+          hint: 'OpenAI takes the screenshot after the actions as the output of a computer call.',
+          fix: 'Make the result with openaiComputer.resultOf(call, { type: "image", mediaType: "image/png", data }).',
+        },
+      );
+    }
+    const acknowledged = output.acknowledgedSafetyChecks ?? [];
+    return {
+      type: 'computer_call_output',
+      call_id: result.id,
+      output: { type: 'computer_screenshot', image_url: output.screenshot },
+      ...(acknowledged.length === 0
+        ? {}
+        : { acknowledged_safety_checks: acknowledged.map((c) => ({ ...c })) }),
+    };
+  }
+
+  /** The tool call part of a computer call of an answer. */
+  private _computerPartOf(item: ResponseComputerToolCall): LlmToolCallPart {
+    const wire = item.actions ?? (item.action === undefined ? [] : [item.action]);
+    const input: OpenaiComputerCall = {
+      actions: wire.map((a) => this._actionOf(a)),
+      safetyChecks: item.pending_safety_checks.map((c): OpenaiSafetyCheck => ({
+        id: c.id,
+        ...(c.code == null ? {} : { code: c.code }),
+        ...(c.message == null ? {} : { message: c.message }),
+      })),
+      itemId: item.id,
+    };
+    return {
+      type: 'tool-call',
+      id: item.call_id,
+      name: openaiComputer.toolName,
+      input: input as unknown as Readonly<Record<string, unknown>>,
+    };
+  }
+
+  /** An action of the Responses API as the driver gives it. */
+  private _actionOf(action: WireAction): OpenaiComputerAction {
+    const keys = (given: readonly string[] | null | undefined): { keys?: readonly string[] } =>
+      given == null ? {} : { keys: [...given] };
+    switch (action.type) {
+      case 'click':
+        return {
+          type: 'click',
+          x: action.x,
+          y: action.y,
+          button: action.button,
+          ...keys(action.keys),
+        };
+      case 'double_click':
+        return { type: 'double-click', x: action.x, y: action.y, ...keys(action.keys) };
+      case 'drag':
+        return {
+          type: 'drag',
+          path: action.path.map((p) => ({ x: p.x, y: p.y })),
+          ...keys(action.keys),
+        };
+      case 'keypress':
+        return { type: 'keypress', keys: [...action.keys] };
+      case 'move':
+        return { type: 'move', x: action.x, y: action.y, ...keys(action.keys) };
+      case 'screenshot':
+        return { type: 'screenshot' };
+      case 'scroll':
+        return {
+          type: 'scroll',
+          x: action.x,
+          y: action.y,
+          scrollX: action.scroll_x,
+          scrollY: action.scroll_y,
+          ...keys(action.keys),
+        };
+      case 'type':
+        return { type: 'type', text: action.text };
+      case 'wait':
+        return { type: 'wait' };
+    }
+  }
+
+  /** An action as the Responses API takes it back. */
+  private _wireActionOf(action: OpenaiComputerAction): WireAction {
+    const keys = (given: readonly string[] | undefined): { keys?: string[] } =>
+      given === undefined ? {} : { keys: [...given] };
+    switch (action.type) {
+      case 'click':
+        return {
+          type: 'click',
+          x: action.x,
+          y: action.y,
+          button: action.button,
+          ...keys(action.keys),
+        };
+      case 'double-click':
+        return { type: 'double_click', x: action.x, y: action.y, keys: [...(action.keys ?? [])] };
+      case 'drag':
+        return {
+          type: 'drag',
+          path: action.path.map((p) => ({ x: p.x, y: p.y })),
+          ...keys(action.keys),
+        };
+      case 'keypress':
+        return { type: 'keypress', keys: [...action.keys] };
+      case 'move':
+        return { type: 'move', x: action.x, y: action.y, ...keys(action.keys) };
+      case 'screenshot':
+        return { type: 'screenshot' };
+      case 'scroll':
+        return {
+          type: 'scroll',
+          x: action.x,
+          y: action.y,
+          scroll_x: action.scrollX,
+          scroll_y: action.scrollY,
+          ...keys(action.keys),
+        };
+      case 'type':
+        return { type: 'type', text: action.text };
+      case 'wait':
+        return { type: 'wait' };
     }
   }
 
   /** The reply of a response of the Responses API. */
   private _replyOfResponse(response: Response, model: string): LlmReply {
     const content: LlmAssistantPart[] = [];
+    const isComputer = this.resolved().computerUse !== undefined;
     let isRefused = false;
     for (const item of response.output) {
       if (item.type === 'reasoning') {
         const text = item.summary.map((s) => s.text).join('\n\n');
-        if (text !== '') {
+        if (isComputer) {
+          // Kept with its id, even without a summary: a computer call goes back after it.
+          content.push({ type: 'reasoning', text, signature: item.id });
+        } else if (text !== '') {
           content.push({ type: 'reasoning', text });
         }
       } else if (item.type === 'message') {
@@ -632,6 +924,8 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
         }
       } else if (item.type === 'function_call') {
         content.push(this.callOf(item.call_id, item.name, item.arguments));
+      } else if (item.type === 'computer_call') {
+        content.push(this._computerPartOf(item));
       }
     }
     const usage = response.usage;

@@ -530,4 +530,44 @@ describe('[3.1] Mistral', () => {
       LlmUnavailableError,
     );
   });
+
+  it('[3.1.12] recordings as input_audio chunks, inline only', async () => {
+    const llm = await opened('audio');
+    handler = (_request, response) => {
+      json(response, completion({ content: 'Heard' }, 'stop'));
+    };
+    expect(llm.hasAudioUrls).toBe(false);
+    const response = await llm.chat({
+      model: 'voxtral-mini-latest',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Transcribe' },
+            { type: 'audio', mediaType: 'audio/mpeg', data: 'SUQz' },
+          ],
+        },
+      ],
+    });
+    expect(response.text).toBe('Heard');
+    expect(received.at(-1)?.body['messages']).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Transcribe' },
+          { type: 'input_audio', input_audio: 'SUQz' },
+        ],
+      },
+    ]);
+    const count = received.length;
+    for (const part of [
+      { type: 'audio', mediaType: 'audio/mpeg', url: 'https://example.com/a.mp3' },
+      { type: 'audio', mediaType: 'audio/aac', data: 'AAAA' },
+    ] as const) {
+      await expect(llm.chat({ messages: [{ role: 'user', content: [part] }] })).rejects.toThrow(
+        DeveloperError,
+      );
+    }
+    expect(received.length).toBe(count);
+  });
 });

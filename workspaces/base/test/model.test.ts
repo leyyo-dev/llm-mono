@@ -849,3 +849,64 @@ describe('[3.13] retries and prices', () => {
     expect(run.usage).toEqual({ inputTokens: 3, outputTokens: 1, cost: 4 / 1_000_000 });
   });
 });
+
+describe('[3.14] audio', () => {
+  it('[3.14.1] recordings go only to a driver that takes their type, by URL with hasAudioUrls', async () => {
+    const plain = await opened('plain');
+    const wav = { type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' } as const;
+    const ask = (llm: LlmBase, part: unknown): Promise<string | undefined> =>
+      keyOf(
+        llm.chat({
+          messages: [{ role: 'user', content: [{ type: 'text', text: 'Hear' }, part] }],
+        } as LlmChatRequest),
+      );
+    expect(plain.audioTypes).toEqual([]);
+    expect(plain.hasAudioUrls).toBe(false);
+    expect(await ask(plain, wav)).toBe('leyyo.llm.not-supported');
+    const able = FakeLlm.create('hearing')
+      .configure({ model: 'fake-1', takes: { audioTypes: ['audio/wav', 'audio/mpeg'] } })
+      .attach();
+    await able.connect();
+    expect(await ask(able, wav)).toBeUndefined();
+    expect(able.native.prompts.at(-1)?.messages[0]?.content[1]).toEqual(wav);
+    expect(await ask(able, { type: 'audio', mediaType: 'audio/flac', data: 'ZkxhQw==' })).toBe(
+      'leyyo.llm.not-supported',
+    );
+    const linked = { type: 'audio', mediaType: 'audio/mpeg', url: 'https://x.io/a.mp3' };
+    expect(await ask(able, linked)).toBe('leyyo.llm.not-supported');
+    const any = FakeLlm.create('any-audio')
+      .configure({ model: 'fake-1', takes: { audioTypes: ['audio/*'], audioUrls: true } })
+      .attach();
+    await any.connect();
+    expect(await ask(any, linked)).toBeUndefined();
+    expect(await ask(any, { type: 'audio', mediaType: 'audio/ogg', data: 'T2dnUw==' })).toBe(
+      undefined,
+    );
+  });
+
+  it('[3.14.2] audio parts are well formed and come only from the user', async () => {
+    const llm = FakeLlm.create('formed-audio')
+      .configure({ model: 'fake-1', takes: { audioTypes: ['audio/*'], audioUrls: true } })
+      .attach();
+    await llm.connect();
+    const ask = (part: unknown): Promise<string | undefined> =>
+      keyOf(llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest));
+    for (const part of [
+      { type: 'audio', data: 'AAAA' },
+      { type: 'audio', mediaType: 'video/mp4', data: 'AAAA' },
+      { type: 'audio', mediaType: 'audio/wav' },
+      { type: 'audio', mediaType: 'audio/wav', data: 'AAAA', url: 'https://x.io/a.wav' },
+      { type: 'audio', mediaType: 'audio/wav', data: '' },
+      { type: 'audio', mediaType: 'audio/wav', url: 'not a url' },
+    ]) {
+      expect(await ask(part)).toBe('leyyo.llm.invalid-request');
+    }
+    const audioOfModel = {
+      messages: [
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: [{ type: 'audio', mediaType: 'audio/wav', data: 'AAAA' }] },
+      ],
+    } as unknown as LlmChatRequest;
+    expect(await keyOf(llm.chat(audioOfModel))).toBe('leyyo.llm.invalid-request');
+  });
+});

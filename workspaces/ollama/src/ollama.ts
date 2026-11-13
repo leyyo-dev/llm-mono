@@ -76,7 +76,7 @@ const NETWORK_CODES = new Set([
  *   client a `fetch` that adds the signal of the current call, so each call is cancelled alone.
  * - `reasoning` is `think` (the effort, or `true`); the thinking of a thinking model comes back
  *   as reasoning, never in the text. No budget.
- * - Images go inline only; no files.
+ * - Images go inline only; no files, no audio (the chat API of Ollama takes only images).
  * - Ollama keeps the prompt it last ran in its cache and reuses its prefix on its own:
  *   `promptCache` changes nothing.
  * - The library has no retries: `maxRetries` above 0 stops `connect`.

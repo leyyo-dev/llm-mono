@@ -142,4 +142,24 @@ describe('[6.3] memory model', () => {
       undefined,
     );
   });
+
+  it('[6.3.5] takes recordings of every audio type, inline and by URL', async () => {
+    const llm = await opened();
+    expect(llm.audioTypes).toEqual(['audio/*']);
+    expect(llm.hasAudioUrls).toBe(true);
+    const response = await llm.chat({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Transcribe' },
+            { type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' },
+            { type: 'audio', mediaType: 'audio/mpeg', url: 'https://example.com/a.mp3' },
+          ],
+        },
+      ],
+    });
+    expect(response.text).toBe('Transcribe');
+    expect(llm.native.prompts.at(-1)?.messages[0]?.content).toHaveLength(3);
+  });
 });

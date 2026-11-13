@@ -444,4 +444,18 @@ describe('[3.1] Ollama', () => {
     await none.connect();
     expect(none.isConnected).toBe(true);
   });
+
+  it('[3.1.12] audio is refused before a call', async () => {
+    const llm = await opened('audio');
+    expect(llm.audioTypes).toEqual([]);
+    const count = received.length;
+    await expect(
+      llm.chat({
+        messages: [
+          { role: 'user', content: [{ type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' }] },
+        ],
+      }),
+    ).rejects.toThrow(DeveloperError);
+    expect(received.length).toBe(count);
+  });
 });

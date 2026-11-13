@@ -51,6 +51,7 @@ export { LlmSetup, type LlmFactory, type LlmSetupLeyyo } from './setup.ts';
 export type {
   LlmAssistantMessage,
   LlmAssistantPart,
+  LlmAudioPart,
   LlmChatRequest,
   LlmChatResponse,
   LlmChunk,

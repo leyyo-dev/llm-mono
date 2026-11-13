@@ -43,8 +43,10 @@ const { embeddings } = await embedMany({
 const leyyo = new LeyyoProvider({ llm: 'summary' }); // createProviderRegistry({ leyyo })
 ```
 
-- **Prompt**: the system message (first only), user, assistant and tool messages; text, images
-  and files (bytes, base64, text or a URL; the AI SDK downloads URLs, `supportedUrls` is empty),
+- **Prompt**: the system message (first only), user, assistant and tool messages; text, images,
+  files and recordings (file parts of an `audio/*` type, refused by a driver without that type in
+  its `audioTypes`) as bytes, base64, text or a URL (the AI SDK downloads URLs, `supportedUrls` is
+  empty),
   reasoning parts (their signature from `providerOptions.leyyo`), tool calls and their results
   (text, JSON, errors, denials).
 - **Settings**: `maxOutputTokens`, `temperature`, `topP`, `stopSequences`, `reasoning` (`low`,

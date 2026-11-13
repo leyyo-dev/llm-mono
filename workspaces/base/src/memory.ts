@@ -60,7 +60,8 @@ export class LlmMemorySetup extends LlmSetup<LlmMemory, LlmMemoryOptions> {}
  * after their results, and the last user text otherwise. A word is a token: `maxTokens` cuts the
  * answer to that many words, with `length`. Its embeddings hash the words of a text, so texts
  * that share words are close. It keeps every prompt in `native.prompts`. It takes everything a
- * provider may: images and files by URL, files of every type, reasoning (the pushed `reasoning`,
+ * provider may: images and files by URL, files of every type, recordings of every audio type
+ * (inline and by URL), reasoning (the pushed `reasoning`,
  * else `Thinking: <the user text>`, its words the reasoning tokens) and prompt caching (nothing
  * is cached).
  */
@@ -85,6 +86,20 @@ export class LlmMemory extends LlmBase<MemoryLlmData, LlmMemoryOptions> {
    *
    */
   override get hasFileUrls(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get audioTypes(): readonly string[] {
+    return ['audio/*'];
+  }
+
+  /**
+   *
+   */
+  override get hasAudioUrls(): boolean {
     return true;
   }
 

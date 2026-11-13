@@ -55,7 +55,7 @@ Anthropic makes no embeddings (`hasEmbeddings` is `false`). The API needs a limi
 itself.
 
 Images and PDFs go inline or by URL, `text/plain` files inline (as text documents, the name as
-their title). `reasoning` is extended thinking: `budgetTokens` is `thinking: { type: 'enabled',
+their title); recordings are refused (Claude has no audio input). `reasoning` is extended thinking: `budgetTokens` is `thinking: { type: 'enabled',
 budget_tokens }` (with 4096 tokens of answer on top when no `maxTokens` is given), an effort is
 adaptive thinking with `output_config.effort`. The thinking comes back summarized and signed as
 reasoning parts, and goes back with the next chat (redacted thinking as its data); thinking

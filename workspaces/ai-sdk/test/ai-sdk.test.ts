@@ -477,6 +477,43 @@ describe('[2.4] files and reasoning', () => {
       providerMetadata: { leyyo: { signature: 'sig' } },
     });
   });
+  it('[2.4.5] sends file parts of an audio type as recordings; a driver without them refuses', async () => {
+    const chat = vi.spyOn(llm, 'chat');
+    const model = new LeyyoLanguageModel({ llm: 'mem' });
+    const prompt: LanguageModelV4Message[] = [
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'hear' },
+          {
+            type: 'file',
+            mediaType: 'audio/wav',
+            data: { type: 'data', data: new Uint8Array([82, 73, 70, 70]) },
+          },
+          {
+            type: 'file',
+            mediaType: 'audio/mpeg',
+            data: { type: 'url', url: new URL('https://example.com/a.mp3') },
+          },
+        ],
+      },
+    ];
+    await model.doGenerate({ prompt });
+    expect(chat.mock.calls[0]?.[0].messages[0]?.content).toEqual([
+      { type: 'text', text: 'hear' },
+      { type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' },
+      { type: 'audio', mediaType: 'audio/mpeg', url: 'https://example.com/a.mp3' },
+    ]);
+    const deaf = LlmMemory.create('deaf').configure({ model: 'memory' }).attach();
+    await deaf.connect();
+    vi.spyOn(deaf, 'audioTypes', 'get').mockReturnValue([]);
+    const e = await new LeyyoLanguageModel({ llm: deaf })
+      .doGenerate({ prompt })
+      .catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(DeveloperError);
+    expect((e as DeveloperError).code).toBe('leyyo.llm.not-supported');
+    await deaf.close();
+  });
 });
 
 describe('[2.5] tool results and settings', () => {

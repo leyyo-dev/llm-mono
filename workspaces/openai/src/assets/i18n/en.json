@@ -2,5 +2,12 @@
   "leyyo.llm.openai.OpenaiApi": {
     "chat-completions": "Chat Completions",
     "responses": "Responses"
+  },
+  "leyyo.llm.openai.OpenaiComputerEnvironment": {
+    "browser": "Browser",
+    "mac": "macOS",
+    "windows": "Windows",
+    "linux": "Linux",
+    "ubuntu": "Ubuntu"
   }
 }

@@ -55,7 +55,7 @@ const EFFORTS = ['low', 'medium', 'high'] as const;
  * `generateText`, `streamText`, tools and `Output.object(...)` of the AI SDK run on any driver:
  * `generateText({ model: new LeyyoLanguageModel({ llm: 'summary' }), prompt })`.
  *
- * It maps text, images and files, reasoning (its effort, its text and its signature, kept in
+ * It maps text, images, files and recordings (file parts of an `audio/*` type), reasoning (its effort, its text and its signature, kept in
  * `providerMetadata.leyyo` for the next chat), tool calls and their results, function tools and the
  * tool choice, JSON output (`responseFormat`), stop texts, `maxOutputTokens`, `temperature`,
  * `topP`, the finish reason, the usage (cached and reasoning tokens included) and the abort signal;
@@ -353,7 +353,7 @@ export class LeyyoLanguageModel implements LanguageModelV4 {
   }
 
   /**
-   * An image or a file, inline or by its address.
+   * An image, a recording (an `audio/*` file) or another file, inline or by its address.
    * @throws {DeveloperError} `leyyo.llm.ai-sdk.unsupported` for a provider reference.
    */
   private _fileOf(part: LanguageModelV4FilePart): UserPart {
@@ -377,6 +377,9 @@ export class LeyyoLanguageModel implements LanguageModelV4 {
           };
     if (part.mediaType.startsWith('image/')) {
       return { type: 'image', mediaType: part.mediaType, ...source };
+    }
+    if (part.mediaType.startsWith('audio/')) {
+      return { type: 'audio', mediaType: part.mediaType, ...source };
     }
     return {
       type: 'file',

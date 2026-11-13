@@ -28,6 +28,7 @@ import {
   type LlmErrorClass,
   type LlmFilePart,
   type LlmFinish,
+  type LlmAudioPart,
   type LlmImagePart,
   type LlmPrompt,
   type LlmPromptMessage,
@@ -61,6 +62,18 @@ const FINISHES: Readonly<Record<string, LlmFinish>> = {
   IMAGE_SAFETY: 'content-filter',
   IMAGE_PROHIBITED_CONTENT: 'content-filter',
 };
+
+/** The audio types Gemini takes, inline and by address. */
+const AUDIO_TYPES: readonly string[] = [
+  'audio/wav',
+  'audio/x-wav',
+  'audio/mp3',
+  'audio/mpeg',
+  'audio/aiff',
+  'audio/aac',
+  'audio/ogg',
+  'audio/flac',
+];
 
 /** The prefix of the call ids the driver makes; they are never sent to Gemini. */
 const OWN_ID = 'leyyo-call-';
@@ -128,8 +141,8 @@ interface FinishState {
  * call it has none for gets Gemini's skip signature. The output tokens include the thinking
  * tokens. Embeddings have no token count on the Gemini API (`inputTokens` is 0).
  *
- * Images and files (PDFs, text) go inline (`inlineData`) or by their address (`fileData`; an
- * image by address needs its `mediaType`). `reasoning` is `thinkingConfig` with its thoughts:
+ * Images, files (PDFs, text) and recordings (WAV, MP3, AIFF, AAC, OGG, FLAC) go inline
+ * (`inlineData`) or by their address (`fileData`; an image by address needs its `mediaType`). `reasoning` is `thinkingConfig` with its thoughts:
  * `thinkingBudget` for a budget, `thinkingLevel` for an effort (Gemini 3; Gemini 2.5 takes only
  * budgets); the thought summaries come back as reasoning. Gemini caches prompts on its own
  * (implicit caching): `promptCache` changes nothing, and the cached tokens come in the usage.
@@ -157,6 +170,20 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
    *
    */
   override get hasFileUrls(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get audioTypes(): readonly string[] {
+    return AUDIO_TYPES;
+  }
+
+  /**
+   *
+   */
+  override get hasAudioUrls(): boolean {
     return true;
   }
 
@@ -386,7 +413,7 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
    * The part of an image or a file: inline, or by its address.
    * @throws {DeveloperError} `leyyo.llm.google.no-media-type` for an image by address without one.
    */
-  private _mediaOf(part: LlmImagePart | LlmFilePart): Part {
+  private _mediaOf(part: LlmImagePart | LlmFilePart | LlmAudioPart): Part {
     if (part.url === undefined) {
       return { inlineData: { mimeType: part.mediaType, data: part.data } };
     }

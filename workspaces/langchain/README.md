@@ -50,10 +50,11 @@ const city = await model.withStructuredOutput(citySchema).invoke('The capital of
 const embeddings = new LeyyoEmbeddings({ llm: 'search', dimensions: 256 });
 ```
 
-- **Messages**: system (first only), human, AI and tool messages; text, images and files
-  (`image_url` with a data or an `https` URL, the standard `image` and `file` blocks with base64
-  data or a URL); tool calls and their results (a tool message without a name takes the name of
-  the call it answers).
+- **Messages**: system (first only), human, AI and tool messages; text, images, files and
+  recordings (`image_url` with a data or an `https` URL, the standard `image`, `file` and `audio`
+  blocks with base64 data or a URL, a `file` of an `audio/*` type as a recording, OpenAI's
+  `input_audio`; a driver without the audio type refuses it, `audioTypes`); tool calls and their
+  results (a tool message without a name takes the name of the call it answers).
 - **Tools**: `bindTools` takes what LangChain's `convertToOpenAITool` takes; the tool choice is
   `auto`, `none`, `required` (`any`), a tool's name or `{ type: 'function', function: { name } }`.
 - **Structured output**: `jsonSchema` (the default) and `jsonMode` ask the LLM for JSON of the

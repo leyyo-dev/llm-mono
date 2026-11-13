@@ -66,6 +66,16 @@ const MISSING_ID = 'null';
 const RETRY_FIRST_MS = 500;
 const RETRY_MAX_MS = 8000;
 
+/** The audio types of `input_audio` chunks (Voxtral), sent inline. */
+const AUDIO_TYPES: readonly string[] = [
+  'audio/wav',
+  'audio/x-wav',
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/flac',
+  'audio/ogg',
+];
+
 const FINISHES: Readonly<Record<string, LlmFinish>> = {
   stop: 'stop',
   length: 'length',
@@ -86,7 +96,8 @@ const FINISHES: Readonly<Record<string, LlmFinish>> = {
  * `outputDimension`, which only some models take.
  *
  * Images go by URL or inline, PDFs as `document_url` chunks (an address, or the data as a data
- * URL). `reasoning` is `reasoningEffort` (no budget). Mistral has no prompt cache to ask for.
+ * URL), recordings (WAV, MP3, FLAC, OGG; the Voxtral models) as `input_audio` chunks, inline
+ * only. `reasoning` is `reasoningEffort` (no budget). Mistral has no prompt cache to ask for.
  * The SDK retries by time, not by count: `maxRetries` 0 turns it off, `n` gives a backoff from
  * 0.5 s, doubled up to 8 s, that stops after the time of `n` waits, so about `n` retries.
  */
@@ -110,6 +121,13 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
    */
   override get hasFileUrls(): boolean {
     return true;
+  }
+
+  /**
+   *
+   */
+  override get audioTypes(): readonly string[] {
+    return AUDIO_TYPES;
   }
 
   /**
@@ -361,6 +379,8 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
                     documentUrl: p.url ?? `data:${p.mediaType};base64,${p.data}`,
                     ...(p.name === undefined ? {} : { documentName: p.name }),
                   };
+                case 'audio':
+                  return { type: 'input_audio', inputAudio: p.data ?? '' };
               }
             }),
           },

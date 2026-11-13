@@ -1,6 +1,7 @@
 import { Alias, Config, Field, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
 import type { OpenaiApi } from '../openai-api.ts';
+import type { OpenaiComputerUse } from '../types.ts';
 
 /** The FQN of `LlmOpenaiConfig`, its token in `.configure(...)`. */
 export const LLM_OPENAI_CONFIG = 'leyyo.llm.openai.LlmOpenaiConfig';
@@ -28,6 +29,12 @@ export interface LlmOpenaiOptions extends LlmOptions {
   readonly webSearch?: boolean | undefined;
   /** Gives the model OpenAI's file search tool over these vector stores; the Responses API only. */
   readonly fileSearchStores?: readonly string[] | undefined;
+  /**
+   * Gives the model OpenAI's computer use tool (`computer_use_preview`) for this display; the
+   * Responses API only, with a computer use model (`computer-use-preview`). Its calls come in the
+   * answer as tool calls named `openaiComputer.toolName`; options of code only, not of the config.
+   */
+  readonly computerUse?: OpenaiComputerUse | undefined;
 }
 
 /**

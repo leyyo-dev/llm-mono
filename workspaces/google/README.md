@@ -64,7 +64,8 @@ tokens; embeddings have no token count on the Gemini API. The Vertex AI flag is 
 the client, so it never reads `GOOGLE_GENAI_USE_VERTEXAI` itself.
 
 Images and files (PDFs, text) go inline (`inlineData`) or by address (`fileData`: `https:` or
-`gs:`; an image by address needs its `mediaType`). `reasoning` is `thinkingConfig` with the
+`gs:`; an image by address needs its `mediaType`), and so do recordings of WAV, MP3, AIFF, AAC,
+OGG and FLAC. `reasoning` is `thinkingConfig` with the
 thoughts included: `thinkingBudget` for `budgetTokens`, `thinkingLevel` for an effort (Gemini 3;
 Gemini 2.5 takes budgets only); the thought summaries come back as reasoning. Gemini caches
 prompts on its own, so `promptCache` changes nothing; the cached tokens come in the usage.
