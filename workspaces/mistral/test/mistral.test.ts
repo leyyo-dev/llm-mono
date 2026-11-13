@@ -1,7 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -448,5 +448,86 @@ describe('[3.1] Mistral', () => {
     });
     expect(code.$leyyo.options()).toMatchObject({ apiKey: 'key-code', model: 'codestral-latest' });
     expect(code.model).toBe('codestral-latest');
+  });
+
+  it('[3.1.10] images by URL, PDFs as document chunks, the effort and the thinking', async () => {
+    const llm = await opened('documents');
+    handler = (_request, response) => {
+      json(
+        response,
+        completion(
+          {
+            content: [
+              { type: 'thinking', thinking: [{ type: 'text', text: 'Weigh it' }] },
+              { type: 'text', text: 'Done' },
+            ],
+          },
+          'stop',
+        ),
+      );
+    };
+    const response = await llm.chat({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', url: 'https://example.com/a.png' },
+            { type: 'file', mediaType: 'application/pdf', data: 'JVBE', name: 'a.pdf' },
+            { type: 'file', mediaType: 'application/pdf', url: 'https://example.com/b.pdf' },
+          ],
+        },
+      ],
+      reasoning: { effort: 'high' },
+    });
+    expect(response.reasoning).toBe('Weigh it');
+    expect(response.text).toBe('Done');
+    const body = received.at(-1)?.body ?? {};
+    expect(body['messages']).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'image_url', image_url: 'https://example.com/a.png' },
+          {
+            type: 'document_url',
+            document_url: 'data:application/pdf;base64,JVBE',
+            document_name: 'a.pdf',
+          },
+          { type: 'document_url', document_url: 'https://example.com/b.pdf' },
+        ],
+      },
+    ]);
+    expect(body['reasoning_effort']).toBe('high');
+    await expect(
+      llm.chat({ messages: [{ role: 'user', content: 'Hi' }], promptCache: true }),
+    ).rejects.toThrow(DeveloperError);
+  });
+
+  it('[3.1.11] maxRetries 0 turns the retries off, more retries a failed call', async () => {
+    const retrying = LlmMistral.create('retrying')
+      .configure({ model: 'mistral-small-latest', apiKey: 'none', baseUrl: url, maxRetries: 2 })
+      .attach();
+    await retrying.connect();
+    let failures = 1;
+    handler = (_request, response) => {
+      if (failures-- > 0) {
+        json(response, { message: 'busy' }, 503);
+      } else {
+        json(response, completion({ content: 'Back' }, 'stop'));
+      }
+    };
+    const count = received.length;
+    expect((await retrying.chat({ messages: [{ role: 'user', content: 'Hi' }] })).text).toBe(
+      'Back',
+    );
+    expect(received.length - count).toBe(2);
+    const once = LlmMistral.create('once')
+      .configure({ model: 'mistral-small-latest', apiKey: 'none', baseUrl: url, maxRetries: 0 })
+      .native({ retryConfig: { strategy: 'backoff' } })
+      .attach();
+    await once.connect();
+    failures = 1;
+    await expect(once.chat({ messages: [{ role: 'user', content: 'Hi' }] })).rejects.toThrow(
+      LlmUnavailableError,
+    );
   });
 });

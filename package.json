@@ -30,7 +30,9 @@
     "workspaces/google",
     "workspaces/mistral",
     "workspaces/bedrock",
-    "workspaces/ollama"
+    "workspaces/ollama",
+    "workspaces/langchain",
+    "workspaces/ai-sdk"
   ],
   "engines": {
     "node": ">=26"

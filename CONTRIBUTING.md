@@ -12,6 +12,9 @@ The developer tools (version, commit, publish, banner) come from the global leyy
 - `@leyyo/core` comes from the registry (leyyo/common-mono publishes it). It is a peer dependency
   of every package, and a dev dependency for its own tests.
 - `@leyyo/llm` is a peer dependency of every driver, linked with `"*"` as a dev dependency.
+- `@leyyo/rule-zod` is a peer dependency of `@leyyo/llm` (and a dev dependency for its tests): the
+  base turns zod schemas into JSON Schema and validates with it. `z` and `validator` come from it,
+  never from `zod`.
 - The library of a driver is installed by that driver only and re-exported from it (`openai`,
   `anthropic`, `google`, `mistral`, `bedrock`, `ollama`).
 - `@leyyo/llm-qwen` (DashScope) and `@leyyo/llm-azure-openai` (an Azure OpenAI resource) speak
@@ -21,6 +24,9 @@ The developer tools (version, commit, publish, banner) come from the global leyy
 - No package reads `process.env` itself; a driver's config class (`LLM_{DRIVER}_*`, on demand) is
   read by the config engine when a connection uses it, and the options of code need none. A
   driver gives its library every value explicitly, so the library reads no variable of its own.
+- The adapters `@leyyo/llm-langchain` and `@leyyo/llm-ai-sdk` take `@leyyo/llm` and the
+  framework (`@langchain/core`, `@ai-sdk/provider`) as peer dependencies; they wrap any `LlmBase`
+  and refuse with a `DeveloperError` what they cannot map.
 - There is no `llm-contracts` and no `llm-types`.
 - Inside this repository packages resolve to their source through the `@leyyo/llm-mono`
   condition (tsconfig `customConditions`, Vitest `resolve.conditions`), in builds to `dist/`.
@@ -45,11 +51,16 @@ defaults)`: the defaults, then `.native(...)`, then the options, a warning where
   the tool loop, parses structured output and handles the timeout and the caller's signal; a
   driver implements the protected methods (`complete`, `streamReply`, `embedTexts`, `check`, ...)
   and maps the errors of its library to the error classes of `@leyyo/llm` in `errorClassOf`.
-- A driver whose provider makes no embeddings sets `hasEmbeddings` to `false` (Anthropic).
+- A driver whose provider makes no embeddings sets `hasEmbeddings` to `false` (Anthropic). The
+  other flags (`hasImageUrls`, `fileTypes`, `hasFileUrls`, `hasReasoning`, `hasReasoningBudget`,
+  `hasPromptCache`) are getters, `false` or empty in the base; a driver overrides what its
+  provider takes, and the base refuses the rest before the driver sees it. A driver gives
+  `maxRetries` to its library's own retry.
 - When the application has imported `@leyyo/app-infra`, `LlmHost` registers a non-critical health
   check per model (`llm-<name>`, running `ping()`) and attaches `llmMetrics`
   (`llm_operations_total{connection, op, result}`, `llm_operation_duration_seconds{connection,
-op}`, `llm_tokens_total{connection, model, kind}`); labels never hold a prompt or an answer
+op}`, `llm_tokens_total{connection, model, kind}`, `llm_cost_total{connection, model}`); labels
+  never hold a prompt or an answer
   (`inf.4.3`). The package never loads it itself.
 - Hooks (`docs/hooks.md` of leyyo/common-mono): `llms.hook(...)` attaches an `LlmHook`
   (`SourceHook` of `@leyyo/core`) or a transport to `llmHooks` (`src/hooks.ts`, not exported).

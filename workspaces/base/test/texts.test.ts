@@ -6,6 +6,7 @@ import {
   LlmOutputError,
   LlmProviderError,
   LlmQuotaError,
+  LlmReasoningEffortItems,
   LlmRequestError,
   LlmRoleItems,
   LlmStepLimitError,
@@ -41,5 +42,6 @@ describe('[2.1] en texts', () => {
     expect(keysOf('leyyo.llm.LlmRole')).toEqual([...LlmRoleItems].sort());
     expect(keysOf('leyyo.llm.LlmFinish')).toEqual([...LlmFinishItems].sort());
     expect(keysOf('leyyo.llm.LlmToolMode')).toEqual([...LlmToolModeItems].sort());
+    expect(keysOf('leyyo.llm.LlmReasoningEffort')).toEqual([...LlmReasoningEffortItems].sort());
   });
 });

@@ -10,6 +10,7 @@ import {
   type LlmEmbedding,
   type LlmErrorClass,
   type LlmPrompt,
+  type LlmReasoning,
   type LlmReply,
 } from '@leyyo/llm';
 
@@ -43,6 +44,15 @@ export class FakeLibraryError extends Error {
 /** The options of the fake driver. */
 export interface FakeOptions extends LlmOptions {
   readonly hasEmbeddings?: boolean;
+  /** What the fake provider takes beyond text; nothing when not given. */
+  readonly takes?: {
+    readonly imageUrls?: boolean;
+    readonly fileTypes?: readonly string[];
+    readonly fileUrls?: boolean;
+    readonly reasoning?: boolean;
+    readonly budget?: boolean;
+    readonly cache?: boolean;
+  };
 }
 
 /** What `.native(...)` of the fake takes. */
@@ -87,6 +97,35 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
     this.hasEmbeddings = ('options' in settings ? settings.options.hasEmbeddings : true) ?? true;
   }
 
+  override get hasImageUrls(): boolean {
+    return this.resolved().takes?.imageUrls ?? false;
+  }
+
+  override get fileTypes(): readonly string[] {
+    return this.resolved().takes?.fileTypes ?? [];
+  }
+
+  override get hasFileUrls(): boolean {
+    return this.resolved().takes?.fileUrls ?? false;
+  }
+
+  override get hasReasoning(): boolean {
+    return this.resolved().takes?.reasoning ?? false;
+  }
+
+  override get hasReasoningBudget(): boolean {
+    return this.resolved().takes?.budget ?? false;
+  }
+
+  override get hasPromptCache(): boolean {
+    return this.resolved().takes?.cache ?? false;
+  }
+
+  /** The budget the fake provider would get for a reasoning request. */
+  budgetFor(reasoning: LlmReasoning): number {
+    return this.budgetOf(reasoning);
+  }
+
   /** What the library would be given: `.native(...)` with the options over it. */
   libraryOptions(): FakeLibraryOptions {
     return this.libraryOptionsOf<FakeLibraryOptions>({ model: this.model }, { label: 'default' });
@@ -118,7 +157,7 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
     const reply = native.replies.shift() ?? textReply('ok', prompt.model);
     const deltas = native.deltas ?? [
       ...reply.content.flatMap((p) =>
-        p.type === 'text' ? [{ type: 'text', text: p.text } as const] : [],
+        p.type === 'tool-call' ? [] : [{ type: p.type, text: p.text } as const],
       ),
       { type: 'reply', reply } as const,
     ];

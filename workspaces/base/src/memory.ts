@@ -10,14 +10,16 @@ import type {
   LlmDelta,
   LlmEmbedding,
   LlmJsonSchema,
+  LlmAssistantPart,
   LlmPrompt,
   LlmReply,
-  LlmTextPart,
   LlmToolCallPart,
 } from './types.ts';
 
 /** An answer the memory model is told to give. */
 export interface MemoryLlmReply {
+  /** The reasoning before the answer; given only when the chat asks for reasoning. */
+  readonly reasoning?: string;
   /** The text of the answer. */
   readonly text?: string;
   /** The tools it calls; the id is made when not given. */
@@ -57,10 +59,55 @@ export class LlmMemorySetup extends LlmSetup<LlmMemory, LlmMemoryOptions> {}
  * of a tool when the last user message names it (or a tool is forced), the outputs of the tools
  * after their results, and the last user text otherwise. A word is a token: `maxTokens` cuts the
  * answer to that many words, with `length`. Its embeddings hash the words of a text, so texts
- * that share words are close. It keeps every prompt in `native.prompts`.
+ * that share words are close. It keeps every prompt in `native.prompts`. It takes everything a
+ * provider may: images and files by URL, files of every type, reasoning (the pushed `reasoning`,
+ * else `Thinking: <the user text>`, its words the reasoning tokens) and prompt caching (nothing
+ * is cached).
  */
 export class LlmMemory extends LlmBase<MemoryLlmData, LlmMemoryOptions> {
   private _callCount = 0;
+
+  /**
+   *
+   */
+  override get hasImageUrls(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get fileTypes(): readonly string[] {
+    return ['*/*'];
+  }
+
+  /**
+   *
+   */
+  override get hasFileUrls(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get hasReasoning(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get hasReasoningBudget(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get hasPromptCache(): boolean {
+    return true;
+  }
 
   /** The setup of a memory model. */
   static create(name?: string): LlmMemorySetup {
@@ -98,10 +145,10 @@ export class LlmMemory extends LlmBase<MemoryLlmData, LlmMemoryOptions> {
   protected async *streamReply(native: MemoryLlmData, prompt: LlmPrompt): AsyncIterable<LlmDelta> {
     const reply = this._replyOf(native, prompt);
     for (const part of reply.content) {
-      if (part.type === 'text') {
+      if (part.type !== 'tool-call') {
         for (const piece of part.text.split(/(?<= )/)) {
           await Promise.resolve();
-          yield { type: 'text', text: piece };
+          yield { type: part.type, text: piece };
         }
       }
     }
@@ -156,7 +203,12 @@ export class LlmMemory extends LlmBase<MemoryLlmData, LlmMemoryOptions> {
       text = words.slice(0, prompt.maxTokens).join('');
       finish = 'length';
     }
-    const content: (LlmTextPart | LlmToolCallPart)[] = [
+    const reasoning =
+      prompt.reasoning === undefined
+        ? ''
+        : (given.reasoning ?? `Thinking: ${this._lastTextOf(prompt)}`);
+    const content: LlmAssistantPart[] = [
+      ...(reasoning === '' ? [] : [{ type: 'reasoning', text: reasoning } as const]),
       ...(text === '' ? [] : [{ type: 'text', text } as const]),
       ...calls,
     ];
@@ -168,12 +220,26 @@ export class LlmMemory extends LlmBase<MemoryLlmData, LlmMemoryOptions> {
         inputTokens += this._wordsOf(said).length;
       }
     }
+    const reasoningTokens = this._wordsOf(reasoning).length;
     return {
       model: prompt.model,
       content,
       finish,
-      usage: { inputTokens, outputTokens: this._wordsOf(text).length + calls.length },
+      usage: {
+        inputTokens,
+        outputTokens: this._wordsOf(text).length + calls.length + reasoningTokens,
+        reasoningTokens,
+      },
     };
+  }
+
+  /** The text of the last message of the user. */
+  private _lastTextOf(prompt: LlmPrompt): string {
+    const last = prompt.messages.findLast((m) => m.role === 'user');
+    return (last?.content ?? [])
+      .map((p) => (p.type === 'text' ? p.text : ''))
+      .filter((t) => t !== '')
+      .join(' ');
   }
 
   /** The answer the model gives on its own. */

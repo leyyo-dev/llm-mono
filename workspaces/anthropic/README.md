@@ -54,6 +54,15 @@ Anthropic makes no embeddings (`hasEmbeddings` is `false`). The API needs a limi
 `.native({ authToken })`. The client never reads `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`
 itself.
 
+Images and PDFs go inline or by URL, `text/plain` files inline (as text documents, the name as
+their title). `reasoning` is extended thinking: `budgetTokens` is `thinking: { type: 'enabled',
+budget_tokens }` (with 4096 tokens of answer on top when no `maxTokens` is given), an effort is
+adaptive thinking with `output_config.effort`. The thinking comes back summarized and signed as
+reasoning parts, and goes back with the next chat (redacted thinking as its data); thinking
+refuses a forced tool and a changed temperature. `promptCache` puts `cache_control` on the system
+prompt, the last tool and the message before the last; the usage has the tokens read from
+(`cachedInputTokens`) and written to (`cacheWriteTokens`) the cache. `maxRetries` is the client's.
+
 ## Environment variables
 
 | Key                             | Type                 | Default    | Secret | Aliases              |
@@ -64,5 +73,6 @@ itself.
 | `LLM_ANTHROPIC_EMBEDDING_MODEL` | text \| undefined    | (optional) |        |                      |
 | `LLM_ANTHROPIC_MAX_TOKENS`      | integer \| undefined | (optional) |        |                      |
 | `LLM_ANTHROPIC_TIMEOUT_MS`      | integer \| undefined | (optional) |        |                      |
+| `LLM_ANTHROPIC_MAX_RETRIES`     | integer \| undefined | (optional) |        |                      |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_ANTHROPIC_SUMMARY_API_KEY`). An application that gives options sets none of them. Anthropic makes no embeddings, so `LLM_ANTHROPIC_EMBEDDING_MODEL` is not used.

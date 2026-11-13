@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, envSource, logger, type SourceOpened } from '@leyyo/core';
+import { config, DeveloperError, envSource, logger, type SourceOpened } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -9,9 +9,11 @@ import {
   LlmRequestError,
   LlmUnavailableError,
   llms,
+  type LlmChunk,
 } from '@leyyo/llm';
 import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
-import { LLM_OPENAI_CONFIG, LlmOpenai, openai } from '@leyyo/llm-openai';
+import { LLM_OPENAI_CONFIG, LlmOpenai, OpenaiApiItems, openai } from '@leyyo/llm-openai';
+import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
 // Runs against OpenAI when LLM_OPENAI_API_KEY is set, or against a compatible server when
 // LLM_OPENAI_BASE_URL is (`http://localhost:11434/v1` of my-ollama); skipped otherwise.
@@ -358,7 +360,7 @@ describe('[3.2] the Chat Completions API', () => {
     })) {
       if (piece.type === 'text') {
         texts.push(piece.text);
-      } else {
+      } else if (piece.type === 'done') {
         done = piece.response;
       }
     }
@@ -403,5 +405,304 @@ describe('[3.2] the Chat Completions API', () => {
       dimensions: 2,
       encoding_format: 'float',
     });
+  });
+
+  it('[3.2.5] sends images by URL, PDFs and the effort; reads reasoning and the token details', async () => {
+    const llm = await opened();
+    answers.set('/chat/completions', () =>
+      JSON.stringify({
+        id: 'x',
+        object: 'chat.completion',
+        created: 0,
+        model: 'gpt-x-2026',
+        choices: [
+          {
+            index: 0,
+            message: { role: 'assistant', content: 'Done', reasoning_content: 'Let me see' },
+            finish_reason: 'stop',
+          },
+        ],
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 6,
+          total_tokens: 16,
+          prompt_tokens_details: { cached_tokens: 4 },
+          completion_tokens_details: { reasoning_tokens: 3 },
+        },
+      }),
+    );
+    const response = await llm.chat({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', url: 'https://example.com/a.png' },
+            { type: 'file', mediaType: 'application/pdf', data: 'JVBE', name: 'a.pdf' },
+          ],
+        },
+      ],
+      reasoning: { effort: 'low' },
+      promptCache: true,
+    });
+    expect(response.reasoning).toBe('Let me see');
+    expect(response.text).toBe('Done');
+    expect(response.usage).toEqual({
+      inputTokens: 10,
+      outputTokens: 6,
+      cachedInputTokens: 4,
+      reasoningTokens: 3,
+    });
+    expect(bodies.at(-1)).toMatchObject({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image_url', image_url: { url: 'https://example.com/a.png' } },
+            {
+              type: 'file',
+              file: { file_data: 'data:application/pdf;base64,JVBE', filename: 'a.pdf' },
+            },
+          ],
+        },
+      ],
+      reasoning_effort: 'low',
+    });
+    expect(llm.hasFileUrls).toBe(false);
+    await expect(
+      llm.chat({
+        messages: [
+          {
+            role: 'user',
+            content: [{ type: 'file', mediaType: 'application/pdf', url: 'https://x.io/a.pdf' }],
+          },
+        ],
+      }),
+    ).rejects.toThrow(DeveloperError);
+    await expect(
+      llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: { budgetTokens: 2048 } }),
+    ).rejects.toThrow(DeveloperError);
+  });
+
+  it('[3.2.6] maxRetries reaches the client; built-in tools need the Responses API', async () => {
+    const llm = LlmOpenai.create('retries')
+      .configure({ model: 'gpt-x', apiKey: 'none', baseUrl: url, maxRetries: 0 })
+      .native({ maxRetries: 5 })
+      .attach();
+    await llm.connect();
+    expect(llm.native.maxRetries).toBe(0);
+    const searching = LlmOpenai.create('searching')
+      .configure({ model: 'gpt-x', apiKey: 'none', baseUrl: url, webSearch: true })
+      .attach();
+    await expect(searching.connect()).rejects.toThrow(DeveloperError);
+  });
+
+  /** An open model on the Responses API of the fake server. */
+  const responding = async (): Promise<LlmOpenai> => {
+    const llm = LlmOpenai.create('responses')
+      .configure({
+        model: 'gpt-x',
+        apiKey: 'none',
+        baseUrl: url,
+        api: 'responses',
+        webSearch: true,
+        fileSearchStores: ['vs_1'],
+      })
+      .native({ maxRetries: 0 })
+      .attach();
+    await llm.connect();
+    return llm;
+  };
+
+  /** A response of the Responses API. */
+  const response = (
+    output: unknown[],
+    extra: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
+    id: 'resp_1',
+    object: 'response',
+    created_at: 0,
+    model: 'gpt-x-2026',
+    status: 'completed',
+    output,
+    usage: {
+      input_tokens: 12,
+      output_tokens: 8,
+      total_tokens: 20,
+      input_tokens_details: { cached_tokens: 5 },
+      output_tokens_details: { reasoning_tokens: 2 },
+    },
+    ...extra,
+  });
+
+  it('[3.2.7] the Responses API: instructions, input items, built-in tools and the answer', async () => {
+    const llm = await responding();
+    expect(llm.hasFileUrls).toBe(true);
+    answers.set('/responses', () =>
+      JSON.stringify(
+        response([
+          { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'Thinking' }] },
+          { type: 'web_search_call', id: 'ws_1', status: 'completed' },
+          {
+            type: 'message',
+            id: 'msg_1',
+            role: 'assistant',
+            status: 'completed',
+            content: [{ type: 'output_text', text: 'Calling', annotations: [] }],
+          },
+          {
+            type: 'function_call',
+            id: 'fc_1',
+            call_id: 'c1',
+            name: 'find',
+            arguments: '{"q":"x"}',
+          },
+        ]),
+      ),
+    );
+    const schema = { type: 'object', properties: { a: { type: 'number' } } };
+    const answer = await llm.chat({
+      system: 'Be short',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Look' },
+            { type: 'image', mediaType: 'image/png', data: 'AAAA' },
+            { type: 'file', mediaType: 'application/pdf', url: 'https://x.io/a.pdf' },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'reasoning', text: 'Before' },
+            { type: 'text', text: 'Calling' },
+            { type: 'tool-call', id: 'c0', name: 'find', input: { q: 'y' } },
+          ],
+        },
+        {
+          role: 'tool',
+          content: [{ type: 'tool-result', id: 'c0', name: 'find', output: 'none' }],
+        },
+      ],
+      tools: [{ name: 'find', description: 'Finds', parameters: { type: 'object' } }],
+      toolChoice: { name: 'find' },
+      maxTokens: 30,
+      temperature: 0.2,
+      output: { name: 'answer', schema },
+      reasoning: { effort: 'high' },
+    });
+    expect(answer).toMatchObject({
+      model: 'gpt-x-2026',
+      reasoning: 'Thinking',
+      text: 'Calling',
+      toolCalls: [{ id: 'c1', name: 'find', input: { q: 'x' } }],
+      finish: 'tool-calls',
+      usage: { inputTokens: 12, outputTokens: 8, cachedInputTokens: 5, reasoningTokens: 2 },
+    });
+    expect(bodies.at(-1)).toEqual({
+      model: 'gpt-x',
+      instructions: 'Be short',
+      input: [
+        {
+          role: 'user',
+          content: [
+            { type: 'input_text', text: 'Look' },
+            { type: 'input_image', image_url: 'data:image/png;base64,AAAA', detail: 'auto' },
+            { type: 'input_file', file_url: 'https://x.io/a.pdf' },
+          ],
+        },
+        { role: 'assistant', content: 'Calling' },
+        { type: 'function_call', call_id: 'c0', name: 'find', arguments: '{"q":"y"}' },
+        { type: 'function_call_output', call_id: 'c0', output: 'none' },
+      ],
+      tools: [
+        {
+          type: 'function',
+          name: 'find',
+          description: 'Finds',
+          parameters: { type: 'object' },
+          strict: false,
+        },
+        { type: 'web_search' },
+        { type: 'file_search', vector_store_ids: ['vs_1'] },
+      ],
+      tool_choice: { type: 'function', name: 'find' },
+      max_output_tokens: 30,
+      temperature: 0.2,
+      text: { format: { type: 'json_schema', name: 'answer', schema, strict: true } },
+      reasoning: { effort: 'high', summary: 'auto' },
+    });
+    answers.set('/responses', () =>
+      JSON.stringify(
+        response([], { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }),
+      ),
+    );
+    expect((await llm.chat({ messages: [{ role: 'user', content: 'A?' }] })).finish).toBe('length');
+    await expect(
+      llm.chat({ messages: [{ role: 'user', content: 'A?' }], stop: ['END'] }),
+    ).rejects.toThrow(DeveloperError);
+  });
+
+  it('[3.2.8] the Responses API streams the reasoning summary and the text', async () => {
+    const llm = await responding();
+    const event = (type: string, extra: Record<string, unknown>): string =>
+      `event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: 0, ...extra })}\n\n`;
+    answers.set('/responses', () =>
+      [
+        event('response.reasoning_summary_text.delta', {
+          item_id: 'rs_1',
+          output_index: 0,
+          summary_index: 0,
+          delta: 'Hm',
+        }),
+        event('response.output_text.delta', {
+          item_id: 'msg_1',
+          output_index: 1,
+          content_index: 0,
+          delta: 'Hel',
+        }),
+        event('response.output_text.delta', {
+          item_id: 'msg_1',
+          output_index: 1,
+          content_index: 0,
+          delta: 'lo',
+        }),
+        event('response.completed', {
+          response: response([
+            { type: 'reasoning', id: 'rs_1', summary: [{ type: 'summary_text', text: 'Hm' }] },
+            {
+              type: 'message',
+              id: 'msg_1',
+              role: 'assistant',
+              status: 'completed',
+              content: [{ type: 'output_text', text: 'Hello', annotations: [] }],
+            },
+          ]),
+        }),
+      ].join(''),
+    );
+    const chunks: LlmChunk[] = [];
+    for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
+      chunks.push(chunk);
+    }
+    expect(chunks.slice(0, 3)).toEqual([
+      { type: 'reasoning', text: 'Hm' },
+      { type: 'text', text: 'Hel' },
+      { type: 'text', text: 'lo' },
+    ]);
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'done',
+      response: { text: 'Hello', reasoning: 'Hm', finish: 'stop' },
+    });
+    expect(bodies.at(-1)).toMatchObject({ stream: true });
+  });
+});
+
+describe('[3.3] en texts', () => {
+  it('[3.3.1] every value of every literal has a text', () => {
+    const texts = en as Record<string, Record<string, string> | undefined>;
+    expect(Object.keys(texts['leyyo.llm.openai.OpenaiApi'] ?? {}).sort()).toEqual(
+      [...OpenaiApiItems].sort(),
+    );
   });
 });

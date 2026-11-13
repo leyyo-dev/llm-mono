@@ -44,6 +44,8 @@ export interface LlmMetrics {
   measured(connection: string, op: LlmOperation, result: OperationResult, seconds: number): void;
   /** Counts the tokens a call used, by the model that answered. */
   counted(connection: string, model: string, kind: TokenKind, tokens: number): void;
+  /** Counts what a call of a priced model cost, by the model that answered. */
+  costed(connection: string, model: string, cost: number): void;
   /** Only for tests: forgets the metrics, so another factory can be attached. */
   $testReset(): void;
 }
@@ -52,6 +54,7 @@ class LlmMetricsImpl implements LlmMetrics {
   private _operations: MetricCounter | undefined;
   private _duration: MetricHistogram | undefined;
   private _tokens: MetricCounter | undefined;
+  private _cost: MetricCounter | undefined;
 
   attach(factory: MetricFactory): void {
     if (this._operations !== undefined) {
@@ -72,6 +75,11 @@ class LlmMetricsImpl implements LlmMetrics {
       help: 'Tokens used by the calls of an LLM model, by the model that answered',
       labelNames: ['connection', 'model', 'kind'],
     });
+    this._cost = factory.createCounter({
+      name: 'llm_cost_total',
+      help: 'What the calls of an LLM model cost by the prices of its options, by the model that answered',
+      labelNames: ['connection', 'model'],
+    });
   }
 
   measured(connection: string, op: LlmOperation, result: OperationResult, seconds: number): void {
@@ -85,7 +93,14 @@ class LlmMetricsImpl implements LlmMetrics {
     }
   }
 
+  costed(connection: string, model: string, cost: number): void {
+    if (cost > 0) {
+      this._cost?.inc({ connection, model }, cost);
+    }
+  }
+
   $testReset(): void {
+    this._cost = undefined;
     this._operations = undefined;
     this._duration = undefined;
     this._tokens = undefined;

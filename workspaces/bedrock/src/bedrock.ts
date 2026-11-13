@@ -7,9 +7,12 @@ import {
   type BedrockRuntimeClientConfig,
   type ContentBlock,
   type ConverseRequest,
+  type DocumentFormat,
   type ImageFormat,
   type Message,
   type StopReason,
+  type SystemContentBlock,
+  type Tool,
   type ToolChoice,
   type ToolConfiguration,
   type ToolUseBlock,
@@ -21,17 +24,18 @@ import {
   LlmRequestError,
   LlmSetup,
   LlmUnavailableError,
+  type LlmAssistantPart,
   type LlmDelta,
   type LlmEmbedded,
   type LlmEmbedding,
   type LlmErrorClass,
+  type LlmFilePart,
   type LlmFinish,
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
   type LlmHook,
   type LlmSettings,
-  type LlmTextPart,
   type LlmToolCallPart,
 } from '@leyyo/llm';
 import { LlmBedrockConfig, type LlmBedrockOptions } from './config/bedrock.config.ts';
@@ -67,6 +71,25 @@ const IMAGE_FORMATS: Readonly<Record<string, ImageFormat>> = {
   'image/gif': 'gif',
   'image/webp': 'webp',
 };
+
+/** The document formats of the Converse API, by media type. */
+const DOCUMENT_FORMATS: Readonly<Record<string, DocumentFormat>> = {
+  'application/pdf': 'pdf',
+  'text/csv': 'csv',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'text/html': 'html',
+  'text/plain': 'txt',
+  'text/markdown': 'md',
+};
+
+/** The block that ends a cached prefix. */
+const CACHE_POINT = { cachePoint: { type: 'default' } } as const;
+
+/** The most tokens of the answer on top of a thinking budget when the call gives no `maxTokens`. */
+const ANSWER_TOKENS = 4096;
 
 /** The error names of the AWS SDK and of Node.js, by the error class of the base. */
 const ERROR_NAMES: readonly (readonly [LlmErrorClass, readonly string[]])[] = [
@@ -113,6 +136,7 @@ const COHERE_MAX_TEXTS = 96;
 /** A content block of the answer while it streams in, by its index. */
 type PendingBlock =
   | { readonly kind: 'text'; text: string }
+  | { readonly kind: 'reasoning'; text: string; signature: string; data: string }
   | { readonly kind: 'tool'; readonly id: string; readonly name: string; input: string };
 
 /**
@@ -133,9 +157,48 @@ type PendingBlock =
  *   another model is `LlmRequestError`.
  * - `ping` makes no call to Bedrock (the runtime API has no cheap one): it resolves the
  *   credentials (or the token, when `apiKey` is given), so missing or broken ones fail.
+ * - Images go inline only; files are Converse documents (PDF, CSV, Word, Excel, HTML, text,
+ *   Markdown), inline, named after their `name` (letters, digits, spaces, `-`, `()`, `[]`; other
+ *   characters become `-`) or `document-<n>`.
+ * - `reasoning` is the extended thinking of the Anthropic models
+ *   (`additionalModelRequestFields.thinking` with `budget_tokens`, the budget of the effort when
+ *   only an effort is given; without `maxTokens` 4096 tokens of answer on top); another model is
+ *   `LlmRequestError`. The reasoning of any model comes back as reasoning parts, signed, and goes
+ *   back with the next chat.
+ * - `promptCache` adds a `cachePoint` after the system prompt, the tools and the message before
+ *   the last. The input tokens include those read from and written to the cache.
+ * - `maxRetries` is the client's `maxAttempts` (one more).
  */
 export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions> {
   private _callCount = 0;
+
+  /**
+   *
+   */
+  override get fileTypes(): readonly string[] {
+    return Object.keys(DOCUMENT_FORMATS);
+  }
+
+  /**
+   *
+   */
+  override get hasReasoning(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get hasReasoningBudget(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get hasPromptCache(): boolean {
+    return true;
+  }
 
   private constructor(
     name: string,
@@ -160,7 +223,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
    * `accessKeyId` and `secretAccessKey`.
    */
   protected open(): Promise<BedrockRuntimeClient> {
-    const { region, endpoint, accessKeyId, secretAccessKey, sessionToken, apiKey } =
+    const { region, endpoint, accessKeyId, secretAccessKey, sessionToken, apiKey, maxRetries } =
       this.resolved();
     if ((accessKeyId === undefined) !== (secretAccessKey === undefined)) {
       throw new DeveloperError(
@@ -188,6 +251,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
           endpoint,
           credentials,
           token: apiKey === undefined ? undefined : { token: apiKey },
+          maxAttempts: maxRetries === undefined ? undefined : maxRetries + 1,
         }),
       ),
     );
@@ -211,9 +275,26 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     const response = await native.send(new ConverseCommand(this._requestOf(prompt)), {
       abortSignal: prompt.signal,
     });
-    const content: (LlmTextPart | LlmToolCallPart)[] = [];
+    const content: LlmAssistantPart[] = [];
     for (const block of response.output?.message?.content ?? []) {
-      if (block.text !== undefined) {
+      const reasoning = block.reasoningContent;
+      if (reasoning !== undefined) {
+        const redacted = reasoning.redactedContent;
+        const given = reasoning.reasoningText;
+        if (redacted !== undefined) {
+          content.push({
+            type: 'reasoning',
+            text: '',
+            data: Buffer.from(redacted).toString('base64'),
+          });
+        } else if (given !== undefined) {
+          content.push({
+            type: 'reasoning',
+            text: given.text ?? '',
+            ...(given.signature === undefined ? {} : { signature: given.signature }),
+          });
+        }
+      } else if (block.text !== undefined) {
         if (block.text !== '') {
           content.push({ type: 'text', text: block.text });
         }
@@ -227,10 +308,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
       model: prompt.model,
       content,
       finish: this._finishOf(response.stopReason),
-      usage: {
-        inputTokens: response.usage?.inputTokens ?? 0,
-        outputTokens: response.usage?.outputTokens ?? 0,
-      },
+      usage: this._usageOf(response.usage),
     };
   }
 
@@ -243,7 +321,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     });
     const blocks = new Map<number, PendingBlock>();
     let stopReason: StopReason | undefined;
-    let usage = { inputTokens: 0, outputTokens: 0 };
+    let usage: LlmReply['usage'] = { inputTokens: 0, outputTokens: 0 };
     for await (const event of response.stream ?? []) {
       if (event.contentBlockStart !== undefined) {
         const tool = event.contentBlockStart.start?.toolUse;
@@ -266,23 +344,45 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
             blocks.set(index, { kind: 'text', text: delta.text });
           }
           yield { type: 'text', text: delta.text };
+        } else if (delta?.reasoningContent !== undefined) {
+          const pending =
+            block?.kind === 'reasoning'
+              ? block
+              : { kind: 'reasoning' as const, text: '', signature: '', data: '' };
+          blocks.set(index, pending);
+          const { text, signature, redactedContent } = delta.reasoningContent;
+          if (text !== undefined && text !== '') {
+            pending.text += text;
+            yield { type: 'reasoning', text };
+          }
+          pending.signature += signature ?? '';
+          if (redactedContent !== undefined) {
+            pending.data += Buffer.from(redactedContent).toString('base64');
+          }
         } else if (delta?.toolUse !== undefined && block?.kind === 'tool') {
           block.input += delta.toolUse.input ?? '';
         }
       } else if (event.messageStop !== undefined) {
         stopReason = event.messageStop.stopReason;
       } else if (event.metadata?.usage !== undefined) {
-        usage = {
-          inputTokens: event.metadata.usage.inputTokens ?? 0,
-          outputTokens: event.metadata.usage.outputTokens ?? 0,
-        };
+        usage = this._usageOf(event.metadata.usage);
       }
     }
     const content = [...blocks.entries()]
       .sort(([a], [b]) => a - b)
-      .flatMap(([, b]): (LlmTextPart | LlmToolCallPart)[] => {
+      .flatMap(([, b]): LlmAssistantPart[] => {
         if (b.kind === 'text') {
           return b.text === '' ? [] : [{ type: 'text', text: b.text }];
+        }
+        if (b.kind === 'reasoning') {
+          return [
+            {
+              type: 'reasoning',
+              text: b.text,
+              ...(b.signature === '' ? {} : { signature: b.signature }),
+              ...(b.data === '' ? {} : { data: b.data }),
+            },
+          ];
         }
         return [this._callOf(b.id, b.name, this._parsed(b.input))];
       });
@@ -394,21 +494,76 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     return Array.isArray(value) ? value.filter((v): v is number => typeof v === 'number') : [];
   }
 
+  /** The usage of Converse: the input with the tokens of the cache. */
+  private _usageOf(
+    usage:
+      | {
+          inputTokens?: number | undefined;
+          outputTokens?: number | undefined;
+          cacheReadInputTokens?: number | undefined;
+          cacheWriteInputTokens?: number | undefined;
+        }
+      | undefined,
+  ): LlmReply['usage'] {
+    const read = usage?.cacheReadInputTokens ?? 0;
+    const written = usage?.cacheWriteInputTokens ?? 0;
+    return {
+      inputTokens: (usage?.inputTokens ?? 0) + read + written,
+      outputTokens: usage?.outputTokens ?? 0,
+      cachedInputTokens: read,
+      cacheWriteTokens: written,
+    };
+  }
+
+  /**
+   * The extended thinking of a request, for the Anthropic models.
+   * @throws {LlmRequestError} for reasoning on another model.
+   */
+  private _thinkingOf(prompt: LlmPrompt): number | undefined {
+    if (prompt.reasoning === undefined) {
+      return undefined;
+    }
+    if (!prompt.model.includes('anthropic.')) {
+      throw new LlmRequestError({
+        llm: this.name,
+        op: 'chat',
+        model: prompt.model,
+        reason: 'reasoning-family',
+      });
+    }
+    return this.budgetOf(prompt.reasoning);
+  }
+
   /** The request of the Converse API. */
   private _requestOf(prompt: LlmPrompt): ConverseRequest {
+    const budget = this._thinkingOf(prompt);
+    const maxTokens =
+      prompt.maxTokens ?? (budget === undefined ? undefined : budget + ANSWER_TOKENS);
+    const isCached = prompt.promptCache;
     const inference = {
-      ...(prompt.maxTokens === undefined ? {} : { maxTokens: prompt.maxTokens }),
+      ...(maxTokens === undefined ? {} : { maxTokens }),
       ...(prompt.temperature === undefined ? {} : { temperature: prompt.temperature }),
       ...(prompt.topP === undefined ? {} : { topP: prompt.topP }),
       ...(prompt.stop.length === 0 ? {} : { stopSequences: [...prompt.stop] }),
     };
     const toolConfig = this._toolConfigOf(prompt);
+    const system: SystemContentBlock[] =
+      prompt.system === undefined
+        ? []
+        : [{ text: prompt.system }, ...(isCached ? [CACHE_POINT] : [])];
     return {
       modelId: prompt.model,
-      messages: this._messagesOf(prompt.messages),
-      ...(prompt.system === undefined ? {} : { system: [{ text: prompt.system }] }),
+      messages: this._messagesOf(prompt.messages, isCached),
+      ...(system.length === 0 ? {} : { system }),
       ...(Object.keys(inference).length === 0 ? {} : { inferenceConfig: inference }),
       ...(toolConfig === undefined ? {} : { toolConfig }),
+      ...(budget === undefined
+        ? {}
+        : {
+            additionalModelRequestFields: {
+              thinking: { type: 'enabled', budget_tokens: budget },
+            },
+          }),
       ...(prompt.output === undefined
         ? {}
         : {
@@ -447,22 +602,26 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
           : choice === 'required'
             ? { any: {} }
             : { tool: { name: choice.name } };
-    return {
-      tools: prompt.tools.map((t) => ({
-        toolSpec: {
-          name: t.name,
-          description: t.description,
-          inputSchema: {
-            json: (t.parameters ?? { type: 'object', properties: {} }) as JsonDocument,
-          },
+    const tools: Tool[] = prompt.tools.map((t) => ({
+      toolSpec: {
+        name: t.name,
+        description: t.description,
+        inputSchema: {
+          json: (t.parameters ?? { type: 'object', properties: {} }) as JsonDocument,
         },
-      })),
+      },
+    }));
+    return {
+      tools: prompt.promptCache ? [...tools, CACHE_POINT] : tools,
       ...(toolChoice === undefined ? {} : { toolChoice }),
     };
   }
 
-  /** The messages of Converse: tool results in user messages, the same roles in a row joined. */
-  private _messagesOf(messages: readonly LlmPromptMessage[]): Message[] {
+  /**
+   * The messages of Converse: tool results in user messages, the same roles in a row joined; with
+   * the cache, a cache point ends the message before the last.
+   */
+  private _messagesOf(messages: readonly LlmPromptMessage[], isCached: boolean): Message[] {
     const result: Message[] = [];
     for (const message of messages) {
       const role = message.role === 'assistant' ? 'assistant' : 'user';
@@ -474,6 +633,10 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
         result.push({ role, content: blocks });
       }
     }
+    const before = result.at(-2);
+    if (isCached && before !== undefined) {
+      before.content = [...(before.content ?? []), CACHE_POINT];
+    }
     return result;
   }
 
@@ -481,11 +644,14 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
   private _blocksOf(message: LlmPromptMessage): ContentBlock[] {
     switch (message.role) {
       case 'user':
-        return message.content.map((p): ContentBlock => {
+        return message.content.map((p, index): ContentBlock => {
           if (p.type === 'text') {
             return { text: p.text };
           }
-          const format = IMAGE_FORMATS[p.mediaType];
+          if (p.type === 'file') {
+            return this._documentOf(p, index);
+          }
+          const format = p.mediaType === undefined ? undefined : IMAGE_FORMATS[p.mediaType];
           if (format === undefined) {
             throw new LlmRequestError({
               llm: this.name,
@@ -494,14 +660,32 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
               mediaType: p.mediaType,
             });
           }
-          return { image: { format, source: { bytes: Buffer.from(p.data, 'base64') } } };
+          return { image: { format, source: { bytes: Buffer.from(p.data ?? '', 'base64') } } };
         });
       case 'assistant':
-        return message.content.map((p): ContentBlock =>
-          p.type === 'text'
-            ? { text: p.text }
-            : { toolUse: { toolUseId: p.id, name: p.name, input: p.input as JsonDocument } },
-        );
+        return message.content.flatMap((p): ContentBlock[] => {
+          switch (p.type) {
+            case 'reasoning':
+              // Reasoning goes back signed; reasoning of another provider has no signature.
+              return p.data !== undefined
+                ? [{ reasoningContent: { redactedContent: Buffer.from(p.data, 'base64') } }]
+                : p.signature === undefined
+                  ? []
+                  : [
+                      {
+                        reasoningContent: {
+                          reasoningText: { text: p.text, signature: p.signature },
+                        },
+                      },
+                    ];
+            case 'text':
+              return [{ text: p.text }];
+            case 'tool-call':
+              return [
+                { toolUse: { toolUseId: p.id, name: p.name, input: p.input as JsonDocument } },
+              ];
+          }
+        });
       case 'tool':
         return message.content.map((r): ContentBlock => ({
           toolResult: {
@@ -511,6 +695,19 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
           },
         }));
     }
+  }
+
+  /** A document block of an inline file, named as Converse allows. */
+  private _documentOf(file: LlmFilePart, index: number): ContentBlock {
+    const given = file.name ?? `document-${String(index + 1)}`;
+    const name = given.replace(/[^A-Za-z0-9\s\-()[\]]/g, '-').replace(/\s+/g, ' ');
+    return {
+      document: {
+        format: DOCUMENT_FORMATS[file.mediaType],
+        name,
+        source: { bytes: Buffer.from(file.data ?? '', 'base64') },
+      },
+    };
   }
 
   /** A tool call of the answer; an id is made when Bedrock gives none. */

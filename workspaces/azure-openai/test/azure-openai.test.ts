@@ -142,4 +142,18 @@ describe('[3.1] Azure OpenAI', () => {
       .attach();
     await expect(noKey.connect()).rejects.toThrow(LlmProviderError);
   });
+
+  it('[3.1.5] reads LLM_AZURE_OPENAI_API and _MAX_RETRIES; maxRetries reaches the client', async () => {
+    vi.stubEnv('LLM_AZURE_OPENAI_ENDPOINT', url);
+    vi.stubEnv('LLM_AZURE_OPENAI_API_VERSION', '2025-04-01-preview');
+    vi.stubEnv('LLM_AZURE_OPENAI_API_KEY', 'key-azure');
+    vi.stubEnv('LLM_AZURE_OPENAI_API', 'responses');
+    vi.stubEnv('LLM_AZURE_OPENAI_MAX_RETRIES', '1');
+    const llm = LlmAzureOpenai.create().configure(LLM_AZURE_OPENAI_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    expect(llm.$leyyo.options()).toMatchObject({ api: 'responses', maxRetries: 1 });
+    await llm.connect();
+    expect(llm.native.maxRetries).toBe(1);
+    expect(llm.hasFileUrls).toBe(true);
+  });
 });

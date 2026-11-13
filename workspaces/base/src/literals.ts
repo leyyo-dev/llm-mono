@@ -2,9 +2,11 @@
 // lists): their texts are under these FQNs, and they are `literal` stereotypes.
 import { defineLiteral } from '@leyyo/core';
 import { LlmFinishItems } from './llm-finish.ts';
+import { LlmReasoningEffortItems } from './llm-reasoning-effort.ts';
 import { LlmRoleItems } from './llm-role.ts';
 import { LlmToolModeItems } from './llm-tool-mode.ts';
 
 defineLiteral(LlmFinishItems, 'leyyo.llm.LlmFinish');
+defineLiteral(LlmReasoningEffortItems, 'leyyo.llm.LlmReasoningEffort');
 defineLiteral(LlmRoleItems, 'leyyo.llm.LlmRole');
 defineLiteral(LlmToolModeItems, 'leyyo.llm.LlmToolMode');

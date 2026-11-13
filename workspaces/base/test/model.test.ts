@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { DeveloperError, Injectable } from '@leyyo/core';
+import { DeveloperError, Injectable, ValidationError } from '@leyyo/core';
+import { z } from '@leyyo/rule-zod';
 import {
   InjectLlm,
   LlmCancelledError,
@@ -14,6 +15,8 @@ import {
   type LlmChatRequest,
   type LlmChunk,
   type LlmBase,
+  type LlmReply,
+  type LlmToolHandler,
 } from '@leyyo/llm';
 import { FakeLibraryError, FakeLlm, OtherLlm, textReply } from './fake.ts';
 
@@ -568,5 +571,281 @@ describe('[3.9] injection', () => {
     expect(service.summary).toBe(summary);
     expect(service.typed).toBe(summary);
     expect(codeOf(() => service.wrong)).toBe('leyyo.llm.wrong-class');
+  });
+});
+
+describe('[3.10] images and files', () => {
+  it('[3.10.1] images by URL and files go only to a driver that takes them', async () => {
+    const plain = await opened('plain');
+    const url = { type: 'image', url: 'https://example.com/a.png' } as const;
+    const pdf = { type: 'file', mediaType: 'application/pdf', data: 'JVBERi0=' } as const;
+    const ask = (llm: LlmBase, part: unknown): Promise<string | undefined> =>
+      keyOf(
+        llm.chat({
+          messages: [{ role: 'user', content: [{ type: 'text', text: 'See' }, part] }],
+        } as LlmChatRequest),
+      );
+    expect(await ask(plain, url)).toBe('leyyo.llm.not-supported');
+    expect(await ask(plain, pdf)).toBe('leyyo.llm.not-supported');
+    const able = FakeLlm.create('able')
+      .configure({
+        model: 'fake-1',
+        takes: { imageUrls: true, fileTypes: ['application/pdf', 'text/*'], fileUrls: true },
+      })
+      .attach();
+    await able.connect();
+    expect(await ask(able, url)).toBeUndefined();
+    expect(await ask(able, pdf)).toBeUndefined();
+    const csv = { type: 'file', mediaType: 'text/csv', data: 'YQ==', name: 'a.csv' };
+    expect(await ask(able, csv)).toBeUndefined();
+    expect(await ask(able, { type: 'file', mediaType: 'image/png', data: 'AAAA' })).toBe(
+      'leyyo.llm.not-supported',
+    );
+    const linked = { type: 'file', mediaType: 'application/pdf', url: 'https://x.io/a.pdf' };
+    expect(await ask(able, linked)).toBeUndefined();
+    expect(able.native.prompts.at(-1)?.messages[0]?.content[1]).toEqual(linked);
+    const unlinked = FakeLlm.create('unlinked')
+      .configure({ model: 'fake-1', takes: { fileTypes: ['application/pdf'] } })
+      .attach();
+    await unlinked.connect();
+    expect(await ask(unlinked, linked)).toBe('leyyo.llm.not-supported');
+  });
+
+  it('[3.10.2] image and file parts are well formed', async () => {
+    const llm = FakeLlm.create('formed')
+      .configure({
+        model: 'fake-1',
+        takes: { imageUrls: true, fileTypes: ['*/*'], fileUrls: true },
+      })
+      .attach();
+    await llm.connect();
+    const ask = (part: unknown): Promise<string | undefined> =>
+      keyOf(llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest));
+    for (const part of [
+      { type: 'image', url: 'not a url' },
+      { type: 'image', url: 'ftp://example.com/a.png' },
+      { type: 'image', url: 'https://example.com/a.png', data: 'AAAA' },
+      { type: 'image', url: 'https://example.com/a.png', mediaType: 'text/plain' },
+      { type: 'image', data: 'AAAA' },
+      { type: 'file', data: 'AAAA' },
+      { type: 'file', mediaType: 'application/pdf' },
+      { type: 'file', mediaType: 'application/pdf', data: 'AAAA', url: 'https://x.io/a.pdf' },
+      { type: 'file', mediaType: 'application/pdf', data: '' },
+      { type: 'file', mediaType: 'application/pdf', data: 'AAAA', name: '' },
+    ]) {
+      expect(await ask(part)).toBe('leyyo.llm.invalid-request');
+    }
+    expect(
+      await ask({ type: 'image', url: 'https://example.com/a', mediaType: 'image/png' }),
+    ).toBeUndefined();
+    const fileOfModel = {
+      messages: [
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: [{ type: 'file', mediaType: 'text/plain', data: 'YQ==' }] },
+      ],
+    } as unknown as LlmChatRequest;
+    expect(await keyOf(llm.chat(fileOfModel))).toBe('leyyo.llm.invalid-request');
+  });
+});
+
+describe('[3.11] reasoning and prompt caching', () => {
+  it('[3.11.1] reasoning and caching go only to a driver that takes them', async () => {
+    const plain = await opened('plain');
+    expect(await keyOf(plain.chat({ ...HELLO, reasoning: { effort: 'low' } }))).toBe(
+      'leyyo.llm.not-supported',
+    );
+    expect(await keyOf(plain.chat({ ...HELLO, promptCache: true }))).toBe(
+      'leyyo.llm.not-supported',
+    );
+    expect(await keyOf(plain.chat({ ...HELLO, promptCache: false }))).toBeUndefined();
+    const effort = FakeLlm.create('effort')
+      .configure({ model: 'fake-1', takes: { reasoning: true, cache: true } })
+      .attach();
+    await effort.connect();
+    const asked: LlmChatRequest = { ...HELLO, reasoning: { effort: 'high' }, promptCache: true };
+    expect(await keyOf(effort.chat(asked))).toBeUndefined();
+    expect(effort.native.prompts.at(-1)).toMatchObject({
+      reasoning: { effort: 'high' },
+      promptCache: true,
+    });
+    expect(await keyOf(effort.chat({ ...HELLO, reasoning: { budgetTokens: 2048 } }))).toBe(
+      'leyyo.llm.not-supported',
+    );
+    const budget = FakeLlm.create('budget')
+      .configure({ model: 'fake-1', takes: { reasoning: true, budget: true } })
+      .attach();
+    await budget.connect();
+    expect(
+      await keyOf(budget.chat({ ...HELLO, reasoning: { budgetTokens: 2048 } })),
+    ).toBeUndefined();
+    for (const reasoning of [
+      { effort: 'extreme' },
+      { budgetTokens: 100 },
+      { budgetTokens: 2048.5 },
+      { effort: 'low', budgetTokens: 2048 },
+    ]) {
+      const request = { ...HELLO, reasoning } as unknown as LlmChatRequest;
+      expect(await keyOf(budget.chat(request))).toBe('leyyo.llm.invalid-request');
+    }
+    expect(budget.budgetFor({ effort: 'low' })).toBe(1024);
+    expect(budget.budgetFor({})).toBe(4096);
+    expect(budget.budgetFor({ budgetTokens: 3000 })).toBe(3000);
+  });
+
+  it('[3.11.2] the reasoning of the answer is joined, streamed and kept in its message', async () => {
+    const llm = await opened();
+    const reply: LlmReply = {
+      model: 'fake-1',
+      content: [
+        { type: 'reasoning', text: 'First ', signature: 'sig' },
+        { type: 'reasoning', text: 'second' },
+        { type: 'text', text: 'Answer' },
+      ],
+      finish: 'stop',
+      usage: { inputTokens: 4, outputTokens: 9, reasoningTokens: 5, cachedInputTokens: 0 },
+    };
+    llm.native.replies.push(reply);
+    const response = await llm.chat(HELLO);
+    expect(response.reasoning).toBe('First second');
+    expect(response.text).toBe('Answer');
+    expect(response.message.content[0]).toEqual({
+      type: 'reasoning',
+      text: 'First ',
+      signature: 'sig',
+    });
+    expect(response.usage).toEqual({ inputTokens: 4, outputTokens: 9, reasoningTokens: 5 });
+    const next = await llm.chat({
+      messages: [...HELLO.messages, response.message, { role: 'user', content: 'Go on' }],
+    });
+    expect(next.text).toBe('ok');
+    expect(next.reasoning).toBeUndefined();
+    llm.native.replies.push(reply);
+    const chunks = await chunksOf(llm.stream(HELLO));
+    expect(chunks.slice(0, 3)).toEqual([
+      { type: 'reasoning', text: 'First ' },
+      { type: 'reasoning', text: 'second' },
+      { type: 'text', text: 'Answer' },
+    ]);
+    expect(chunks.at(-1)).toMatchObject({ type: 'done', response: { reasoning: 'First second' } });
+  });
+});
+
+describe('[3.12] zod schemas', () => {
+  const Weather = z.object({
+    city: z.string().describe('The city'),
+    days: z.number().int().min(1),
+  });
+
+  it('[3.12.1] tools and structured output take a zod schema, sent as JSON Schema', async () => {
+    const llm = await opened();
+    llm.native.replies.push(textReply('{"city":"Paris","days":2}'));
+    const response = await llm.chat({
+      ...HELLO,
+      tools: [{ name: 'weather', description: 'The weather', parameters: Weather }],
+      output: { schema: Weather },
+    });
+    expect(response.output).toEqual({ city: 'Paris', days: 2 });
+    const prompt = llm.native.prompts.at(-1);
+    const json = {
+      type: 'object',
+      properties: {
+        city: { type: 'string', description: 'The city' },
+        days: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+      },
+      required: ['city', 'days'],
+      additionalProperties: false,
+    };
+    expect(prompt?.tools[0]?.parameters).toEqual(json);
+    expect(prompt?.output).toEqual({ name: 'output', schema: json });
+    expect(await keyOf(llm.chat({ ...HELLO, output: { schema: z.string() } }))).toBe(
+      'leyyo.llm.invalid-request',
+    );
+  });
+
+  it('[3.12.2] structured output that does not fit the zod schema is LlmOutputError', async () => {
+    const llm = await opened();
+    llm.native.replies.push(textReply('{"city":"Paris","days":0}'));
+    const error = await errorOf(llm.chat({ ...HELLO, output: { schema: Weather } }));
+    expect(error).toBeInstanceOf(LlmOutputError);
+    const causes = (error as LlmOutputError).$causes;
+    expect(causes.some((c) => c instanceof ValidationError)).toBe(true);
+  });
+
+  it('[3.12.3] run validates the arguments; a misfit goes back as a failed result', async () => {
+    const llm = await opened();
+    const call = (id: string, input: Record<string, unknown>): LlmReply => ({
+      model: 'fake-1',
+      content: [{ type: 'tool-call', id, name: 'weather', input }],
+      finish: 'tool-calls',
+      usage: { inputTokens: 1, outputTokens: 1 },
+    });
+    llm.native.replies.push(call('c1', { city: 'Paris' }), call('c2', { city: 'Paris', days: 2 }));
+    const seen: { city: string; days: number }[] = [];
+    const tool: LlmToolHandler<z.output<typeof Weather>> = {
+      name: 'weather',
+      description: 'The weather',
+      parameters: Weather,
+      execute(input) {
+        seen.push(input);
+        return 'sunny';
+      },
+    };
+    const result = await llm.run({ ...HELLO, tools: [tool] });
+    expect(seen).toEqual([{ city: 'Paris', days: 2 }]);
+    const failed = result.messages[2];
+    expect(failed?.role).toBe('tool');
+    expect(failed?.content[0]).toMatchObject({ id: 'c1', isError: true });
+    expect(JSON.stringify(failed?.content)).toContain('$.days');
+    expect(result.messages[4]?.content[0]).toMatchObject({ id: 'c2', output: 'sunny' });
+  });
+});
+
+describe('[3.13] retries and prices', () => {
+  it('[3.13.1] maxRetries is a whole number of at least 0, a price has input and output', () => {
+    const make = (options: Record<string, unknown>): string | undefined =>
+      codeOf(() => FakeLlm.create('checked').configure(options).attach());
+    expect(make({ maxRetries: -1 })).toBe('leyyo.llm.invalid-options');
+    expect(make({ maxRetries: 1.5 })).toBe('leyyo.llm.invalid-options');
+    expect(make({ prices: { m: { input: 1 } } })).toBe('leyyo.llm.invalid-options');
+    expect(make({ prices: { m: { input: 1, output: -2 } } })).toBe('leyyo.llm.invalid-options');
+    expect(make({ prices: { m: { input: 1, output: 2, cachedInput: 'x' } } })).toBe(
+      'leyyo.llm.invalid-options',
+    );
+    expect(make({ maxRetries: 0, prices: { m: { input: 1, output: 2 } } })).toBeUndefined();
+  });
+
+  it('[3.13.2] the usage of a priced model has its cost; run adds the costs up', async () => {
+    const llm = FakeLlm.create('priced')
+      .configure({
+        model: 'fake-1',
+        prices: {
+          'fake-1': { input: 2, output: 10, cachedInput: 0.5, cacheWrite: 2.5 },
+          'fake-2': { input: 1, output: 1 },
+        },
+      })
+      .attach();
+    await llm.connect();
+    llm.native.replies.push({
+      model: 'fake-1-2026',
+      content: [{ type: 'text', text: 'a' }],
+      finish: 'stop',
+      usage: {
+        inputTokens: 1_000_000,
+        outputTokens: 100_000,
+        cachedInputTokens: 400_000,
+        cacheWriteTokens: 200_000,
+      },
+    });
+    const usage = (await llm.chat(HELLO)).usage;
+    // 400k fresh * 2 + 400k cached * 0.5 + 200k written * 2.5 + 100k out * 10, per million.
+    expect(usage.cost).toBeCloseTo(0.8 + 0.2 + 0.5 + 1);
+    expect(usage).toMatchObject({ cachedInputTokens: 400_000, cacheWriteTokens: 200_000 });
+    llm.native.replies.push(textReply('b', 'fake-2'));
+    expect((await llm.chat(HELLO)).usage.cost).toBeCloseTo(4 / 1_000_000);
+    llm.native.replies.push(textReply('c', 'other'));
+    expect((await llm.chat({ ...HELLO, model: 'other' })).usage.cost).toBeUndefined();
+    llm.native.replies.push(textReply('d', 'fake-2'));
+    const run = await llm.run({ ...HELLO, tools: [] });
+    expect(run.usage).toEqual({ inputTokens: 3, outputTokens: 1, cost: 4 / 1_000_000 });
   });
 });

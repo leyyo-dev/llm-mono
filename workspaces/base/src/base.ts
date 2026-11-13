@@ -3,11 +3,14 @@ import {
   connections,
   DeveloperError,
   logger,
+  RuleViolationError,
   sourceHookTool,
   type HookSet,
   sourceSettings,
   type SourceSettings,
+  ValidationError,
 } from '@leyyo/core';
+import { validator, z } from '@leyyo/rule-zod';
 import {
   LlmAuthenticationError,
   LlmCancelledError,
@@ -19,6 +22,7 @@ import {
   LlmUnavailableError,
   type LlmErrorClass,
 } from './errors.ts';
+import { LlmReasoningEffortItems, type LlmReasoningEffort } from './llm-reasoning-effort.ts';
 import { LlmRoleItems } from './llm-role.ts';
 import { LlmToolModeItems } from './llm-tool-mode.ts';
 import { llmMetrics, type LlmOperation } from './metrics.ts';
@@ -32,13 +36,19 @@ import type {
   LlmEmbedding,
   LlmEmbedRequest,
   LlmEmbedResponse,
-  LlmImagePart,
+  LlmJsonSchema,
   LlmMessage,
+  LlmPrice,
   LlmPrompt,
   LlmPromptMessage,
+  LlmPromptOutput,
+  LlmPromptTool,
+  LlmReasoning,
+  LlmReasoningPart,
   LlmReply,
   LlmRunRequest,
   LlmRunResult,
+  LlmSchema,
   LlmTextPart,
   LlmTool,
   LlmToolCall,
@@ -53,6 +63,9 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_STEPS = 100;
 const DEFAULT_STEPS = 10;
+const MIN_BUDGET = 1024;
+const MEDIA_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/;
+const URL_SCHEMES = ['https:', 'http:', 'gs:', 's3:'];
 
 /** The error classes of the package; an error of them is never mapped again. */
 const OWN_ERRORS: readonly (abstract new (...args: never[]) => BaseError)[] = [
@@ -78,6 +91,16 @@ export interface LlmEmbedded {
 
 /** The name of a connection created without one, the same as every leyyo connection's. */
 export const LLM_DEFAULT_NAME = 'main';
+
+/**
+ * The reasoning budget of an effort, for the providers that take a budget of tokens instead of
+ * an effort (`budgetOf` of `LlmBase`).
+ */
+export const LLM_REASONING_BUDGETS: Readonly<Record<LlmReasoningEffort, number>> = {
+  low: 1024,
+  medium: 4096,
+  high: 16384,
+};
 
 /**
  * Where a connection takes its settings from, given by its setup: the options themselves, or the
@@ -135,6 +158,47 @@ export abstract class LlmBase<
   readonly tech: string;
   /** Whether the provider makes embeddings; `embed` refuses to run when it does not. */
   readonly hasEmbeddings: boolean = true;
+
+  /** Whether the provider takes images by their address (`{ type: 'image', url }`). */
+  // eslint-disable-next-line @typescript-eslint/class-literal-property-style -- a getter, so drivers may override it with a getter that reads their options
+  get hasImageUrls(): boolean {
+    return false;
+  }
+
+  /**
+   * The media types the provider takes as file parts (`application/pdf`; `text/*` for every text
+   * type); a file of another type is refused before the call. Empty when it takes none.
+   */
+  get fileTypes(): readonly string[] {
+    return [];
+  }
+
+  /** Whether the provider takes files by their address (`{ type: 'file', url }`). */
+  // eslint-disable-next-line @typescript-eslint/class-literal-property-style -- a getter, so drivers may override it with a getter that reads their options
+  get hasFileUrls(): boolean {
+    return false;
+  }
+
+  /** Whether the provider reasons on request (`reasoning` of a chat). */
+  // eslint-disable-next-line @typescript-eslint/class-literal-property-style -- a getter, so drivers may override it with a getter that reads their options
+  get hasReasoning(): boolean {
+    return false;
+  }
+
+  /** Whether the provider takes a budget of reasoning tokens (`reasoning.budgetTokens`). */
+  // eslint-disable-next-line @typescript-eslint/class-literal-property-style -- a getter, so drivers may override it with a getter that reads their options
+  get hasReasoningBudget(): boolean {
+    return false;
+  }
+
+  /**
+   * Whether the provider caches prompts (`promptCache` of a chat): with markers the driver sets, or
+   * on its own.
+   */
+  // eslint-disable-next-line @typescript-eslint/class-literal-property-style -- a getter, so drivers may override it with a getter that reads their options
+  get hasPromptCache(): boolean {
+    return false;
+  }
   private _native: N | undefined;
   private readonly _llmSettings: LlmSettings<O, C>;
   private readonly _llmLibrary: unknown;
@@ -303,7 +367,7 @@ export abstract class LlmBase<
       const reply = await this._call('chat', request.signal, (native, signal) =>
         this.complete(native, { ...prompt, signal }),
       );
-      return this._responseOf(prompt, reply, 'chat');
+      return this._responseOf(prompt, reply, 'chat', request.output?.schema);
     });
   }
 
@@ -344,18 +408,16 @@ export abstract class LlmBase<
           break;
         }
         arm();
-        if (next.value.type === 'text') {
-          if (next.value.text !== '') {
-            yield { type: 'text', text: next.value.text };
-          }
-        } else {
+        if (next.value.type === 'reply') {
           reply = next.value.reply;
+        } else if (next.value.text !== '') {
+          yield { type: next.value.type, text: next.value.text };
         }
       }
       if (reply === undefined) {
         throw new LlmProviderError({ llm: this.name, op: 'stream', reason: 'no-answer' });
       }
-      const response = this._responseOf(prompt, reply, 'stream');
+      const response = this._responseOf(prompt, reply, 'stream', request.output?.schema);
       llmMetrics.measured(this.name, 'stream', 'ok', (performance.now() - startedAt) / 1000);
       connection?.report();
       yield { type: 'done', response };
@@ -387,13 +449,13 @@ export abstract class LlmBase<
     if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > MAX_STEPS) {
       throw this._invalid(`maxSteps is an integer from 1 to ${String(MAX_STEPS)}`);
     }
-    const handlers = new Map<string, LlmToolHandler['execute']>();
-    const tools: LlmTool[] = given.map((t) => {
+    const handlers = new Map<string, LlmToolHandler>();
+    const tools: LlmPromptTool[] = given.map((t) => {
       if ('execute' in t) {
         if (typeof t.execute !== 'function') {
           throw this._invalid(`the execute of the tool ${t.name} is not a function`);
         }
-        handlers.set(t.name, t.execute);
+        handlers.set(t.name, t);
       }
       return this._toolOf(t);
     });
@@ -411,10 +473,7 @@ export abstract class LlmBase<
       });
       steps.push(response);
       messages.push(response.message);
-      usage = {
-        inputTokens: usage.inputTokens + response.usage.inputTokens,
-        outputTokens: usage.outputTokens + response.usage.outputTokens,
-      };
+      usage = this._usageSumOf(usage, response.usage);
       const calls = response.toolCalls;
       if (calls.length === 0 || calls.some((c) => !handlers.has(c.name))) {
         return { response, steps, messages, usage };
@@ -569,8 +628,44 @@ export abstract class LlmBase<
    */
   protected abstract embedTexts(native: N, embedding: LlmEmbedding): Promise<LlmEmbedded>;
 
+  /**
+   * The reasoning budget of a request: its `budgetTokens`, or the budget of its effort
+   * (`LLM_REASONING_BUDGETS`, `medium` when it gives none). For drivers whose provider takes a
+   * budget only.
+   */
+  protected budgetOf(reasoning: LlmReasoning): number {
+    return reasoning.budgetTokens ?? LLM_REASONING_BUDGETS[reasoning.effort ?? 'medium'];
+  }
+
   /** @throws {DeveloperError} `leyyo.llm.invalid-options`. */
   private _assertOptions(options: LlmOptions): void {
+    const { maxRetries, prices } = options;
+    if (maxRetries !== undefined && (!Number.isInteger(maxRetries) || maxRetries < 0)) {
+      throw new DeveloperError(
+        'leyyo.llm.invalid-options',
+        'maxRetries is a whole number of at least 0',
+        {
+          name: this.name,
+          maxRetries,
+          hint: 'maxRetries counts the retries of a failed call the library makes on its own; 0 turns them off.',
+          fix: 'Give maxRetries a whole number of at least 0 in the options or the config (LLM_{DRIVER}_MAX_RETRIES=2), or leave it out for the default of the library.',
+        },
+      );
+    }
+    for (const [model, price] of Object.entries(prices ?? {})) {
+      if (!this._isPrice(price)) {
+        throw new DeveloperError(
+          'leyyo.llm.invalid-options',
+          `The price of ${model} is not a price`,
+          {
+            name: this.name,
+            model,
+            hint: 'A price gives input and output (and optionally cachedInput and cacheWrite) per million tokens, as numbers of at least 0.',
+            fix: "Give the model a price in the options: prices: { 'gpt-5-mini': { input: 0.25, output: 2, cachedInput: 0.025 } }.",
+          },
+        );
+      }
+    }
     for (const key of ['maxTokens', 'timeoutMs'] as const) {
       const value = options[key];
       if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
@@ -680,15 +775,43 @@ export abstract class LlmBase<
     }
   }
 
-  /** Runs one tool call, turning what it gave or threw into a result for the model. */
+  /** Whether a value is a price: input and output, numbers of at least 0. */
+  private _isPrice(price: unknown): price is LlmPrice {
+    if (typeof price !== 'object' || price === null) {
+      return false;
+    }
+    const given = price as Record<string, unknown>;
+    const isAmount = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+    return (
+      isAmount(given['input']) &&
+      isAmount(given['output']) &&
+      (given['cachedInput'] === undefined || isAmount(given['cachedInput'])) &&
+      (given['cacheWrite'] === undefined || isAmount(given['cacheWrite']))
+    );
+  }
+
+  /**
+   * Runs one tool call, turning what it gave or threw into a result for the model. Arguments that
+   * do not fit the zod schema of the tool become a failed result with the violations, so the
+   * model can call again.
+   */
   private async _runTool(
     call: LlmToolCall,
-    execute: LlmToolHandler['execute'] | undefined,
+    handler: LlmToolHandler | undefined,
     signal: AbortSignal | undefined,
   ): Promise<LlmToolResultPart> {
     const base = { type: 'tool-result', id: call.id, name: call.name } as const;
+    let input: unknown = call.input;
+    const schema = handler?.parameters;
+    if (schema instanceof z.ZodType) {
+      try {
+        input = validator.parse(schema, call.input);
+      } catch (e) {
+        return { ...base, output: this._violationsOf(e), isError: true };
+      }
+    }
     try {
-      const value: unknown = await execute?.(call.input, {
+      const value: unknown = await handler?.execute(input as Readonly<Record<string, unknown>>, {
         call,
         ...(signal === undefined ? {} : { signal }),
       });
@@ -701,35 +824,106 @@ export abstract class LlmBase<
     }
   }
 
-  /** The answer of the model, with its text, its tool calls and its structured output. */
+  /** The text of a failed validation for the model: every violation with its path. */
+  private _violationsOf(e: unknown): string {
+    if (!(e instanceof ValidationError)) {
+      return e instanceof Error ? e.message : String(e);
+    }
+    const lines = e.leaves.map((l) =>
+      l instanceof RuleViolationError ? `${l.path}: ${l.message}` : l.message,
+    );
+    return `The arguments are not valid: ${lines.join('; ')}`;
+  }
+
+  /** Two usages added up; an optional count only when one of them has it. */
+  private _usageSumOf(a: LlmUsage, b: LlmUsage): LlmUsage {
+    const optional = ['cachedInputTokens', 'cacheWriteTokens', 'reasoningTokens', 'cost'] as const;
+    const sum: Record<string, number> = {
+      inputTokens: a.inputTokens + b.inputTokens,
+      outputTokens: a.outputTokens + b.outputTokens,
+    };
+    for (const key of optional) {
+      if (a[key] !== undefined || b[key] !== undefined) {
+        sum[key] = (a[key] ?? 0) + (b[key] ?? 0);
+      }
+    }
+    return sum as unknown as LlmUsage;
+  }
+
+  /**
+   * The usage of a reply: its counts, the optional ones left out when 0, and the cost when the
+   * model has a price (by the model that answered, else the one asked for).
+   */
+  private _replyUsageOf(reply: LlmReply, asked: string): LlmUsage {
+    const given = reply.usage;
+    const usage: Record<string, number> = {
+      inputTokens: given.inputTokens,
+      outputTokens: given.outputTokens,
+    };
+    for (const key of ['cachedInputTokens', 'cacheWriteTokens', 'reasoningTokens'] as const) {
+      const value = given[key];
+      if (value !== undefined && value > 0) {
+        usage[key] = value;
+      }
+    }
+    const prices = this.resolved().prices ?? {};
+    const price = prices[reply.model] ?? prices[asked];
+    if (price !== undefined) {
+      const cached = given.cachedInputTokens ?? 0;
+      const written = given.cacheWriteTokens ?? 0;
+      const fresh = Math.max(0, given.inputTokens - cached - written);
+      usage['cost'] =
+        (fresh * price.input +
+          cached * (price.cachedInput ?? price.input) +
+          written * (price.cacheWrite ?? price.input) +
+          given.outputTokens * price.output) /
+        1_000_000;
+    }
+    return usage as unknown as LlmUsage;
+  }
+
+  /**
+   * The answer of the model, with its text, its reasoning, its tool calls, its usage with the
+   * cost, and its structured output, validated with the zod schema of the request.
+   */
   private _responseOf(
     prompt: Omit<LlmPrompt, 'signal'>,
     reply: LlmReply,
     op: string,
+    schema: LlmSchema | undefined,
   ): LlmChatResponse {
     const content = reply.content;
     const text = content
       .filter((p): p is LlmTextPart => p.type === 'text')
       .map((p) => p.text)
       .join('');
+    const reasoning = content
+      .filter((p): p is LlmReasoningPart => p.type === 'reasoning')
+      .map((p) => p.text)
+      .join('');
     const toolCalls = content
       .filter((p): p is LlmToolCallPart => p.type === 'tool-call')
       .map((p) => ({ id: p.id, name: p.name, input: p.input }));
-    llmMetrics.counted(this.name, reply.model, 'input', reply.usage.inputTokens);
-    llmMetrics.counted(this.name, reply.model, 'output', reply.usage.outputTokens);
+    const usage = this._replyUsageOf(reply, prompt.model);
+    llmMetrics.counted(this.name, reply.model, 'input', usage.inputTokens);
+    llmMetrics.counted(this.name, reply.model, 'output', usage.outputTokens);
+    llmMetrics.costed(this.name, reply.model, usage.cost ?? 0);
     const response: LlmChatResponse = {
       model: reply.model,
       message: { role: 'assistant', content },
       text,
+      ...(reasoning === '' ? {} : { reasoning }),
       toolCalls,
       finish: reply.finish,
-      usage: reply.usage,
+      usage,
     };
     if (prompt.output === undefined || toolCalls.length > 0) {
       return response;
     }
     try {
-      return { ...response, output: JSON.parse(this._jsonOf(text)) as unknown };
+      const parsed = JSON.parse(this._jsonOf(text)) as unknown;
+      const output = schema instanceof z.ZodType ? validator.parse(schema, parsed) : parsed;
+      return { ...response, output };
     } catch (e) {
       throw LlmOutputError.from(e, {
         llm: this.name,
@@ -755,7 +949,8 @@ export abstract class LlmBase<
     if (model === undefined || model === '') {
       throw this._noModel('model');
     }
-    const { messages, system, maxTokens, temperature, topP, output } = request;
+    const { messages, system, maxTokens, temperature, topP, output, reasoning, promptCache } =
+      request;
     if (!Array.isArray(messages) || messages.length === 0) {
       throw this._invalid('messages is a non-empty array');
     }
@@ -800,16 +995,30 @@ export abstract class LlmBase<
     if (!Array.isArray(stop) || !stop.every((s) => typeof s === 'string' && s !== '')) {
       throw this._invalid('stop is an array of non-empty texts');
     }
-    let spec: Required<NonNullable<LlmChatRequest['output']>> | undefined;
+    let spec: LlmPromptOutput | undefined;
     if (output !== undefined) {
       const outputName = output.name ?? 'output';
       if (!TOOL_NAME.test(outputName)) {
         throw this._invalid('the output name is letters, digits, _ and -, at most 64');
       }
-      if (!this._isSchema(output.schema)) {
+      const schema = this._jsonSchemaOf(output.schema, 'the output schema');
+      if (schema === undefined) {
         throw this._invalid('the output schema is an object schema');
       }
-      spec = { name: outputName, schema: output.schema };
+      spec = { name: outputName, schema };
+    }
+    if (reasoning !== undefined) {
+      this._assertReasoning(reasoning);
+    }
+    if (promptCache !== undefined && typeof promptCache !== 'boolean') {
+      throw this._invalid('promptCache is a boolean');
+    }
+    if (promptCache === true && !this.hasPromptCache) {
+      throw this._unsupported(
+        'prompt caching',
+        'hasPromptCache',
+        'Leave promptCache out on this connection, or send the chat to a driver that caches prompts (Anthropic, Bedrock, OpenAI, Google).',
+      );
     }
     return {
       model,
@@ -817,6 +1026,8 @@ export abstract class LlmBase<
       tools,
       toolChoice,
       stop,
+      promptCache: promptCache === true,
+      ...(reasoning === undefined ? {} : { reasoning }),
       ...(system === undefined ? {} : { system }),
       ...(tokens === undefined ? {} : { maxTokens: tokens }),
       ...(temperature === undefined ? {} : { temperature }),
@@ -842,8 +1053,8 @@ export abstract class LlmBase<
       throw this._invalid(`${at} has no content`);
     }
     const allowed: Readonly<Record<string, readonly string[]>> = {
-      user: ['text', 'image'],
-      assistant: ['text', 'tool-call'],
+      user: ['text', 'image', 'file'],
+      assistant: ['reasoning', 'text', 'tool-call'],
       tool: ['tool-result'],
     };
     for (const part of parts) {
@@ -866,16 +1077,45 @@ export abstract class LlmBase<
         }
         return;
       case 'image': {
-        const image = part as unknown as LlmImagePart;
+        const mediaType = part['mediaType'];
         if (
-          !isText(image.data) ||
-          image.data === '' ||
-          !/^image\/[a-z0-9.+-]+$/.test(image.mediaType)
+          mediaType !== undefined &&
+          (!isText(mediaType) || !/^image\/[a-z0-9.+-]+$/.test(mediaType))
         ) {
+          throw this._invalid(`${at} has an image whose media type is not an image type`);
+        }
+        if (part['url'] !== undefined) {
+          if (part['data'] !== undefined || !this._isUrl(part['url'])) {
+            throw this._invalid(
+              `${at} has an image with an address that is not a URL, or data too`,
+            );
+          }
+          if (!this.hasImageUrls) {
+            throw this._unsupported(
+              'images by URL',
+              'hasImageUrls',
+              'Download the image and send it inline: { type: "image", mediaType, data } with its bytes in base64.',
+            );
+          }
+          return;
+        }
+        if (!isText(part['data']) || part['data'] === '' || mediaType === undefined) {
           throw this._invalid(`${at} has an image without base64 data or an image media type`);
         }
         return;
       }
+      case 'file':
+        this._assertFile(part, at);
+        return;
+      case 'reasoning':
+        if (
+          !isText(part['text']) ||
+          (part['signature'] !== undefined && !isText(part['signature'])) ||
+          (part['data'] !== undefined && !isText(part['data']))
+        ) {
+          throw this._invalid(`${at} has a reasoning part without text`);
+        }
+        return;
       case 'tool-call':
         if (
           !isText(part['id']) ||
@@ -893,25 +1133,130 @@ export abstract class LlmBase<
     }
   }
 
+  /** @throws {DeveloperError} `leyyo.llm.invalid-request`, `leyyo.llm.not-supported`. */
+  private _assertFile(part: Record<string, unknown>, at: string): void {
+    const { mediaType, data, url, name } = part;
+    if (typeof mediaType !== 'string' || !MEDIA_TYPE.test(mediaType)) {
+      throw this._invalid(`${at} has a file without a media type`);
+    }
+    if (name !== undefined && (typeof name !== 'string' || name === '')) {
+      throw this._invalid(`${at} has a file whose name is not a text`);
+    }
+    if ((url === undefined) === (data === undefined)) {
+      throw this._invalid(`${at} has a file without base64 data or a URL, or with both`);
+    }
+    if (url !== undefined && !this._isUrl(url)) {
+      throw this._invalid(`${at} has a file whose address is not a URL`);
+    }
+    if (data !== undefined && (typeof data !== 'string' || data === '')) {
+      throw this._invalid(`${at} has a file whose data is not base64 text`);
+    }
+    const isTaken = this.fileTypes.some(
+      (t) =>
+        t === mediaType ||
+        t === '*/*' ||
+        (t.endsWith('/*') && mediaType.startsWith(t.slice(0, -1))),
+    );
+    if (!isTaken) {
+      throw this._unsupported(
+        `files of ${mediaType}`,
+        'fileTypes',
+        `Send ${mediaType} files to a driver whose fileTypes has it (llm.fileTypes lists them), or turn the file into text first.`,
+      );
+    }
+    if (url !== undefined && !this.hasFileUrls) {
+      throw this._unsupported(
+        'files by URL',
+        'hasFileUrls',
+        'Download the file and send it inline: { type: "file", mediaType, data } with its bytes in base64.',
+      );
+    }
+  }
+
+  /** Whether the value is an absolute URL of a scheme a provider may take. */
+  private _isUrl(value: unknown): boolean {
+    return (
+      typeof value === 'string' &&
+      URL.canParse(value) &&
+      URL_SCHEMES.includes(new URL(value).protocol)
+    );
+  }
+
+  /** @throws {DeveloperError} `leyyo.llm.invalid-request`, `leyyo.llm.not-supported`. */
+  private _assertReasoning(reasoning: LlmReasoning): void {
+    const given: unknown = reasoning;
+    if (typeof given !== 'object' || given === null) {
+      throw this._invalid('reasoning is an object');
+    }
+    const { effort, budgetTokens } = reasoning;
+    if (effort !== undefined && !(LlmReasoningEffortItems as readonly string[]).includes(effort)) {
+      throw this._invalid(`unknown reasoning effort ${effort}`);
+    }
+    if (
+      budgetTokens !== undefined &&
+      (!Number.isInteger(budgetTokens) || budgetTokens < MIN_BUDGET)
+    ) {
+      throw this._invalid(`reasoning.budgetTokens is an integer of at least ${String(MIN_BUDGET)}`);
+    }
+    if (effort !== undefined && budgetTokens !== undefined) {
+      throw this._invalid('reasoning gives an effort or budgetTokens, not both');
+    }
+    if (!this.hasReasoning) {
+      throw this._unsupported(
+        'reasoning',
+        'hasReasoning',
+        'Leave reasoning out on this connection; a reasoning model of it may still reason on its own.',
+      );
+    }
+    if (budgetTokens !== undefined && !this.hasReasoningBudget) {
+      throw this._unsupported(
+        'a reasoning budget',
+        'hasReasoningBudget',
+        "Give an effort instead: reasoning: { effort: 'high' }.",
+      );
+    }
+  }
+
   /**
-   * A tool without its code.
+   * A tool without its code, its parameters as JSON Schema.
    * @throws {DeveloperError} `leyyo.llm.invalid-request`.
    */
-  private _toolOf(tool: LlmTool): LlmTool {
+  private _toolOf(tool: LlmTool): LlmPromptTool {
     if (!TOOL_NAME.test(tool.name)) {
       throw this._invalid('a tool name is letters, digits, _ and -, at most 64');
     }
     if (typeof tool.description !== 'string' || tool.description === '') {
       throw this._invalid(`the tool ${tool.name} has no description`);
     }
-    if (tool.parameters !== undefined && !this._isSchema(tool.parameters)) {
+    if (tool.parameters === undefined) {
+      return { name: tool.name, description: tool.description };
+    }
+    const parameters = this._jsonSchemaOf(
+      tool.parameters,
+      `the parameters of the tool ${tool.name}`,
+    );
+    if (parameters === undefined) {
       throw this._invalid(`the parameters of the tool ${tool.name} are not an object schema`);
     }
-    return {
-      name: tool.name,
-      description: tool.description,
-      ...(tool.parameters === undefined ? {} : { parameters: tool.parameters }),
-    };
+    return { name: tool.name, description: tool.description, parameters };
+  }
+
+  /**
+   * The JSON Schema of a schema: a zod schema turned (its output shape, without `$schema`), a
+   * JSON Schema as it is; `undefined` when it is not of an object.
+   * @throws {DeveloperError} `leyyo.llm.invalid-request` for a zod schema JSON Schema cannot hold.
+   */
+  private _jsonSchemaOf(schema: LlmSchema, what: string): LlmJsonSchema | undefined {
+    let json: unknown = schema;
+    if (schema instanceof z.ZodType) {
+      try {
+        const converted = z.toJSONSchema(schema, { unrepresentable: 'any' });
+        json = Object.fromEntries(Object.entries(converted).filter(([key]) => key !== '$schema'));
+      } catch {
+        throw this._invalid(`${what} is a zod schema JSON Schema cannot hold`);
+      }
+    }
+    return this._isSchema(json) ? (json as LlmJsonSchema) : undefined;
   }
 
   /** Whether the value is a JSON Schema of an object. */
@@ -922,6 +1267,15 @@ export abstract class LlmBase<
       !Array.isArray(schema) &&
       (schema as Record<string, unknown>)['type'] === 'object'
     );
+  }
+
+  private _unsupported(feature: string, flag: string, fix: string): DeveloperError {
+    return new DeveloperError('leyyo.llm.not-supported', `This LLM does not take ${feature}`, {
+      llm: this.name,
+      tech: this.tech,
+      hint: `The ${this.tech} driver cannot pass ${feature} to its provider (${flag} of the connection says so), and the base refuses it rather than leave it out.`,
+      fix,
+    });
   }
 
   private _invalid(reason: string): DeveloperError {

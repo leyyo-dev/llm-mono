@@ -54,4 +54,20 @@ describe('[7.1] metrics', () => {
     expect(await service.render()).not.toContain('connection="quiet"');
     await llm.close();
   });
+
+  it('[7.1.3] the cost of a priced model is counted by the model that answered', async () => {
+    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    const service = new MetricsService();
+    llmMetrics.attach(service);
+    const llm = FakeLlm.create('priced')
+      .configure({ model: 'fake-1', prices: { 'fake-1': { input: 1_000_000, output: 2_000_000 } } })
+      .attach();
+    await llm.connect();
+    await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
+    await llm.chat({ model: 'free', messages: [{ role: 'user', content: 'Hi' }] });
+    const text = await service.render();
+    expect(text).toContain('llm_cost_total{connection="priced",model="fake-1"} 5');
+    expect(text).not.toContain('model="free"} ');
+    await llm.close();
+  });
 });

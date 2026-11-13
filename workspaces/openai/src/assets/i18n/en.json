@@ -1,0 +1,6 @@
+{
+  "leyyo.llm.openai.OpenaiApi": {
+    "chat-completions": "Chat Completions",
+    "responses": "Responses"
+  }
+}

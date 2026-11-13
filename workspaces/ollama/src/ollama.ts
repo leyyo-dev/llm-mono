@@ -8,7 +8,7 @@ import {
   type Tool,
   type ToolCall,
 } from 'ollama';
-import type { HookSet } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmBase,
@@ -16,6 +16,7 @@ import {
   LlmRequestError,
   LlmSetup,
   LlmUnavailableError,
+  type LlmAssistantPart,
   type LlmDelta,
   type LlmEmbedded,
   type LlmEmbedding,
@@ -26,7 +27,6 @@ import {
   type LlmReply,
   type LlmHook,
   type LlmSettings,
-  type LlmTextPart,
   type LlmToolCallPart,
 } from '@leyyo/llm';
 import { LlmOllamaConfig, type LlmOllamaOptions } from './config/ollama.config.ts';
@@ -74,11 +74,30 @@ const NETWORK_CODES = new Set([
  *   given back with the tool's name (`tool_name`), the only link Ollama knows.
  * - The library cancels only streams, all of them at once with `abort()`. The driver gives the
  *   client a `fetch` that adds the signal of the current call, so each call is cancelled alone.
- * - Thinking models keep their thinking out of the text; it is not returned.
+ * - `reasoning` is `think` (the effort, or `true`); the thinking of a thinking model comes back
+ *   as reasoning, never in the text. No budget.
+ * - Images go inline only; no files.
+ * - Ollama keeps the prompt it last ran in its cache and reuses its prefix on its own:
+ *   `promptCache` changes nothing.
+ * - The library has no retries: `maxRetries` above 0 stops `connect`.
  */
 export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
   private readonly _signals = new AsyncLocalStorage<AbortSignal>();
   private _calls = 0;
+
+  /**
+   *
+   */
+  override get hasReasoning(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get hasPromptCache(): boolean {
+    return true;
+  }
 
   private constructor(
     name: string,
@@ -98,8 +117,17 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
     );
   }
 
+  /** @throws {DeveloperError} `leyyo.llm.ollama.no-retries` for `maxRetries` above 0. */
   protected open(): Promise<Ollama> {
-    const { baseUrl, apiKey } = this.resolved();
+    const { baseUrl, apiKey, maxRetries } = this.resolved();
+    if (maxRetries !== undefined && maxRetries > 0) {
+      throw new DeveloperError('leyyo.llm.ollama.no-retries', 'The Ollama library does not retry', {
+        llm: this.name,
+        maxRetries,
+        hint: 'The ollama library sends every call once; the driver does not retry for it, so maxRetries above 0 would be a promise nobody keeps.',
+        fix: 'Leave maxRetries out (or 0) on an Ollama connection, and retry in the application where a failed call is worth it.',
+      });
+    }
     const config = this.libraryOptionsOf<Partial<Config>>(
       { host: baseUrl },
       { host: 'http://127.0.0.1:11434' },
@@ -144,7 +172,11 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
     const response = await this._signals.run(prompt.signal, () =>
       native.chat({ ...this._requestOf(prompt), stream: false }),
     );
-    const content: (LlmTextPart | LlmToolCallPart)[] = [];
+    const content: LlmAssistantPart[] = [];
+    const thinking = response.message.thinking ?? '';
+    if (thinking !== '') {
+      content.push({ type: 'reasoning', text: thinking });
+    }
     const text = response.message.content;
     if (text !== '') {
       content.push({ type: 'text', text });
@@ -161,9 +193,15 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
     );
     try {
       let text = '';
+      let reasoning = '';
       const calls: LlmToolCallPart[] = [];
       let last: ChatResponse | undefined;
       for await (const chunk of stream) {
+        const thought = chunk.message.thinking ?? '';
+        if (thought !== '') {
+          reasoning += thought;
+          yield { type: 'reasoning', text: thought };
+        }
         const piece = chunk.message.content;
         if (piece !== '') {
           text += piece;
@@ -172,7 +210,8 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
         calls.push(...(chunk.message.tool_calls ?? []).map((c) => this._callOf(c)));
         last = chunk;
       }
-      const content: (LlmTextPart | LlmToolCallPart)[] = [
+      const content: LlmAssistantPart[] = [
+        ...(reasoning === '' ? [] : [{ type: 'reasoning', text: reasoning } as const]),
         ...(text === '' ? [] : [{ type: 'text', text } as const]),
         ...calls,
       ];
@@ -282,6 +321,7 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
             })),
           }),
       ...(prompt.output === undefined ? {} : { format: prompt.output.schema }),
+      ...(prompt.reasoning === undefined ? {} : { think: prompt.reasoning.effort ?? true }),
       ...(Object.keys(options).length === 0 ? {} : { options }),
     };
   }
@@ -290,7 +330,9 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
   private _messagesOf(message: LlmPromptMessage): Message[] {
     switch (message.role) {
       case 'user': {
-        const images = message.content.filter((p) => p.type === 'image').map((p) => p.data);
+        const images = message.content.flatMap((p) =>
+          p.type === 'image' && p.data !== undefined ? [p.data] : [],
+        );
         return [
           {
             role: 'user',
@@ -349,7 +391,7 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
   private _replyOf(
     prompt: LlmPrompt,
     response: ChatResponse | undefined,
-    content: (LlmTextPart | LlmToolCallPart)[],
+    content: LlmAssistantPart[],
   ): LlmReply {
     return {
       model: response === undefined || response.model === '' ? prompt.model : response.model,

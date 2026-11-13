@@ -59,18 +59,23 @@ call). Microsoft Entra ID instead of an API key goes into `.native({ azureADToke
 client reads no environment variable itself; a missing API version or credential stops `connect`.
 Its config is its own, with no fallback to `LLM_OPENAI_*` (`dsr.5.7`).
 
+What the OpenAI driver takes it takes too: images by URL, PDFs, `reasoning`, `maxRetries`, and
+the Responses API with `api: 'responses'` (`LLM_AZURE_OPENAI_API`) where the resource has it.
+
 ## Environment variables
 
-| Key                                | Type                 | Default    | Secret | Aliases                 |
-| ---------------------------------- | -------------------- | ---------- | ------ | ----------------------- |
-| `LLM_AZURE_OPENAI_API_KEY`         | text \| undefined    | (optional) | secret |                         |
-| `LLM_AZURE_OPENAI_ENDPOINT`        | text \| undefined    | (optional) |        | `AZURE_OPENAI_ENDPOINT` |
-| `LLM_AZURE_OPENAI_API_VERSION`     | text \| undefined    | (optional) |        | `OPENAI_API_VERSION`    |
-| `LLM_AZURE_OPENAI_DEPLOYMENT`      | text \| undefined    | (optional) |        |                         |
-| `LLM_AZURE_OPENAI_BASE_URL`        | text \| undefined    | (optional) |        |                         |
-| `LLM_AZURE_OPENAI_MODEL`           | text \| undefined    | (optional) |        |                         |
-| `LLM_AZURE_OPENAI_EMBEDDING_MODEL` | text \| undefined    | (optional) |        |                         |
-| `LLM_AZURE_OPENAI_MAX_TOKENS`      | integer \| undefined | (optional) |        |                         |
-| `LLM_AZURE_OPENAI_TIMEOUT_MS`      | integer \| undefined | (optional) |        |                         |
+| Key                                | Type                                    | Default    | Secret | Aliases                 |
+| ---------------------------------- | --------------------------------------- | ---------- | ------ | ----------------------- |
+| `LLM_AZURE_OPENAI_API_KEY`         | text \| undefined                       | (optional) | secret |                         |
+| `LLM_AZURE_OPENAI_ENDPOINT`        | text \| undefined                       | (optional) |        | `AZURE_OPENAI_ENDPOINT` |
+| `LLM_AZURE_OPENAI_API_VERSION`     | text \| undefined                       | (optional) |        | `OPENAI_API_VERSION`    |
+| `LLM_AZURE_OPENAI_DEPLOYMENT`      | text \| undefined                       | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_BASE_URL`        | text \| undefined                       | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_MODEL`           | text \| undefined                       | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_EMBEDDING_MODEL` | text \| undefined                       | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_MAX_TOKENS`      | integer \| undefined                    | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_TIMEOUT_MS`      | integer \| undefined                    | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_API`             | leyyo.llm.openai.OpenaiApi \| undefined | (optional) |        |                         |
+| `LLM_AZURE_OPENAI_MAX_RETRIES`     | integer \| undefined                    | (optional) |        |                         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_AZURE_OPENAI_SUMMARY_API_KEY`). An application that gives options sets none of them.

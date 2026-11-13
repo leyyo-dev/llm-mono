@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, type TestContext } from 'vitest';
+import { z } from '@leyyo/rule-zod';
 import {
   LlmCancelledError,
   LlmRequestError,
@@ -6,6 +7,7 @@ import {
   type LlmChatResponse,
   type LlmBase,
   type LlmTool,
+  type LlmToolHandler,
 } from '@leyyo/llm';
 
 /** What the suite runs on. */
@@ -107,7 +109,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       })) {
         if (chunk.type === 'text') {
           texts.push(chunk.text);
-        } else {
+        } else if (chunk.type === 'done') {
           done = chunk.response;
         }
       }
@@ -210,6 +212,55 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       await expect(closed.chat({ messages: [{ role: 'user', content: 'Hello' }] })).rejects.toThrow(
         LlmUnavailableError,
       );
+    });
+  });
+
+  describe(`[${n}.3] zod schemas`, () => {
+    let zodded: LlmBase;
+
+    beforeAll(async () => {
+      zodded = target.attach(`zod-${suffix}`);
+      await zodded.connect();
+    }, TIMEOUT_MS);
+
+    afterAll(async () => {
+      await zodded.close();
+    });
+
+    test('3.1')(`[${n}.3.1] run gives a zod tool its validated arguments`, async () => {
+      const City = z.object({ city: z.string().describe('The name of the city') });
+      const cities: string[] = [];
+      const tool: LlmToolHandler<z.output<typeof City>> = {
+        name: WEATHER.name,
+        description: WEATHER.description,
+        parameters: City,
+        execute: ({ city }) => {
+          cities.push(city);
+          return 'Sunny, 21 degrees Celsius';
+        },
+      };
+      const result = await zodded.run({
+        messages: [{ role: 'user', content: ASK_WEATHER }],
+        tools: [tool],
+      });
+      expect(cities.length).toBeGreaterThan(0);
+      expect(result.response.toolCalls).toEqual([]);
+    });
+
+    test('3.2')(`[${n}.3.2] structured output of a zod schema is validated`, async () => {
+      const Weather = z.object({ city: z.string(), temperature: z.number() });
+      const response = await zodded.chat({
+        messages: [
+          {
+            role: 'user',
+            content: 'In Paris it is 21 degrees today. Give the city and the temperature.',
+          },
+        ],
+        output: { name: 'weather', schema: Weather },
+      });
+      const output = response.output as z.output<typeof Weather>;
+      expect(typeof output.city).toBe('string');
+      expect(typeof output.temperature).toBe('number');
     });
   });
 }

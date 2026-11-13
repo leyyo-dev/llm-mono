@@ -11,9 +11,6 @@ Written:
 - @leyyo/llm-mistral
 - @leyyo/llm-bedrock
 - @leyyo/llm-ollama
-
-Planned (`docs/todo.md`):
-
 - @leyyo/llm-langchain
 - @leyyo/llm-ai-sdk
 

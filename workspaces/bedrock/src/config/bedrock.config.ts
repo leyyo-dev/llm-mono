@@ -27,10 +27,10 @@ export interface LlmBedrockOptions extends LlmOptions {
 /**
  * The config of a Bedrock connection, `LLM_BEDROCK_*` (`_REGION`, `_ENDPOINT`, `_ACCESS_KEY_ID`,
  * `_SECRET_ACCESS_KEY`, `_SESSION_TOKEN`, `_API_KEY`, `_MODEL`, `_EMBEDDING_MODEL`, `_MAX_TOKENS`,
- * `_TIMEOUT_MS`), read only when a connection uses it (`.configure(LLM_BEDROCK_CONFIG)`). The region
- * and the endpoint fall back to the keys the AWS SDK reads itself (`AWS_REGION`,
- * `AWS_ENDPOINT_URL_BEDROCK_RUNTIME`); the credentials and the API key are secrets and have no
- * fallback.
+ * `_TIMEOUT_MS`, `_MAX_RETRIES`), read only when a connection uses it
+ * (`.configure(LLM_BEDROCK_CONFIG)`). The region and the endpoint fall back to the keys the AWS SDK
+ * reads itself (`AWS_REGION`, `AWS_ENDPOINT_URL_BEDROCK_RUNTIME`); the credentials and the API key
+ * are secrets and have no fallback.
  */
 @Config(LLM_BEDROCK_CONFIG, { prefix: 'LLM_BEDROCK', onDemand: true })
 export class LlmBedrockConfig extends LlmConfig implements LlmBedrockOptions {

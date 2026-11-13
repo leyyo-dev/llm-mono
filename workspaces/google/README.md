@@ -63,6 +63,13 @@ gives no call id on older models, so the driver makes one. The output tokens inc
 tokens; embeddings have no token count on the Gemini API. The Vertex AI flag is always given to
 the client, so it never reads `GOOGLE_GENAI_USE_VERTEXAI` itself.
 
+Images and files (PDFs, text) go inline (`inlineData`) or by address (`fileData`: `https:` or
+`gs:`; an image by address needs its `mediaType`). `reasoning` is `thinkingConfig` with the
+thoughts included: `thinkingBudget` for `budgetTokens`, `thinkingLevel` for an effort (Gemini 3;
+Gemini 2.5 takes budgets only); the thought summaries come back as reasoning. Gemini caches
+prompts on its own, so `promptCache` changes nothing; the cached tokens come in the usage.
+`maxRetries` sets the retry of the client's `httpOptions` (`attempts` one more).
+
 ## Environment variables
 
 | Key                          | Type                 | Default    | Secret | Aliases                     |
@@ -76,5 +83,6 @@ the client, so it never reads `GOOGLE_GENAI_USE_VERTEXAI` itself.
 | `LLM_GOOGLE_EMBEDDING_MODEL` | text \| undefined    | (optional) |        |                             |
 | `LLM_GOOGLE_MAX_TOKENS`      | integer \| undefined | (optional) |        |                             |
 | `LLM_GOOGLE_TIMEOUT_MS`      | integer \| undefined | (optional) |        |                             |
+| `LLM_GOOGLE_MAX_RETRIES`     | integer \| undefined | (optional) |        |                             |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_GOOGLE_SUMMARY_API_KEY`). An application that gives options sets none of them.

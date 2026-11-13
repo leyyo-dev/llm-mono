@@ -10,6 +10,7 @@ import {
   LlmUnavailableError,
   llms,
   type LlmChatResponse,
+  type LlmChunk,
 } from '@leyyo/llm';
 import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
 import { LLM_ANTHROPIC_CONFIG, LlmAnthropic, anthropic } from '@leyyo/llm-anthropic';
@@ -188,7 +189,12 @@ describe('[3.1] Anthropic', () => {
     expect(response.text).toBe('pong');
     expect(response.finish).toBe('stop');
     expect(response.model).toBe('claude-haiku-5-5');
-    expect(response.usage).toEqual({ inputTokens: 10, outputTokens: 4 });
+    expect(response.usage).toEqual({
+      inputTokens: 10,
+      outputTokens: 4,
+      cachedInputTokens: 1,
+      cacheWriteTokens: 2,
+    });
     await llm.chat({ messages: [{ role: 'user', content: 'ping' }], maxTokens: 20 });
     expect(bodies.at(-1)?.['max_tokens']).toBe(20);
     expect(bodies.at(-1)?.['system']).toBeUndefined();
@@ -380,7 +386,7 @@ describe('[3.1] Anthropic', () => {
     })) {
       if (chunk.type === 'text') {
         texts.push(chunk.text);
-      } else {
+      } else if (chunk.type === 'done') {
         done = chunk.response;
       }
     }
@@ -441,5 +447,173 @@ describe('[3.1] Anthropic', () => {
     expect(plain.native.apiKey).toBeNull();
     expect(plain.native.authToken).toBe('token-own');
     expect(plain.native.baseURL).toBe('https://api.anthropic.com');
+  });
+
+  it('[3.1.10] sends images by URL and documents; caches the prefix on request', async () => {
+    const llm = await connected('documents');
+    reply = message([{ type: 'text', text: 'Read', citations: null }], 'end_turn');
+    await llm.chat({
+      system: 'Be short.',
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', url: 'https://example.com/a.png' },
+            { type: 'file', mediaType: 'application/pdf', data: 'JVBE', name: 'a.pdf' },
+            { type: 'file', mediaType: 'application/pdf', url: 'https://example.com/a.pdf' },
+            {
+              type: 'file',
+              mediaType: 'text/plain',
+              data: Buffer.from('plain').toString('base64'),
+            },
+          ],
+        },
+        { role: 'assistant', content: 'Seen' },
+        { role: 'user', content: 'Summary?' },
+      ],
+      tools: [
+        { name: 'a', description: 'A' },
+        { name: 'b', description: 'B' },
+      ],
+      promptCache: true,
+    });
+    const body = bodies.at(-1) ?? {};
+    expect(body['system']).toEqual([
+      { type: 'text', text: 'Be short.', cache_control: { type: 'ephemeral' } },
+    ]);
+    const tools = body['tools'] as Record<string, unknown>[];
+    expect(tools[0]?.['cache_control']).toBeUndefined();
+    expect(tools[1]?.['cache_control']).toEqual({ type: 'ephemeral' });
+    expect(body['messages']).toEqual([
+      {
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'url', url: 'https://example.com/a.png' } },
+          {
+            type: 'document',
+            source: { type: 'base64', media_type: 'application/pdf', data: 'JVBE' },
+            title: 'a.pdf',
+          },
+          { type: 'document', source: { type: 'url', url: 'https://example.com/a.pdf' } },
+          { type: 'document', source: { type: 'text', media_type: 'text/plain', data: 'plain' } },
+        ],
+      },
+      {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Seen', cache_control: { type: 'ephemeral' } }],
+      },
+      { role: 'user', content: [{ type: 'text', text: 'Summary?' }] },
+    ]);
+  });
+
+  it('[3.1.11] thinking: a budget or an effort, signed reasoning back and forth', async () => {
+    const llm = await connected('thinking');
+    reply = message(
+      [
+        { type: 'thinking', thinking: 'Hmm', signature: 'sig-1' },
+        { type: 'redacted_thinking', data: 'enc' },
+        { type: 'text', text: 'Yes', citations: null },
+      ],
+      'end_turn',
+      { input_tokens: 7, output_tokens: 9, output_tokens_details: { thinking_tokens: 5 } },
+    );
+    const response = await llm.chat({
+      messages: [{ role: 'user', content: 'Sure?' }],
+      reasoning: { budgetTokens: 2048 },
+    });
+    expect(bodies.at(-1)).toMatchObject({
+      max_tokens: 4096 + 2048,
+      thinking: { type: 'enabled', budget_tokens: 2048, display: 'summarized' },
+    });
+    expect(response.reasoning).toBe('Hmm');
+    expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 9, reasoningTokens: 5 });
+    expect(response.message.content).toEqual([
+      { type: 'reasoning', text: 'Hmm', signature: 'sig-1' },
+      { type: 'reasoning', text: '', data: 'enc' },
+      { type: 'text', text: 'Yes' },
+    ]);
+    await llm.chat({
+      messages: [
+        { role: 'user', content: 'Sure?' },
+        response.message,
+        { role: 'assistant', content: [{ type: 'reasoning', text: 'unsigned' }] },
+        { role: 'user', content: 'Why?' },
+      ],
+      reasoning: { effort: 'low' },
+      maxTokens: 100,
+    });
+    const body = bodies.at(-1) ?? {};
+    expect(body).toMatchObject({
+      max_tokens: 100,
+      thinking: { type: 'adaptive', display: 'summarized' },
+      output_config: { effort: 'low' },
+    });
+    expect((body['messages'] as unknown[])[1]).toEqual({
+      role: 'assistant',
+      content: [
+        { type: 'thinking', thinking: 'Hmm', signature: 'sig-1' },
+        { type: 'redacted_thinking', data: 'enc' },
+        { type: 'text', text: 'Yes' },
+      ],
+    });
+  });
+
+  it('[3.1.12] a stream gives the thinking as reasoning chunks, signed', async () => {
+    const llm = await connected('thinking-stream');
+    events = [
+      { type: 'message_start', message: message([], null, { input_tokens: 3, output_tokens: 1 }) },
+      {
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'thinking', thinking: '', signature: '' },
+      },
+      { type: 'content_block_delta', index: 0, delta: { type: 'thinking_delta', thinking: 'Hm' } },
+      {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'signature_delta', signature: 's1' },
+      },
+      { type: 'content_block_stop', index: 0 },
+      { type: 'content_block_start', index: 1, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'text_delta', text: 'Ok' } },
+      {
+        type: 'message_delta',
+        delta: { stop_reason: 'end_turn', stop_sequence: null },
+        usage: { output_tokens: 6, cache_read_input_tokens: 2 },
+      },
+      { type: 'message_stop' },
+    ];
+    const chunks: LlmChunk[] = [];
+    for await (const chunk of llm.stream({
+      messages: [{ role: 'user', content: 'Hi' }],
+      reasoning: {},
+    })) {
+      chunks.push(chunk);
+    }
+    expect(chunks.slice(0, 2)).toEqual([
+      { type: 'reasoning', text: 'Hm' },
+      { type: 'text', text: 'Ok' },
+    ]);
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'done',
+      response: {
+        reasoning: 'Hm',
+        message: {
+          content: [
+            { type: 'reasoning', text: 'Hm', signature: 's1' },
+            { type: 'text', text: 'Ok' },
+          ],
+        },
+        usage: { inputTokens: 5, outputTokens: 6, cachedInputTokens: 2 },
+      },
+    });
+  });
+
+  it('[3.1.13] maxRetries reaches the client', async () => {
+    const llm = LlmAnthropic.create('retries')
+      .configure({ model: 'claude-haiku-5-5', apiKey: 'none', baseUrl: url, maxRetries: 1 })
+      .attach();
+    await llm.connect();
+    expect(llm.native.maxRetries).toBe(1);
   });
 });

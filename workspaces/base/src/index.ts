@@ -3,6 +3,7 @@ import './literals.ts';
 
 export {
   LLM_DEFAULT_NAME,
+  LLM_REASONING_BUDGETS,
   LlmBase,
   type LlmBaseLeyyo,
   type LlmEmbedded,
@@ -26,6 +27,7 @@ export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export { LlmHost } from './host.ts';
 export { InjectLlm } from './inject.ts';
 export { LlmFinishItems, type LlmFinish } from './llm-finish.ts';
+export { LlmReasoningEffortItems, type LlmReasoningEffort } from './llm-reasoning-effort.ts';
 export { LlmRoleItems, type LlmRole } from './llm-role.ts';
 export { LlmToolModeItems, type LlmToolMode } from './llm-tool-mode.ts';
 export {
@@ -48,6 +50,7 @@ export { llms, type LlmBaseClass, type LlmPool } from './pool.ts';
 export { LlmSetup, type LlmFactory, type LlmSetupLeyyo } from './setup.ts';
 export type {
   LlmAssistantMessage,
+  LlmAssistantPart,
   LlmChatRequest,
   LlmChatResponse,
   LlmChunk,
@@ -55,16 +58,23 @@ export type {
   LlmEmbedding,
   LlmEmbedRequest,
   LlmEmbedResponse,
+  LlmFilePart,
   LlmImagePart,
   LlmJsonSchema,
   LlmMessage,
   LlmOutputSpec,
   LlmPart,
+  LlmPrice,
   LlmPrompt,
   LlmPromptMessage,
+  LlmPromptOutput,
+  LlmPromptTool,
+  LlmReasoning,
+  LlmReasoningPart,
   LlmReply,
   LlmRunRequest,
   LlmRunResult,
+  LlmSchema,
   LlmTextPart,
   LlmTool,
   LlmToolCall,
@@ -75,4 +85,5 @@ export type {
   LlmToolResultPart,
   LlmUsage,
   LlmUserMessage,
+  LlmUserPart,
 } from './types.ts';

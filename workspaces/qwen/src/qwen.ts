@@ -1,5 +1,5 @@
-import type { HookSet } from '@leyyo/core';
-import type { LlmHook, LlmPrompt, LlmSettings } from '@leyyo/llm';
+import { DeveloperError, type HookSet } from '@leyyo/core';
+import type { LlmHook, LlmPrompt, LlmReasoning, LlmSettings } from '@leyyo/llm';
 import { LlmOpenai, LlmOpenaiSetup, type openai } from '@leyyo/llm-openai';
 import { LlmQwenConfig, type LlmQwenOptions } from './config/qwen.config.ts';
 import type { QwenRegion } from './qwen-region.ts';
@@ -22,11 +22,36 @@ export class LlmQwenSetup extends LlmOpenaiSetup<LlmQwen, LlmQwenOptions> {}
  * `.configure({ apiKey, model: 'qwen-plus', embeddingModel: 'text-embedding-v4' })` takes the
  * options. It is the OpenAI driver with these differences: the limit of the answer is
  * `max_tokens`, structured output is a `json_object` response format with the schema in the
- * system prompt, and an embedding request takes at most 10 texts. Qwen models served by Ollama or
- * vLLM go through `@leyyo/llm-ollama` or `@leyyo/llm-openai`.
+ * system prompt, an embedding request takes at most 10 texts, it runs on the Chat Completions API
+ * only (no `api: 'responses'`, no built-in tools), it takes no files, and `reasoning` is
+ * DashScope's thinking: `enable_thinking` with a `thinking_budget` (the budget of the effort, or
+ * `budgetTokens`); the thinking comes back as `reasoning_content`. Some models think only in a
+ * stream. Qwen models served by Ollama or vLLM go through `@leyyo/llm-ollama` or
+ * `@leyyo/llm-openai`.
  */
 export class LlmQwen extends LlmOpenai<LlmQwenOptions> {
   protected override readonly maxEmbedInputs: number = 10;
+
+  /**
+   *
+   */
+  override get fileTypes(): readonly string[] {
+    return [];
+  }
+
+  /**
+   *
+   */
+  override get hasFileUrls(): boolean {
+    return false;
+  }
+
+  /**
+   *
+   */
+  override get hasReasoningBudget(): boolean {
+    return true;
+  }
 
   /** The setup of a Qwen model. */
   static override create(name?: string): LlmQwenSetup {
@@ -46,6 +71,26 @@ export class LlmQwen extends LlmOpenai<LlmQwenOptions> {
     super('qwen', name, settings, library, hooks);
   }
 
+  /**
+   * @throws {DeveloperError} `leyyo.llm.qwen.no-responses` for the Responses API or a built-in
+   * tool.
+   */
+  protected override open(): Promise<openai.OpenAI> {
+    const { api, webSearch, fileSearchStores } = this.resolved();
+    if (api === 'responses' || webSearch === true || (fileSearchStores ?? []).length > 0) {
+      throw new DeveloperError(
+        'leyyo.llm.qwen.no-responses',
+        'Qwen runs on Chat Completions only',
+        {
+          llm: this.name,
+          hint: "The Qwen driver speaks DashScope's OpenAI-compatible Chat Completions API; OpenAI's Responses API and its built-in tools are not there.",
+          fix: 'Leave api, webSearch and fileSearchStores out of the options of a Qwen connection.',
+        },
+      );
+    }
+    return super.open();
+  }
+
   /** The address of the region, when neither the options nor `.native(...)` give one. */
   protected override defaultsOf(): Partial<openai.ClientOptions> {
     const region = this.resolved().region ?? 'international';
@@ -54,6 +99,10 @@ export class LlmQwen extends LlmOpenai<LlmQwenOptions> {
 
   protected override tokenLimitOf(maxTokens: number): Record<string, number> {
     return { max_tokens: maxTokens };
+  }
+
+  protected override reasoningOf(reasoning: LlmReasoning): Record<string, unknown> {
+    return { enable_thinking: true, thinking_budget: this.budgetOf(reasoning) };
   }
 
   protected override outputOf(): Record<string, unknown> {

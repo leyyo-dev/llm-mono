@@ -44,7 +44,8 @@ export class LlmAzureOpenai extends LlmOpenai<LlmAzureOpenaiOptions> {
   }
 
   protected override clientOf(options: LlmAzureOpenaiOptions): openai.OpenAI {
-    const { apiKey, baseUrl, endpoint, apiVersion, deployment, organization, project } = options;
+    const { apiKey, baseUrl, endpoint, apiVersion, deployment, organization, project, maxRetries } =
+      options;
     const library = this.libraryOptionsOf<openai.AzureClientOptions>(
       {
         apiKey,
@@ -54,6 +55,7 @@ export class LlmAzureOpenai extends LlmOpenai<LlmAzureOpenaiOptions> {
         deployment,
         organization,
         project,
+        maxRetries,
       },
       { organization: null, project: null },
     );

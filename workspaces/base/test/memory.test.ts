@@ -105,4 +105,41 @@ describe('[6.3] memory model', () => {
     await llm.close();
     await llm.close();
   });
+
+  it('[6.3.4] takes images and files by URL, reasons and caches on request', async () => {
+    const llm = await opened();
+    const response = await llm.chat({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Read this' },
+            { type: 'image', url: 'https://example.com/a.png' },
+            { type: 'file', mediaType: 'application/pdf', url: 'https://example.com/a.pdf' },
+            { type: 'file', mediaType: 'text/csv', data: 'YQ==' },
+          ],
+        },
+      ],
+      reasoning: { budgetTokens: 2048 },
+      promptCache: true,
+    });
+    expect(response.reasoning).toBe('Thinking: Read this');
+    expect(response.text).toBe('Read this');
+    expect(response.usage).toEqual({ inputTokens: 2, outputTokens: 5, reasoningTokens: 3 });
+    llm.native.replies.push({ reasoning: 'Hmm', text: 'Yes' });
+    const chunks: unknown[] = [];
+    for await (const chunk of llm.stream({
+      messages: [{ role: 'user', content: 'Sure?' }],
+      reasoning: { effort: 'low' },
+    })) {
+      chunks.push(chunk);
+    }
+    expect(chunks.slice(0, 2)).toEqual([
+      { type: 'reasoning', text: 'Hmm' },
+      { type: 'text', text: 'Yes' },
+    ]);
+    expect((await llm.chat({ messages: [{ role: 'user', content: 'Plain' }] })).reasoning).toBe(
+      undefined,
+    );
+  });
 });

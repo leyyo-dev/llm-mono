@@ -20,7 +20,8 @@ Out of scope, for good or for now:
 
 - **Agent frameworks** (LangChain, LangGraph, Mastra, the Agents SDKs). `run` is the only loop; an
   adapter may come later (`todo.md`).
-- **Audio, image generation, files, batches, fine-tuning, realtime.** Through `native`.
+- **Audio, image generation, uploaded files (file ids), batches, fine-tuning, realtime.**
+  Through `native`. Images and documents inline or by URL are message parts.
 - **Prompt templates, memory of conversations, retrieval.** The application's business; vectors
   go to leyyo/vector-mono.
 - **Reading `process.env`.** Every driver has an on-demand config (`LLM_{DRIVER}_*`) that the
@@ -95,23 +96,52 @@ const result = await chat.run({
 const { vectors } = await chat.embed({ inputs: ['a text', 'another'] });
 ```
 
-- **Messages.** `user` (text, base64 images), `assistant` (text, tool calls) and `tool` (tool
-  results); the system prompt is `system`. Content is a text or a list of parts; drivers receive
-  parts only. The first message is from the user (Anthropic and Gemini require it).
-- **Tools** have a name, a description and a JSON Schema of their arguments. `toolChoice` is
+- **Messages.** `user` (text, images inline or by `url`, files: `{ type: 'file', mediaType, data
+| url, name? }`), `assistant` (reasoning, text, tool calls) and `tool` (tool results); the
+  system prompt is `system`. Content is a text or a list of parts; drivers receive parts only.
+  The first message is from the user (Anthropic and Gemini require it).
+- **What a driver takes.** The base refuses, with `leyyo.llm.not-supported`, what the driver
+  cannot pass on, never leaving it out silently, by the flags of `LlmBase`: `hasImageUrls`,
+  `fileTypes` (media types, `text/*` for a whole kind), `hasFileUrls`, `hasReasoning`,
+  `hasReasoningBudget`, `hasPromptCache` (and `hasEmbeddings`). They are getters; a driver
+  overrides only what its provider does (OpenAI's `hasFileUrls` depends on its `api`).
+- **Tools** have a name, a description and a JSON Schema or a zod schema (`@leyyo/rule-zod`) of
+  their arguments; drivers get JSON Schema only (`LlmPromptTool`), a zod schema turned with
+  `z.toJSONSchema` (its output shape, `additionalProperties: false` for objects, no `$schema`). `toolChoice` is
   `auto`, `none`, `required` or `{ name }`. Providers that cannot force a tool (Ollama, `none` on
   Bedrock) do their best and say so in the driver's JSDoc.
 - **Structured output.** `output: { name, schema }`; the answer is JSON of the schema, parsed into
   `output`. Drivers use the provider's own form (OpenAI and Mistral `json_schema`, Gemini
   `responseJsonSchema`, Ollama `format`, Qwen `json_object` with the schema in the system prompt)
-  or a forced tool. An answer that is not JSON is `LlmOutputError`; validating it against the
-  schema is the application's (`@leyyo/rule-zod`).
+  or a forced tool. An answer that is not JSON is `LlmOutputError`. A zod schema validates (and
+  transforms) `output` with `validator.parse`; a misfit is `LlmOutputError` with the
+  `ValidationError` as its cause. A JSON Schema is not checked; that stays the application's.
+- **Reasoning.** `reasoning: { effort? } | { budgetTokens? }` (`LlmReasoningEffort`: `low`,
+  `medium`, `high`; a budget of at least 1024; not both). Drivers of budgets map an effort to
+  `LLM_REASONING_BUDGETS` (`budgetOf`). The reasoning comes back as reasoning parts first in the
+  answer's message (with the provider's `signature`, or its encrypted `data`), joined in
+  `reasoning`, and as `reasoning` chunks of a stream. Anthropic and Bedrock get signed reasoning
+  back with the next chat; the other drivers leave it out of the request.
+- **Prompt caching.** `promptCache: true` caches the prefix (system, tools, every message but the
+  last): Anthropic `cache_control` and Bedrock `cachePoint` markers at its end; OpenAI, Google,
+  Qwen and Ollama cache on their own and take it as it is; Mistral refuses it.
 - **Finish.** `stop`, `length`, `tool-calls`, `content-filter`, `other` (`LlmFinish`).
-- **Usage.** `inputTokens` and `outputTokens` of every answer, 0 where the provider does not say.
+- **Usage.** `inputTokens` and `outputTokens` of every answer, 0 where the provider does not say;
+  `cachedInputTokens`, `cacheWriteTokens` (of the input) and `reasoningTokens` (of the output)
+  where the provider gives them and they are not 0; `cost` when the model has a price in the
+  options (`prices`, per million tokens: `input`, `output`, `cachedInput?`, `cacheWrite?`; looked
+  up by the model that answered, then the one asked for). `run` adds the usages of its steps up.
+- **Retries.** `maxRetries` of the options and the config goes to each library's own retry:
+  `maxRetries` of OpenAI and Anthropic, `httpOptions.retryOptions.attempts` of Google,
+  `maxAttempts` of Bedrock, a backoff of about that many waits for Mistral (its SDK retries by
+  time); the Ollama library has none, so more than 0 stops `connect`. A retry policy of the
+  platform is later (`todo.md`).
 - **The tool loop.** `run` sends the chat, runs every called tool that has `execute`, sends the
   results back, and stops when the model answers without tools, when it calls a tool without code
   (for the application to answer), or with `LlmStepLimitError` after `maxSteps` (10). A tool that
-  throws becomes a failed result with its message, and the loop goes on. A forced tool choice is
+  throws becomes a failed result with its message, and the loop goes on. Arguments that do not
+  fit the zod schema of a tool never reach `execute`: they become a failed result with every
+  violation and its path, so the model can call again. A forced tool choice is
   forced in the first step only.
 - **Embeddings.** `embed({ inputs, dimensions? })` gives one vector per input; drivers split long
   lists into the provider's batch size. `hasEmbeddings` is `false` for Anthropic.
@@ -127,13 +157,15 @@ const { vectors } = await chat.embed({ inputs: ['a text', 'another'] });
 | `LlmAuthenticationError` | `ServiceUnavailableError` | credentials refused or no right to the model             |
 | `LlmQuotaError`          | `TooManyRequestsError`    | rate limit, quota                                        |
 | `LlmRequestError`        | `BaseError`               | unknown model, prompt too long, a tool or schema refused |
-| `LlmOutputError`         | `BadGatewayError`         | structured output that is not JSON                       |
+| `LlmOutputError`         | `BadGatewayError`         | structured output not JSON (of the zod schema)           |
 | `LlmStepLimitError`      | `BaseError`               | the tool loop reached `maxSteps`                         |
 | `LlmCancelledError`      | `BaseError`               | the caller's signal aborted the call                     |
 | `LlmProviderError`       | `BaseError`               | anything else                                            |
 
 Mistakes in the code are `DeveloperError`s with a key: `leyyo.llm.invalid-name`,
-`invalid-options`, `invalid-request`, `no-model`, `no-embeddings`, `not-open`, the setup's
+`invalid-options`, `invalid-request`, `no-model`, `no-embeddings`, `not-supported`, `not-open`,
+the drivers' `leyyo.llm.openai.responses-only`, `openai.no-stop`, `qwen.no-responses`,
+`google.no-media-type`, `ollama.no-retries`, the setup's
 `missing-options`, `repeated-option`, `attached`, `no-config`, `wrong-config`, and the pool's
 `not-found`, `wrong-class`, `duplicate-name`.
 
@@ -144,7 +176,8 @@ start. `ping` makes one cheap call that needs the provider and the credentials (
 models; Bedrock resolves its credentials, its runtime API has no list), never a chat. With
 `@leyyo/app-infra` loaded, `LlmHost` registers a non-critical health check `llm-<name>` and attaches
 `llmMetrics`: `llm_operations_total{connection, op, result}`,
-`llm_operation_duration_seconds{connection, op}` and `llm_tokens_total{connection, model, kind}`.
+`llm_operation_duration_seconds{connection, op}`, `llm_tokens_total{connection, model, kind}` and
+`llm_cost_total{connection, model}` (the `cost` of the priced models).
 Labels never hold a prompt, an answer or a tool argument (`inf.4.3`). After a connection opened
 and closed, the hooks of `llms.hook(...)` are told (`opened`, `closed`; `docs/hooks.md` of
 leyyo/common-mono), the API keys as digests.
@@ -161,7 +194,7 @@ in `native.prompts`. The shared suite runs on it.
 
 `@leyyo/llm/testing` exports `llmSuite(file, { attach, unknownModel?, gaps? })`: ping, a chat, a
 cut answer, a stream, a tool call, the tool loop, structured output, embeddings, an unknown model,
-a cancelled call, a closed model. Every driver runs it when its own keys are set (`dsr.7.1`;
+a cancelled call, a closed model, a zod tool in `run` and zod structured output. Every driver runs it when its own keys are set (`dsr.7.1`;
 `llmEnvOf('LLM_OPENAI')`), skipped otherwise, and has offline tests on a fake HTTP server of its
 API.
 
@@ -174,10 +207,10 @@ API.
 - 2026-11-07: Qwen runs on DashScope's OpenAI-compatible API, as a driver on `@leyyo/llm-openai`
   (`LlmQwen extends LlmOpenai`); Qwen on Ollama or vLLM goes through those drivers.
 - 2026-11-07: OpenAI runs on the Chat Completions API, which the compatible servers share; the
-  Responses API later (`todo.md`).
+  Responses API later (`todo.md`). Done 2026-11-13, see below.
 - 2026-11-07: `connect` makes no call to the provider; `ping` does.
 - 2026-11-07: tool parameters and output schemas are JSON Schema objects; zod schemas through
-  `@leyyo/rule-zod` later.
+  `@leyyo/rule-zod` later. Done 2026-11-13, see below.
 - 2026-11-08: the leyyo `dsr` rule: `LlmBase`, `LlmSetup` with one `.configure(options | token)`
   and `.native(...)`, `Llm{Driver}` with an on-demand `Llm{Driver}Config` (`LLM_{DRIVER}_*`, API keys
   and AWS secrets `@Secret()`, the library's own non-secret variables as aliases), `main` as the
@@ -193,3 +226,16 @@ API.
   same library and models, a flag of the client.
 - 2026-11-08: hooks (`docs/hooks.md` of leyyo/common-mono): `llms.hook(...)` with `LlmHook`
   (`= SourceHook`); the base tells them after `connect` and `close`.
+- 2026-11-13: zod schemas of `@leyyo/rule-zod` (a peer dependency of `@leyyo/llm`) next to JSON
+  Schema for tools and structured output; the base turns them into JSON Schema and validates the
+  tool arguments of `run` and `output` with `validator.parse`.
+- 2026-11-13: images by URL and files are message parts; reasoning (effort or budget) and its text;
+  prompt caching with markers where the provider needs them; the flags of `LlmBase` say what a
+  driver takes, and the base refuses the rest with `leyyo.llm.not-supported` instead of dropping
+  it. Reasoning parts stay in the answer's message, so a tool loop with Anthropic's signed
+  thinking works on every driver.
+- 2026-11-13: the OpenAI Responses API is a mode of `@leyyo/llm-openai` (`api: 'responses'`), with
+  the built-in web search and file search per connection; Azure OpenAI inherits it, Qwen refuses
+  it (DashScope's compatible API is Chat Completions).
+- 2026-11-13: `maxRetries` goes to each library's own retry; `prices` give a `cost` per call and
+  `llm_cost_total`.

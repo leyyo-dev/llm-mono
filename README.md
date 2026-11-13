@@ -40,6 +40,8 @@ workspaces share one version.
 | mistral      | `workspaces/mistral`      | `@leyyo/llm-mistral`      | The Mistral driver of the Leyyo LLM base, on @mistralai/mistralai                                                                                                                                       |
 | bedrock      | `workspaces/bedrock`      | `@leyyo/llm-bedrock`      | The Amazon Bedrock driver of the Leyyo LLM base, on @aws-sdk/client-bedrock-runtime (the Converse API)                                                                                                  |
 | ollama       | `workspaces/ollama`       | `@leyyo/llm-ollama`       | The Ollama driver of the Leyyo LLM base, on ollama: local and self-hosted models                                                                                                                        |
+| langchain    | `workspaces/langchain`    | `@leyyo/llm-langchain`    | A Leyyo LLM connection as a LangChain chat model and embeddings                                                                                                                                         |
+| ai-sdk       | `workspaces/ai-sdk`       | `@leyyo/llm-ai-sdk`       | A Leyyo LLM connection as a Vercel AI SDK language model, embedding model and provider                                                                                                                  |
 
 The packages planned are in `workspaces.md`, the design in `docs/design.md`.
 

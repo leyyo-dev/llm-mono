@@ -1,3 +1,5 @@
+import type { LlmPrice } from './types.ts';
+
 /**
  * The options every driver shares: the defaults of the calls. Each driver's options extend them
  * with what its client needs (`LlmOpenaiOptions`: the API key, the address, ...).
@@ -14,4 +16,15 @@ export interface LlmOptions {
    * this long for each of its chunks.
    */
   readonly timeoutMs?: number | undefined;
+  /**
+   * How many times the library retries a call that failed for a reason worth retrying (a
+   * connection error, 408, 429, 5xx), with its own backoff; the library's default (2 for most)
+   * when not given, 0 turns it off. A driver whose library cannot retry refuses more than 0.
+   */
+  readonly maxRetries?: number | undefined;
+  /**
+   * The prices of the models, by the model's name as a call names it or as the provider answers
+   * (`gpt-5-mini`); a priced model's usage gets its `cost`, and `llm_cost_total` counts it.
+   */
+  readonly prices?: Readonly<Record<string, LlmPrice>> | undefined;
 }

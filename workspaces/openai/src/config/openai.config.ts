@@ -1,5 +1,6 @@
 import { Alias, Config, Field, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
+import type { OpenaiApi } from '../openai-api.ts';
 
 /** The FQN of `LlmOpenaiConfig`, its token in `.configure(...)`. */
 export const LLM_OPENAI_CONFIG = 'leyyo.llm.openai.LlmOpenaiConfig';
@@ -18,14 +19,24 @@ export interface LlmOpenaiOptions extends LlmOptions {
   readonly organization?: string | undefined;
   /** The project of the calls. */
   readonly project?: string | undefined;
+  /**
+   * The API of the calls: `chat-completions` (the default; the compatible servers have only it)
+   * or `responses`, OpenAI's Responses API with its built-in tools.
+   */
+  readonly api?: OpenaiApi | undefined;
+  /** Gives the model OpenAI's web search tool; the Responses API only. */
+  readonly webSearch?: boolean | undefined;
+  /** Gives the model OpenAI's file search tool over these vector stores; the Responses API only. */
+  readonly fileSearchStores?: readonly string[] | undefined;
 }
 
 /**
  * The config of an OpenAI connection, `LLM_OPENAI_*` (`_API_KEY`, `_BASE_URL`, `_ORGANIZATION`,
- * `_PROJECT`, `_MODEL`, `_EMBEDDING_MODEL`, `_MAX_TOKENS`, `_TIMEOUT_MS`), read only when a
- * connection uses it (`.configure(LLM_OPENAI_CONFIG)`). The address, the organization and the
- * project fall back to the keys the OpenAI library reads itself (`OPENAI_BASE_URL`,
- * `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`); the API key has no fallback.
+ * `_PROJECT`, `_API`, `_WEB_SEARCH`, `_FILE_SEARCH_STORES`, `_MODEL`, `_EMBEDDING_MODEL`,
+ * `_MAX_TOKENS`, `_TIMEOUT_MS`, `_MAX_RETRIES`), read only when a connection uses it
+ * (`.configure(LLM_OPENAI_CONFIG)`). The address, the organization and the project fall back to the
+ * keys the OpenAI library reads itself (`OPENAI_BASE_URL`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`);
+ * the API key has no fallback.
  */
 @Config(LLM_OPENAI_CONFIG, { prefix: 'LLM_OPENAI', onDemand: true })
 export class LlmOpenaiConfig extends LlmConfig implements LlmOpenaiOptions {
@@ -37,4 +48,10 @@ export class LlmOpenaiConfig extends LlmConfig implements LlmOpenaiOptions {
   @Field('text | undefined') @Alias('OPENAI_ORG_ID') organization: string | undefined;
   /** `LLM_OPENAI_PROJECT`, or `OPENAI_PROJECT_ID`: the project. */
   @Field('text | undefined') @Alias('OPENAI_PROJECT_ID') project: string | undefined;
+  /** `LLM_OPENAI_API`: `chat-completions` or `responses`. */
+  @Field('leyyo.llm.openai.OpenaiApi | undefined') api: OpenaiApi | undefined;
+  /** `LLM_OPENAI_WEB_SEARCH`: the web search tool of the Responses API. */
+  @Field('boolean | undefined') webSearch: boolean | undefined;
+  /** `LLM_OPENAI_FILE_SEARCH_STORES`: the vector stores of file search, separated by `;`. */
+  @Field('List<text> | undefined') fileSearchStores: string[] | undefined;
 }

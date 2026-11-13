@@ -49,6 +49,12 @@ const chat = LlmMistral.create('chat')
 tool call arguments may arrive as JSON text or as an object. Without an API key the client gets
 an empty one, never `MISTRAL_API_KEY`.
 
+Images go by URL or inline, PDFs as `document_url` chunks (an address, or the data as a data URL).
+`reasoning` is `reasoningEffort`; the thinking chunks of reasoning models come back as reasoning.
+Mistral has no prompt cache to ask for (`promptCache` is refused). The SDK retries by time, not
+by count: `maxRetries` 0 turns retries off; `n` is a backoff from 0.5 s, doubled up to 8 s, that
+stops after the time of `n` waits, so about `n` retries.
+
 ## Environment variables
 
 | Key                           | Type                 | Default    | Secret | Aliases |
@@ -59,5 +65,6 @@ an empty one, never `MISTRAL_API_KEY`.
 | `LLM_MISTRAL_EMBEDDING_MODEL` | text \| undefined    | (optional) |        |         |
 | `LLM_MISTRAL_MAX_TOKENS`      | integer \| undefined | (optional) |        |         |
 | `LLM_MISTRAL_TIMEOUT_MS`      | integer \| undefined | (optional) |        |         |
+| `LLM_MISTRAL_MAX_RETRIES`     | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_MISTRAL_SUMMARY_API_KEY`). An application that gives options sets none of them.

@@ -1,6 +1,6 @@
 import { Alias, Config, Field, Secret } from '@leyyo/core';
 import { LlmConfig } from '@leyyo/llm';
-import type { LlmOpenaiOptions } from '@leyyo/llm-openai';
+import type { LlmOpenaiOptions, OpenaiApi } from '@leyyo/llm-openai';
 
 /** The FQN of `LlmAzureOpenaiConfig`, its token in `.configure(...)`. */
 export const LLM_AZURE_OPENAI_CONFIG = 'leyyo.llm.azure-openai.LlmAzureOpenaiConfig';
@@ -20,13 +20,13 @@ export interface LlmAzureOpenaiOptions extends LlmOpenaiOptions {
 
 /**
  * The config of an Azure OpenAI connection, `LLM_AZURE_OPENAI_*` (`_API_KEY`, `_ENDPOINT`,
- * `_API_VERSION`, `_DEPLOYMENT`, `_BASE_URL`, `_MODEL`, `_EMBEDDING_MODEL`, `_MAX_TOKENS`,
- * `_TIMEOUT_MS`), read only when a connection uses it (`.configure(LLM_AZURE_OPENAI_CONFIG)`). Azure
- * OpenAI only speaks OpenAI's protocol, so its config is its own, never a fork of
- * `LlmOpenaiConfig`, with no fallback to `LLM_OPENAI_*` (`dsr.5.7`). The endpoint and the API
- * version fall back to the keys the `AzureOpenAI` client reads itself (`AZURE_OPENAI_ENDPOINT`,
- * `OPENAI_API_VERSION`); the API key has no fallback. Microsoft Entra ID goes into
- * `.native({ azureADTokenProvider })`.
+ * `_API_VERSION`, `_DEPLOYMENT`, `_BASE_URL`, `_API`, `_MODEL`, `_EMBEDDING_MODEL`, `_MAX_TOKENS`,
+ * `_TIMEOUT_MS`, `_MAX_RETRIES`), read only when a connection uses it
+ * (`.configure(LLM_AZURE_OPENAI_CONFIG)`). Azure OpenAI only speaks OpenAI's protocol, so its
+ * config is its own, never a fork of `LlmOpenaiConfig`, with no fallback to `LLM_OPENAI_*`
+ * (`dsr.5.7`). The endpoint and the API version fall back to the keys the `AzureOpenAI` client
+ * reads itself (`AZURE_OPENAI_ENDPOINT`, `OPENAI_API_VERSION`); the API key has no fallback.
+ * Microsoft Entra ID goes into `.native({ azureADTokenProvider })`.
  */
 @Config(LLM_AZURE_OPENAI_CONFIG, { prefix: 'LLM_AZURE_OPENAI', onDemand: true })
 export class LlmAzureOpenaiConfig extends LlmConfig implements LlmAzureOpenaiOptions {
@@ -40,4 +40,6 @@ export class LlmAzureOpenaiConfig extends LlmConfig implements LlmAzureOpenaiOpt
   @Field('text | undefined') deployment: string | undefined;
   /** `LLM_AZURE_OPENAI_BASE_URL`: another address of the API, in place of the endpoint. */
   @Field('text | undefined') baseUrl: string | undefined;
+  /** `LLM_AZURE_OPENAI_API`: `chat-completions` (the default) or `responses`. */
+  @Field('leyyo.llm.openai.OpenaiApi | undefined') api: OpenaiApi | undefined;
 }

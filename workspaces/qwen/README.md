@@ -50,6 +50,11 @@ with the schema in the system prompt; an embedding request takes at most 10 text
 its own, with no fallback to `LLM_OPENAI_*` (`dsr.5.7`). Qwen models on Ollama or vLLM go through
 `@leyyo/llm-ollama` or `@leyyo/llm-openai`.
 
+It runs on the Chat Completions API only: `api: 'responses'` and the built-in tools stop
+`connect`. It takes no files. `reasoning` is DashScope's thinking (`enable_thinking` with a
+`thinking_budget`: `budgetTokens`, or the budget of the effort); the thinking comes back as
+`reasoning_content`, some models think only in a stream.
+
 ## Environment variables
 
 | Key                        | Type                    | Default    | Secret | Aliases |
@@ -61,5 +66,6 @@ its own, with no fallback to `LLM_OPENAI_*` (`dsr.5.7`). Qwen models on Ollama o
 | `LLM_QWEN_EMBEDDING_MODEL` | text \| undefined       | (optional) |        |         |
 | `LLM_QWEN_MAX_TOKENS`      | integer \| undefined    | (optional) |        |         |
 | `LLM_QWEN_TIMEOUT_MS`      | integer \| undefined    | (optional) |        |         |
+| `LLM_QWEN_MAX_RETRIES`     | integer \| undefined    | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_QWEN_SUMMARY_API_KEY`). An application that gives options sets none of them. `QwenRegion` is `international` or `china`.

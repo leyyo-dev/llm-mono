@@ -2,6 +2,7 @@ import {
   ApiError,
   FunctionCallingConfigMode,
   GoogleGenAI,
+  ThinkingLevel,
   type Content,
   type ContentEmbedding,
   type GenerateContentConfig,
@@ -9,9 +10,10 @@ import {
   type GenerateContentResponse,
   type GoogleGenAIOptions,
   type Part,
+  type ThinkingConfig,
   type ToolConfig,
 } from '@google/genai';
-import type { HookSet } from '@leyyo/core';
+import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmBase,
@@ -19,19 +21,20 @@ import {
   LlmRequestError,
   LlmSetup,
   LlmUnavailableError,
+  type LlmAssistantPart,
   type LlmDelta,
   type LlmEmbedded,
   type LlmEmbedding,
   type LlmErrorClass,
+  type LlmFilePart,
   type LlmFinish,
+  type LlmImagePart,
   type LlmPrompt,
   type LlmPromptMessage,
   type LlmReply,
   type LlmHook,
+  type LlmReasoning,
   type LlmSettings,
-  type LlmTextPart,
-  type LlmToolCallPart,
-  type LlmUsage,
 } from '@leyyo/llm';
 import { LlmGoogleConfig, type LlmGoogleOptions } from './config/google.config.ts';
 
@@ -92,8 +95,15 @@ const NETWORK_CODES = new Set([
 
 /** What the parts of answers give, collected in order. */
 interface Collected {
-  readonly content: (LlmTextPart | LlmToolCallPart)[];
+  readonly content: LlmAssistantPart[];
 }
+
+/** The thinking levels of Gemini, by the effort of the base. */
+const LEVELS = {
+  low: ThinkingLevel.LOW,
+  medium: ThinkingLevel.MEDIUM,
+  high: ThinkingLevel.HIGH,
+} as const;
 
 /** Why an answer stopped, gathered over the chunks of a stream. */
 interface FinishState {
@@ -117,10 +127,59 @@ interface FinishState {
  * model keeps the signatures of the latest calls by id and sends them back with the calls, and a
  * call it has none for gets Gemini's skip signature. The output tokens include the thinking
  * tokens. Embeddings have no token count on the Gemini API (`inputTokens` is 0).
+ *
+ * Images and files (PDFs, text) go inline (`inlineData`) or by their address (`fileData`; an
+ * image by address needs its `mediaType`). `reasoning` is `thinkingConfig` with its thoughts:
+ * `thinkingBudget` for a budget, `thinkingLevel` for an effort (Gemini 3; Gemini 2.5 takes only
+ * budgets); the thought summaries come back as reasoning. Gemini caches prompts on its own
+ * (implicit caching): `promptCache` changes nothing, and the cached tokens come in the usage.
+ * `maxRetries` is the retry of the client's `httpOptions` (`attempts` one more).
  */
 export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
   private readonly _signatures = new Map<string, string>();
   private _callCount = 0;
+
+  /**
+   *
+   */
+  override get hasImageUrls(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get fileTypes(): readonly string[] {
+    return ['application/pdf', 'text/*'];
+  }
+
+  /**
+   *
+   */
+  override get hasFileUrls(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get hasReasoning(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get hasReasoningBudget(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get hasPromptCache(): boolean {
+    return true;
+  }
 
   private constructor(
     name: string,
@@ -141,14 +200,24 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
   }
 
   protected open(): Promise<GoogleGenAI> {
-    const { apiKey, isVertex, project, location, baseUrl } = this.resolved();
+    const { apiKey, isVertex, project, location, baseUrl, maxRetries } = this.resolved();
     const library = this.libraryOptionsOf<GoogleGenAIOptions>(
       { apiKey, vertexai: isVertex, project, location },
       { vertexai: false },
     );
-    // The address goes into httpOptions, next to what `.native(...)` gave there.
+    // The address and the retries go into httpOptions, next to what `.native(...)` gave there.
     const httpOptions =
-      baseUrl === undefined ? library.httpOptions : { ...library.httpOptions, baseUrl };
+      baseUrl === undefined && maxRetries === undefined
+        ? library.httpOptions
+        : {
+            ...library.httpOptions,
+            ...(baseUrl === undefined ? {} : { baseUrl }),
+            ...(maxRetries === undefined
+              ? {}
+              : {
+                  retryOptions: { ...library.httpOptions?.retryOptions, attempts: maxRetries + 1 },
+                }),
+          };
     return Promise.resolve(
       new GoogleGenAI({ ...library, ...(httpOptions === undefined ? {} : { httpOptions }) }),
     );
@@ -180,15 +249,13 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
     const collected: Collected = { content: [] };
     let state: FinishState | undefined;
     let model = prompt.model;
-    let usage: LlmUsage = { inputTokens: 0, outputTokens: 0 };
+    let usage: LlmReply['usage'] = { inputTokens: 0, outputTokens: 0 };
     for await (const chunk of stream) {
       model = chunk.modelVersion ?? model;
       if (chunk.usageMetadata !== undefined) {
         usage = this._usageOf(chunk);
       }
-      for (const text of this._collect(chunk, collected)) {
-        yield { type: 'text', text };
-      }
+      yield* this._collect(chunk, collected);
       state = this._stateOf(chunk, state);
     }
     const finish = state === undefined ? 'other' : this._finishOf(state, collected);
@@ -294,11 +361,52 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
       ...(prompt.output === undefined
         ? {}
         : { responseMimeType: 'application/json', responseJsonSchema: prompt.output.schema }),
+      ...(prompt.reasoning === undefined
+        ? {}
+        : { thinkingConfig: this._thinkingOf(prompt.reasoning) }),
     };
     return {
       model: prompt.model,
       contents: prompt.messages.map((m) => this._contentOf(m)),
       config,
+    };
+  }
+
+  /** The thinking of a request: its thoughts included, a budget or a level. */
+  private _thinkingOf(reasoning: LlmReasoning): ThinkingConfig {
+    const { budgetTokens, effort } = reasoning;
+    return {
+      includeThoughts: true,
+      ...(budgetTokens === undefined ? {} : { thinkingBudget: budgetTokens }),
+      ...(effort === undefined ? {} : { thinkingLevel: LEVELS[effort] }),
+    };
+  }
+
+  /**
+   * The part of an image or a file: inline, or by its address.
+   * @throws {DeveloperError} `leyyo.llm.google.no-media-type` for an image by address without one.
+   */
+  private _mediaOf(part: LlmImagePart | LlmFilePart): Part {
+    if (part.url === undefined) {
+      return { inlineData: { mimeType: part.mediaType, data: part.data } };
+    }
+    if (part.mediaType === undefined) {
+      throw new DeveloperError(
+        'leyyo.llm.google.no-media-type',
+        'Gemini needs the media type of an image by URL',
+        {
+          llm: this.name,
+          hint: 'Gemini reads a file by its address (fileData) only with its media type; it does not guess it from the address.',
+          fix: "Give the image its media type: { type: 'image', url, mediaType: 'image/png' }.",
+        },
+      );
+    }
+    return {
+      fileData: {
+        fileUri: part.url,
+        mimeType: part.mediaType,
+        ...(part.type === 'file' && part.name !== undefined ? { displayName: part.name } : {}),
+      },
     };
   }
 
@@ -327,27 +435,31 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
         return {
           role: 'user',
           parts: message.content.map((p): Part =>
-            p.type === 'text'
-              ? { text: p.text }
-              : { inlineData: { mimeType: p.mediaType, data: p.data } },
+            p.type === 'text' ? { text: p.text } : this._mediaOf(p),
           ),
         };
       case 'assistant': {
         let isFirstCall = true;
+        // The thoughts stay out: Gemini checks the signatures of the calls instead.
         return {
           role: 'model',
-          parts: message.content.map((p): Part => {
+          parts: message.content.flatMap((p): Part[] => {
+            if (p.type === 'reasoning') {
+              return [];
+            }
             if (p.type === 'text') {
-              return { text: p.text };
+              return [{ text: p.text }];
             }
             // Only the first call of an answer carries a signature when calls run in parallel.
             const signature =
               this._signatures.get(p.id) ?? (isFirstCall ? SKIP_SIGNATURE : undefined);
             isFirstCall = false;
-            return {
-              functionCall: { ...this._idOf(p.id), name: p.name, args: { ...p.input } },
-              ...(signature === undefined ? {} : { thoughtSignature: signature }),
-            };
+            return [
+              {
+                functionCall: { ...this._idOf(p.id), name: p.name, args: { ...p.input } },
+                ...(signature === undefined ? {} : { thoughtSignature: signature }),
+              },
+            ];
           }),
         };
       }
@@ -371,16 +483,14 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
   }
 
   /**
-   * Adds the parts of an answer (or of a chunk of it) to the collected content: text, merged
-   * with the text before it, and function calls; thoughts are left out. Gives the new texts.
+   * Adds the parts of an answer (or of a chunk of it) to the collected content: thoughts and
+   * text, each merged with the piece of its kind before it, and function calls. Gives the new
+   * pieces of thoughts and text.
    */
-  private _collect(response: GenerateContentResponse, collected: Collected): string[] {
-    const texts: string[] = [];
+  private _collect(response: GenerateContentResponse, collected: Collected): LlmDelta[] {
+    const deltas: LlmDelta[] = [];
     const content = collected.content;
     for (const part of response.candidates?.[0]?.content?.parts ?? []) {
-      if (part.thought === true) {
-        continue;
-      }
       const call = part.functionCall;
       if (call !== undefined) {
         const id =
@@ -397,16 +507,17 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
           input: call.args ?? {},
         });
       } else if (part.text !== undefined && part.text !== '') {
-        texts.push(part.text);
+        const type = part.thought === true ? 'reasoning' : 'text';
+        deltas.push({ type, text: part.text });
         const lastPart = content.at(-1);
-        if (lastPart?.type === 'text') {
-          content[content.length - 1] = { type: 'text', text: lastPart.text + part.text };
+        if (lastPart?.type === type) {
+          content[content.length - 1] = { type, text: lastPart.text + part.text };
         } else {
-          content.push({ type: 'text', text: part.text });
+          content.push({ type, text: part.text });
         }
       }
     }
-    return texts;
+    return deltas;
   }
 
   /** Keeps the signature of a call, forgetting the oldest beyond `MAX_SIGNATURES`. */
@@ -445,11 +556,13 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
     return FINISHES[reason] ?? 'other';
   }
 
-  private _usageOf(response: GenerateContentResponse): LlmUsage {
+  private _usageOf(response: GenerateContentResponse): LlmReply['usage'] {
     const usage = response.usageMetadata;
     return {
       inputTokens: usage?.promptTokenCount ?? 0,
       outputTokens: (usage?.candidatesTokenCount ?? 0) + (usage?.thoughtsTokenCount ?? 0),
+      cachedInputTokens: usage?.cachedContentTokenCount ?? 0,
+      reasoningTokens: usage?.thoughtsTokenCount ?? 0,
     };
   }
 }

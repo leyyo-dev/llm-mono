@@ -11,6 +11,11 @@
     "content-filter": "Stopped by the content filter",
     "other": "Other"
   },
+  "leyyo.llm.LlmReasoningEffort": {
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High"
+  },
   "leyyo.llm.LlmToolMode": {
     "auto": "When the model decides",
     "none": "Never",
@@ -21,7 +26,7 @@
     "LlmAuthenticationError": "LLM {{llm}} refused the credentials ({{op}})",
     "LlmQuotaError": "LLM {{llm}} refused the call: a limit was reached ({{op}})",
     "LlmRequestError": "LLM {{llm}} could not run the call ({{op}})",
-    "LlmOutputError": "LLM {{llm}} answered with output that is not JSON ({{op}})",
+    "LlmOutputError": "LLM {{llm}} answered with output that is not JSON of the schema ({{op}})",
     "LlmStepLimitError": "LLM {{llm}} still called tools after {{maxSteps}} steps",
     "LlmCancelledError": "The call of LLM {{llm}} was cancelled ({{op}})",
     "LlmProviderError": "LLM {{llm}} failed ({{op}})"

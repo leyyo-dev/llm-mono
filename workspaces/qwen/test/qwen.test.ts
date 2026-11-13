@@ -1,7 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource } from '@leyyo/core';
 import { LlmUnavailableError, llms } from '@leyyo/llm';
 import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
 import { LLM_QWEN_CONFIG, LlmQwen } from '@leyyo/llm-qwen';
@@ -128,5 +128,31 @@ describe('[3.1] Qwen', () => {
     await llm.connect();
     expect(llm.native.apiKey).toBe('sk-qwen');
     expect(llm.native.baseURL).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1');
+  });
+
+  it('[3.1.4] reasoning is DashScope thinking with a budget; files and the Responses API are refused', async () => {
+    const llm = LlmQwen.create('thinking')
+      .configure({ model: 'qwen-plus', apiKey: 'none', baseUrl: url })
+      .attach();
+    await llm.connect();
+    await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: { effort: 'high' } });
+    expect(bodies.at(-1)).toMatchObject({ enable_thinking: true, thinking_budget: 16384 });
+    await llm.chat({
+      messages: [{ role: 'user', content: 'Hi' }],
+      reasoning: { budgetTokens: 2000 },
+    });
+    expect(bodies.at(-1)).toMatchObject({ enable_thinking: true, thinking_budget: 2000 });
+    expect(bodies.at(-1)?.['reasoning_effort']).toBeUndefined();
+    await expect(
+      llm.chat({
+        messages: [
+          { role: 'user', content: [{ type: 'file', mediaType: 'application/pdf', data: 'JVBE' }] },
+        ],
+      }),
+    ).rejects.toThrow(DeveloperError);
+    const responses = LlmQwen.create('responses')
+      .configure({ model: 'qwen-plus', apiKey: 'none', baseUrl: url, api: 'responses' })
+      .attach();
+    await expect(responses.connect()).rejects.toThrow(DeveloperError);
   });
 });

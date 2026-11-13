@@ -79,9 +79,89 @@ keys for every driver's config):
 | `embeddingModel` | `LLM_{DRIVER}_EMBEDDING_MODEL` | the model of an embedding that names none       |
 | `maxTokens`      | `LLM_{DRIVER}_MAX_TOKENS`      | the most tokens of an answer                    |
 | `timeoutMs`      | `LLM_{DRIVER}_TIMEOUT_MS`      | how long a call (a stream: each chunk) may take |
+| `maxRetries`     | `LLM_{DRIVER}_MAX_RETRIES`     | the retries of the library (its own backoff)    |
+| `prices`         | (options only)                 | the prices of the models, for the `cost`        |
+
+`maxRetries` goes to each library as its own retry setting (the library's default when it is not
+given, 0 turns it off): `maxRetries` of OpenAI and Anthropic, the `httpOptions` retry of Google,
+`maxAttempts` of Bedrock, a backoff of about that many waits for Mistral (its SDK retries by
+time); the Ollama library has none and refuses more than 0. A retry policy of the platform is
+for later.
 
 A call may name another model. Structured output (`output: { name, schema }`) is parsed into
-`output`. The memory implementation is `LlmMemory`: it has no config, so `.configure(...)` takes
+`output`.
+
+## Messages, reasoning and caching
+
+A user message holds text, images (`{ type: 'image', mediaType, data }` inline, or
+`{ type: 'image', url }`) and files (`{ type: 'file', mediaType, data | url, name? }`: PDFs and
+other documents). The base checks every part and refuses, with the developer error
+`leyyo.llm.not-supported`, what the driver cannot pass on, by its flags:
+
+| Flag                 | What the driver takes                                  |
+| -------------------- | ------------------------------------------------------ |
+| `hasImageUrls`       | images by URL                                          |
+| `fileTypes`          | the media types of files (`application/pdf`, `text/*`) |
+| `hasFileUrls`        | files by URL                                           |
+| `hasReasoning`       | `reasoning: { effort }` (`low`, `medium`, `high`)      |
+| `hasReasoningBudget` | `reasoning: { budgetTokens }` (at least 1024)          |
+| `hasPromptCache`     | `promptCache: true`                                    |
+| `hasEmbeddings`      | `embed`                                                |
+
+| Driver       | Image URLs | Files                      | File URLs        | Reasoning      | Budget | Cache     |
+| ------------ | ---------- | -------------------------- | ---------------- | -------------- | ------ | --------- |
+| OpenAI       | yes        | PDF                        | `responses` only | effort         | no     | automatic |
+| Azure OpenAI | yes        | PDF                        | `responses` only | effort         | no     | automatic |
+| Qwen         | yes        | none                       | no               | thinking       | yes    | automatic |
+| Anthropic    | yes        | PDF, text                  | yes (PDF)        | thinking       | yes    | markers   |
+| Google       | yes        | PDF, `text/*`              | yes              | thinking       | yes    | automatic |
+| Mistral      | yes        | PDF                        | yes              | effort         | no     | no        |
+| Bedrock      | no         | PDF, CSV, Word, Excel, ... | no               | Anthropic only | yes    | markers   |
+| Ollama       | no         | none                       | no               | `think`        | no     | automatic |
+| Memory       | yes        | every type                 | yes              | yes            | yes    | yes       |
+
+`reasoning` asks a reasoning model to think first, by an effort or a budget of tokens (not both;
+a provider of budgets gets the budget of an effort, `LLM_REASONING_BUDGETS`). The reasoning comes
+back as `reasoning` of the answer, as `reasoning` chunks of a stream, and as reasoning parts of
+its message, which carry the provider's signature back with the next chat where the provider
+needs it (Anthropic, Bedrock). `promptCache: true` caches the prefix of the prompt (the system
+prompt, the tools and every message but the last): with markers where the provider needs them
+(Anthropic `cache_control`, Bedrock `cachePoint`), as it is where the provider caches on its own.
+
+The usage has `inputTokens` and `outputTokens`, and where the provider gives them
+`cachedInputTokens` and `cacheWriteTokens` (of the input) and `reasoningTokens` (of the output).
+With `prices` in the options (per million tokens: `input`, `output`, `cachedInput?`,
+`cacheWrite?`), the usage of a priced model has its `cost`:
+
+```ts
+LlmOpenai.configure({
+  apiKey,
+  model: 'gpt-5-mini',
+  prices: { 'gpt-5-mini': { input: 0.25, output: 2, cachedInput: 0.025 } },
+});
+```
+
+## Zod schemas
+
+The parameters of a tool and the schema of structured output take a zod schema of
+`@leyyo/rule-zod` as well as JSON Schema. The base turns it into JSON Schema for the provider
+(`z.toJSONSchema`), validates the arguments of a tool before `run` calls its `execute` (arguments
+that do not fit go back to the model as a failed tool result with the violations, so it can call
+again), and validates `output` (a misfit is `LlmOutputError` with the `ValidationError` as its
+cause):
+
+````ts
+import { z } from '@leyyo/rule-zod';
+
+const Weather = z.object({ city: z.string() });
+const tool: LlmToolHandler<z.output<typeof Weather>> = {
+  name: 'get_weather',
+  description: 'The weather of a city',
+  parameters: Weather,
+  execute: ({ city }) => weatherOf(city),
+};
+const { response } = await llm.run({ messages, tools: [tool] });
+``` The memory implementation is `LlmMemory`: it has no config, so `.configure(...)` takes
 only options (with `models` and `dimensions`); it gives the replies pushed to `native.replies`,
 answers on its own otherwise, and keeps every prompt in `native.prompts`.
 
@@ -93,7 +173,7 @@ of leyyo/common-mono):
 ```ts
 llms.hook({ opened: (e) => registry.add(e), closed: (e) => registry.remove(e) }); // an LlmHook
 llms.hook(httpHookTransport(client), { digestKey: { id: 'k1', secret } }); // or a transport
-```
+````
 
 - `opened` (channel `llm.opened`), after a connection opened: `area` (`llm`), `tech`, `name`, the
   driver class, how `.configure(...)` was given (and the config's FQN, prefix and key sources), the
@@ -146,9 +226,10 @@ non-critical health check, `llm-<name>` (`ping()`), and `llmMetrics` measures:
 | `llm_operations_total`           | `connection`, `op`, `result`  |
 | `llm_operation_duration_seconds` | `connection`, `op`            |
 | `llm_tokens_total`               | `connection`, `model`, `kind` |
+| `llm_cost_total`                 | `connection`, `model`         |
 
 `op` is `connect`, `ping`, `chat`, `stream` or `embed` (`run` counts as its chats); `kind` is
-`input` or `output`. The labels never hold a prompt, an answer or a tool argument.
+`input` or `output`; `llm_cost_total` adds up the `cost` of the priced models. The labels never hold a prompt, an answer or a tool argument.
 
 ## Testing
 

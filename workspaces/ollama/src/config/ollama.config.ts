@@ -14,9 +14,9 @@ export interface LlmOllamaOptions extends LlmOptions {
 
 /**
  * The config of an Ollama connection, `LLM_OLLAMA_*` (`_BASE_URL`, `_API_KEY`, `_MODEL`,
- * `_EMBEDDING_MODEL`, `_MAX_TOKENS`, `_TIMEOUT_MS`), read only when a connection uses it
- * (`.configure(LLM_OLLAMA_CONFIG)`). The Ollama library reads only `OLLAMA_API_KEY` itself, a
- * secret, so there are no aliases.
+ * `_EMBEDDING_MODEL`, `_MAX_TOKENS`, `_TIMEOUT_MS`, `_MAX_RETRIES`), read only when a connection
+ * uses it (`.configure(LLM_OLLAMA_CONFIG)`). The Ollama library reads only `OLLAMA_API_KEY` itself,
+ * a secret, so there are no aliases.
  */
 @Config(LLM_OLLAMA_CONFIG, { prefix: 'LLM_OLLAMA', onDemand: true })
 export class LlmOllamaConfig extends LlmConfig implements LlmOllamaOptions {

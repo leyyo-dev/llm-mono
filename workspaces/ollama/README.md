@@ -45,6 +45,11 @@ token next to the headers of `.native(...)` (Ollama's cloud, a proxy), so the li
 `OLLAMA_API_KEY`. Ollama has no tool choice: `required` and `{ name }` are asked for in the system
 prompt. Each call is cancelled alone through the `fetch` the driver gives the client.
 
+`reasoning` is `think` (the effort, or `true`; no budget); the thinking of a thinking model comes
+back as reasoning. Images go inline only, files not at all. Ollama reuses the prefix of the
+prompt it last ran on its own, so `promptCache` changes nothing. The library does not retry:
+`maxRetries` above 0 stops `connect`.
+
 ## Environment variables
 
 | Key                          | Type                 | Default    | Secret | Aliases |
@@ -55,5 +60,6 @@ prompt. Each call is cancelled alone through the `fetch` the driver gives the cl
 | `LLM_OLLAMA_EMBEDDING_MODEL` | text \| undefined    | (optional) |        |         |
 | `LLM_OLLAMA_MAX_TOKENS`      | integer \| undefined | (optional) |        |         |
 | `LLM_OLLAMA_TIMEOUT_MS`      | integer \| undefined | (optional) |        |         |
+| `LLM_OLLAMA_MAX_RETRIES`     | integer \| undefined | (optional) |        |         |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_OLLAMA_SUMMARY_API_KEY`). An application that gives options sets none of them.

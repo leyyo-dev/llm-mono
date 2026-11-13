@@ -1,7 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -208,7 +208,7 @@ describe('[3.1] Google Gemini', () => {
       },
     });
     expect(response.output).toEqual({ city: 'Paris' });
-    expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 6 });
+    expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 6, reasoningTokens: 2 });
     expect(response.model).toBe('gemini-2.5-flash-001');
     const request = received.at(-1);
     expect(request?.path).toMatch(/\/models\/gemini-2\.5-flash:generateContent$/);
@@ -452,5 +452,125 @@ describe('[3.1] Google Gemini', () => {
     vi.stubEnv('GOOGLE_GENAI_USE_VERTEXAI', 'true');
     await gemini.connect();
     expect(gemini.native.vertexai).toBe(false);
+  });
+
+  it('[3.1.10] images and files inline or by address; thinking with its thoughts', async () => {
+    const llm = await opened('media');
+    handler = (_request, response) => {
+      json(response, {
+        ...answerOf([{ text: 'Plan', thought: true }, { text: 'Done' }], 'STOP'),
+        usageMetadata: {
+          promptTokenCount: 9,
+          candidatesTokenCount: 1,
+          thoughtsTokenCount: 3,
+          cachedContentTokenCount: 4,
+        },
+      });
+    };
+    const response = await llm.chat({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'image', url: 'https://example.com/a.png', mediaType: 'image/png' },
+            { type: 'file', mediaType: 'application/pdf', data: 'JVBE' },
+            { type: 'file', mediaType: 'text/csv', url: 'gs://bucket/a.csv', name: 'a.csv' },
+          ],
+        },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'reasoning', text: 'Before' },
+            { type: 'text', text: 'Hm' },
+          ],
+        },
+        { role: 'user', content: 'Go on' },
+      ],
+      reasoning: { budgetTokens: 2048 },
+      promptCache: true,
+    });
+    expect(response.reasoning).toBe('Plan');
+    expect(response.text).toBe('Done');
+    expect(response.usage).toEqual({
+      inputTokens: 9,
+      outputTokens: 4,
+      cachedInputTokens: 4,
+      reasoningTokens: 3,
+    });
+    const body = received.at(-1)?.body ?? {};
+    expect((body['contents'] as unknown[]).slice(0, 2)).toEqual([
+      {
+        role: 'user',
+        parts: [
+          { fileData: { fileUri: 'https://example.com/a.png', mimeType: 'image/png' } },
+          { inlineData: { mimeType: 'application/pdf', data: 'JVBE' } },
+          {
+            fileData: { fileUri: 'gs://bucket/a.csv', mimeType: 'text/csv', displayName: 'a.csv' },
+          },
+        ],
+      },
+      { role: 'model', parts: [{ text: 'Hm' }] },
+    ]);
+    expect(body['generationConfig']).toMatchObject({
+      thinkingConfig: { includeThoughts: true, thinkingBudget: 2048 },
+    });
+    await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: { effort: 'low' } });
+    expect(received.at(-1)?.body['generationConfig']).toMatchObject({
+      thinkingConfig: { includeThoughts: true, thinkingLevel: 'LOW' },
+    });
+    await expect(
+      llm.chat({
+        messages: [{ role: 'user', content: [{ type: 'image', url: 'https://example.com/a' }] }],
+      }),
+    ).rejects.toThrow(DeveloperError);
+  });
+
+  it('[3.1.11] streams the thoughts as reasoning; maxRetries sets the attempts', async () => {
+    const llm = await opened('thoughts');
+    handler = (_request, response) => {
+      response.setHeader('content-type', 'text/event-stream');
+      for (const parts of [
+        [{ text: 'Pl', thought: true }],
+        [{ text: 'an', thought: true }],
+        [{ text: 'Ok' }],
+      ]) {
+        response.write(`data: ${JSON.stringify(answerOf(parts))}\n\n`);
+      }
+      response.end(`data: ${JSON.stringify(answerOf([], 'STOP'))}\n\n`);
+    };
+    const chunks: LlmChunk[] = [];
+    for await (const chunk of llm.stream({
+      messages: [{ role: 'user', content: 'Hi' }],
+      reasoning: {},
+    })) {
+      chunks.push(chunk);
+    }
+    expect(chunks.slice(0, 3)).toEqual([
+      { type: 'reasoning', text: 'Pl' },
+      { type: 'reasoning', text: 'an' },
+      { type: 'text', text: 'Ok' },
+    ]);
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'done',
+      response: { reasoning: 'Plan', text: 'Ok' },
+    });
+    const retrying = LlmGoogle.create('retrying')
+      .configure({ model: 'gemini-2.5-flash', apiKey: 'none', baseUrl: url, maxRetries: 2 })
+      .native({ httpOptions: { retryOptions: { initialDelay: 0.01, maxDelay: 0.02 } } })
+      .attach();
+    await retrying.connect();
+    let failures = 2;
+    handler = (_request, response) => {
+      if (failures-- > 0) {
+        json(response, { error: { code: 503, message: 'busy', status: 'UNAVAILABLE' } }, 503);
+      } else {
+        json(response, answerOf([{ text: 'Back' }], 'STOP'));
+      }
+    };
+    const count = received.length;
+    expect((await retrying.chat({ messages: [{ role: 'user', content: 'Hi' }] })).text).toBe(
+      'Back',
+    );
+    expect(received.length - count).toBe(3);
   });
 });

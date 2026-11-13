@@ -1,7 +1,7 @@
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmCancelledError,
@@ -11,6 +11,7 @@ import {
   LlmUnavailableError,
   llms,
   type LlmChatResponse,
+  type LlmChunk,
 } from '@leyyo/llm';
 import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
 import { LLM_OLLAMA_CONFIG, LlmOllama, ollama } from '@leyyo/llm-ollama';
@@ -101,6 +102,20 @@ describe('[3.1] Ollama', () => {
                 { id: 'call_x', function: { name: 'get_weather', arguments: { city: 'Rome' } } },
               ],
             },
+          });
+        } else if (name === 'thinker' && body['stream'] === true) {
+          response.setHeader('content-type', 'application/x-ndjson');
+          const chunk = (thinking: string, content: string, done: boolean): string =>
+            JSON.stringify({
+              ...chatAnswer(body),
+              message: { role: 'assistant', content, thinking },
+              done,
+            }) + '\n';
+          response.end(chunk('Hm', '', false) + chunk('', 'Ok', false) + chunk('', '', true));
+        } else if (name === 'thinker') {
+          json(response, 200, {
+            ...chatAnswer(body),
+            message: { role: 'assistant', content: 'Ok', thinking: 'Let me think' },
           });
         } else if (body['stream'] === true) {
           response.setHeader('content-type', 'application/x-ndjson');
@@ -297,7 +312,7 @@ describe('[3.1] Ollama', () => {
     for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Count' }] })) {
       if (chunk.type === 'text') {
         texts.push(chunk.text);
-      } else {
+      } else if (chunk.type === 'done') {
         done = chunk.response;
       }
     }
@@ -380,5 +395,53 @@ describe('[3.1] Ollama', () => {
     expect(sent.at(-1)?.get('authorization')).toBe('Bearer key-own');
     expect(sent.at(-1)?.get('x-team')).toBe('ai');
     expect(received.at(-1)?.path).toBe('/api/chat');
+  });
+
+  it('[3.1.10] reasoning is think; the thinking comes back as reasoning', async () => {
+    const llm = await opened('thinking', 'thinker');
+    const response = await llm.chat({
+      messages: [{ role: 'user', content: 'Hi' }],
+      reasoning: { effort: 'high' },
+      promptCache: true,
+    });
+    expect(received.at(-1)?.body['think']).toBe('high');
+    expect(response.reasoning).toBe('Let me think');
+    expect(response.text).toBe('Ok');
+    await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: {} });
+    expect(received.at(-1)?.body['think']).toBe(true);
+    const chunks: LlmChunk[] = [];
+    for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
+      chunks.push(chunk);
+    }
+    expect(chunks.slice(0, 2)).toEqual([
+      { type: 'reasoning', text: 'Hm' },
+      { type: 'text', text: 'Ok' },
+    ]);
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'done',
+      response: { reasoning: 'Hm', text: 'Ok' },
+    });
+    await expect(
+      llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: { budgetTokens: 2048 } }),
+    ).rejects.toThrow(DeveloperError);
+    await expect(
+      llm.chat({
+        messages: [
+          { role: 'user', content: [{ type: 'image', url: 'https://example.com/a.png' }] },
+        ],
+      }),
+    ).rejects.toThrow(DeveloperError);
+  });
+
+  it('[3.1.11] the library has no retries: maxRetries above 0 stops connect', async () => {
+    const llm = LlmOllama.create('retries')
+      .configure({ model: 'qwen', baseUrl: host, maxRetries: 2 })
+      .attach();
+    await expect(llm.connect()).rejects.toThrow(DeveloperError);
+    const none = LlmOllama.create('no-retries')
+      .configure({ model: 'qwen', baseUrl: host, maxRetries: 0 })
+      .attach();
+    await none.connect();
+    expect(none.isConnected).toBe(true);
   });
 });

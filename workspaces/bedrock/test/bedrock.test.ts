@@ -2,7 +2,7 @@ import { createServer, type IncomingHttpHeaders, type ServerHttp2Stream } from '
 import type { AddressInfo } from 'node:net';
 import { crc32 } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, envSource, type DeveloperError } from '@leyyo/core';
+import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -10,7 +10,9 @@ import {
   LlmRequestError,
   LlmUnavailableError,
   llms,
+  type LlmChatRequest,
   type LlmChatResponse,
+  type LlmChunk,
   type LlmTool,
 } from '@leyyo/llm';
 import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
@@ -88,6 +90,31 @@ const answer = (stream: ServerHttp2Stream, path: string, body: Record<string, un
     stream.end(JSON.stringify({ message: 'refused' }));
     return;
   }
+  if (op === 'converse-stream' && id.startsWith('anthropic.')) {
+    stream.respond({ ':status': 200, 'content-type': 'application/vnd.amazon.eventstream' });
+    stream.end(
+      Buffer.concat([
+        frameOf('messageStart', { role: 'assistant' }),
+        frameOf('contentBlockDelta', {
+          contentBlockIndex: 0,
+          delta: { reasoningContent: { text: 'Hm' } },
+        }),
+        frameOf('contentBlockDelta', {
+          contentBlockIndex: 0,
+          delta: { reasoningContent: { signature: 'sig-1' } },
+        }),
+        frameOf('contentBlockStop', { contentBlockIndex: 0 }),
+        frameOf('contentBlockDelta', { contentBlockIndex: 1, delta: { text: 'Ok' } }),
+        frameOf('contentBlockStop', { contentBlockIndex: 1 }),
+        frameOf('messageStop', { stopReason: 'end_turn' }),
+        frameOf('metadata', {
+          usage: { inputTokens: 2, outputTokens: 4, totalTokens: 9, cacheReadInputTokens: 3 },
+          metrics: { latencyMs: 1 },
+        }),
+      ]),
+    );
+    return;
+  }
   if (op === 'converse-stream') {
     stream.respond({ ':status': 200, 'content-type': 'application/vnd.amazon.eventstream' });
     stream.end(
@@ -128,6 +155,32 @@ const answer = (stream: ServerHttp2Stream, path: string, body: Record<string, un
       const text = typeof body['inputText'] === 'string' ? body['inputText'] : '';
       stream.end(JSON.stringify({ embedding: [text.length, 0.5], inputTextTokenCount: 2 }));
     }
+    return;
+  }
+  if (id.startsWith('anthropic.')) {
+    stream.end(
+      JSON.stringify({
+        output: {
+          message: {
+            role: 'assistant',
+            content: [
+              { reasoningContent: { reasoningText: { text: 'Think', signature: 'sig-1' } } },
+              { reasoningContent: { redactedContent: Buffer.from('enc').toString('base64') } },
+              { text: 'Done' },
+            ],
+          },
+        },
+        stopReason: 'end_turn',
+        usage: {
+          inputTokens: 2,
+          outputTokens: 3,
+          totalTokens: 10,
+          cacheReadInputTokens: 4,
+          cacheWriteInputTokens: 1,
+        },
+        metrics: { latencyMs: 1 },
+      }),
+    );
     return;
   }
   const toolConfig = body['toolConfig'] as { toolChoice?: unknown } | undefined;
@@ -425,7 +478,7 @@ describe('[3.1] Amazon Bedrock', () => {
     })) {
       if (chunk.type === 'text') {
         texts.push(chunk.text);
-      } else {
+      } else if (chunk.type === 'done') {
         done = chunk.response;
       }
     }
@@ -499,5 +552,139 @@ describe('[3.1] Amazon Bedrock', () => {
       (e: unknown) => e,
     );
     expect((error as DeveloperError).code).toBe('leyyo.llm.bedrock.partial-credentials');
+  });
+
+  it('[3.1.10] sends documents; refuses images by URL and documents of other types', async () => {
+    const llm = await opened('documents');
+    await llm.chat({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'Read' },
+            { type: 'file', mediaType: 'application/pdf', data: 'JVBE', name: 'report.v2.pdf' },
+            {
+              type: 'file',
+              mediaType: 'text/markdown',
+              data: Buffer.from('# A').toString('base64'),
+            },
+          ],
+        },
+      ],
+    });
+    expect(bodies.at(-1)?.['messages']).toEqual([
+      {
+        role: 'user',
+        content: [
+          { text: 'Read' },
+          { document: { format: 'pdf', name: 'report-v2-pdf', source: { bytes: 'JVBE' } } },
+          {
+            document: {
+              format: 'md',
+              name: 'document-3',
+              source: { bytes: Buffer.from('# A').toString('base64') },
+            },
+          },
+        ],
+      },
+    ]);
+    const refused = async (part: unknown): Promise<unknown> =>
+      llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest).then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+    expect(await refused({ type: 'image', url: 'https://example.com/a.png' })).toBeInstanceOf(
+      DeveloperError,
+    );
+    expect(
+      await refused({ type: 'file', mediaType: 'application/zip', data: 'UEs=' }),
+    ).toBeInstanceOf(DeveloperError);
+  });
+
+  it('[3.1.11] thinking of the Anthropic models, signed reasoning back, the cache points', async () => {
+    const llm = await opened('thinking', { model: 'anthropic.claude-x' }, { maxAttempts: 3 });
+    const response = await llm.chat({
+      system: 'Be short.',
+      messages: [
+        { role: 'user', content: 'Hi' },
+        { role: 'assistant', content: 'Hello' },
+        { role: 'user', content: 'Sure?' },
+      ],
+      tools: [WEATHER],
+      toolChoice: 'auto',
+      reasoning: { effort: 'low' },
+      promptCache: true,
+    });
+    expect(response).toMatchObject({
+      reasoning: 'Think',
+      text: 'Done',
+      usage: { inputTokens: 7, outputTokens: 3, cachedInputTokens: 4, cacheWriteTokens: 1 },
+    });
+    expect(response.message.content).toEqual([
+      { type: 'reasoning', text: 'Think', signature: 'sig-1' },
+      { type: 'reasoning', text: '', data: Buffer.from('enc').toString('base64') },
+      { type: 'text', text: 'Done' },
+    ]);
+    const body = bodies.at(-1) ?? {};
+    expect(body['additionalModelRequestFields']).toEqual({
+      thinking: { type: 'enabled', budget_tokens: 1024 },
+    });
+    expect(body['inferenceConfig']).toEqual({ maxTokens: 1024 + 4096 });
+    expect(body['system']).toEqual([{ text: 'Be short.' }, { cachePoint: { type: 'default' } }]);
+    expect((body['toolConfig'] as { tools: unknown[] }).tools.at(-1)).toEqual({
+      cachePoint: { type: 'default' },
+    });
+    expect((body['messages'] as { content: unknown[] }[])[1]?.content).toEqual([
+      { text: 'Hello' },
+      { cachePoint: { type: 'default' } },
+    ]);
+    await llm.chat({
+      messages: [
+        { role: 'user', content: 'Hi' },
+        response.message,
+        { role: 'user', content: 'Why?' },
+      ],
+      reasoning: { budgetTokens: 2000 },
+      maxTokens: 3000,
+    });
+    expect((bodies.at(-1)?.['messages'] as { content: unknown[] }[])[1]?.content).toEqual([
+      { reasoningContent: { reasoningText: { text: 'Think', signature: 'sig-1' } } },
+      { reasoningContent: { redactedContent: Buffer.from('enc').toString('base64') } },
+      { text: 'Done' },
+    ]);
+    expect(bodies.at(-1)?.['inferenceConfig']).toEqual({ maxTokens: 3000 });
+    const other = await opened('other-model');
+    await expect(
+      other.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: {} }),
+    ).rejects.toThrow(LlmRequestError);
+  });
+
+  it('[3.1.12] a stream gives the reasoning chunks; maxRetries is maxAttempts', async () => {
+    const llm = await opened('thinking-stream', { model: 'anthropic.claude-x' });
+    const chunks: LlmChunk[] = [];
+    for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
+      chunks.push(chunk);
+    }
+    expect(chunks.slice(0, 2)).toEqual([
+      { type: 'reasoning', text: 'Hm' },
+      { type: 'text', text: 'Ok' },
+    ]);
+    expect(chunks.at(-1)).toMatchObject({
+      type: 'done',
+      response: {
+        message: {
+          content: [
+            { type: 'reasoning', text: 'Hm', signature: 'sig-1' },
+            { type: 'text', text: 'Ok' },
+          ],
+        },
+        usage: { inputTokens: 5, outputTokens: 4, cachedInputTokens: 3 },
+      },
+    });
+    const retrying = LlmBedrock.create('retrying')
+      .configure({ model: 'm', region: 'us-east-1', endpoint: url, maxRetries: 4 })
+      .attach();
+    await retrying.connect();
+    expect(await retrying.native.config.maxAttempts()).toBe(5);
   });
 });

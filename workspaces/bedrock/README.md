@@ -56,6 +56,16 @@ credential provider into `.native({ credentials })`. `apiKey` is a Bedrock API k
 bearer token. Embeddings run on `InvokeModel` for Amazon Titan Text and Cohere Embed. `ping` makes
 no call to Bedrock: it resolves the credentials (or the token).
 
+Images go inline only. Files are Converse documents, inline: PDF, CSV, Word, Excel, HTML, text
+and Markdown, named after their `name` (letters, digits, spaces, `-`, `()`, `[]`; other
+characters become `-`) or `document-<n>`. `reasoning` is the extended thinking of the Anthropic
+models (`additionalModelRequestFields.thinking`, the budget of an effort when no `budgetTokens`
+is given, 4096 tokens of answer on top without `maxTokens`); on another model it is
+`LlmRequestError`. The reasoning of any model comes back signed as reasoning parts and goes back
+with the next chat. `promptCache` adds a `cachePoint` after the system prompt, the tools and the
+message before the last; the input tokens include those of the cache. `maxRetries` is
+`maxAttempts` minus one.
+
 ## Environment variables
 
 | Key                             | Type                 | Default    | Secret | Aliases                            |
@@ -70,5 +80,6 @@ no call to Bedrock: it resolves the credentials (or the token).
 | `LLM_BEDROCK_EMBEDDING_MODEL`   | text \| undefined    | (optional) |        |                                    |
 | `LLM_BEDROCK_MAX_TOKENS`        | integer \| undefined | (optional) |        |                                    |
 | `LLM_BEDROCK_TIMEOUT_MS`        | integer \| undefined | (optional) |        |                                    |
+| `LLM_BEDROCK_MAX_RETRIES`       | integer \| undefined | (optional) |        |                                    |
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_BEDROCK_SUMMARY_API_KEY`). An application that gives options sets none of them.

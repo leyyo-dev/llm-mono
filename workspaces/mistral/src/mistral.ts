@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Mistral, type SDKOptions } from '@mistralai/mistralai';
+import type { RetryConfig } from '@mistralai/mistralai/lib/retries';
 import type {
   ChatCompletionRequest,
   ContentChunk,
@@ -21,6 +22,7 @@ import {
   LlmRequestError,
   LlmSetup,
   LlmUnavailableError,
+  type LlmAssistantPart,
   type LlmDelta,
   type LlmEmbedded,
   type LlmEmbedding,
@@ -31,7 +33,6 @@ import {
   type LlmReply,
   type LlmHook,
   type LlmSettings,
-  type LlmTextPart,
   type LlmToolCallPart,
 } from '@leyyo/llm';
 import { LlmMistralConfig, type LlmMistralOptions } from './config/mistral.config.ts';
@@ -61,6 +62,10 @@ interface PendingCall {
 /** The id the SDK fills in for a tool call that came without one. */
 const MISSING_ID = 'null';
 
+/** The first wait of a retry, then doubled up to `RETRY_MAX_MS`. */
+const RETRY_FIRST_MS = 500;
+const RETRY_MAX_MS = 8000;
+
 const FINISHES: Readonly<Record<string, LlmFinish>> = {
   stop: 'stop',
   length: 'length',
@@ -77,10 +82,43 @@ const FINISHES: Readonly<Record<string, LlmFinish>> = {
  * sent as `any`; structured output is a `json_schema` response format with `schemaDefinition`;
  * tool call arguments may arrive as JSON text or as an object; tool call ids missing from an
  * answer are made up as 9 alphanumeric characters, the form Mistral takes back; thinking chunks
- * of reasoning models are left out of the text; `dimensions` of an embedding is sent as
+ * of reasoning models come back as reasoning, not text; `dimensions` of an embedding is sent as
  * `outputDimension`, which only some models take.
+ *
+ * Images go by URL or inline, PDFs as `document_url` chunks (an address, or the data as a data
+ * URL). `reasoning` is `reasoningEffort` (no budget). Mistral has no prompt cache to ask for.
+ * The SDK retries by time, not by count: `maxRetries` 0 turns it off, `n` gives a backoff from
+ * 0.5 s, doubled up to 8 s, that stops after the time of `n` waits, so about `n` retries.
  */
 export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
+  /**
+   *
+   */
+  override get hasImageUrls(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get fileTypes(): readonly string[] {
+    return ['application/pdf'];
+  }
+
+  /**
+   *
+   */
+  override get hasFileUrls(): boolean {
+    return true;
+  }
+
+  /**
+   *
+   */
+  override get hasReasoning(): boolean {
+    return true;
+  }
+
   private constructor(
     name: string,
     settings: LlmSettings<LlmMistralOptions, LlmMistralOptions>,
@@ -100,12 +138,39 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
   }
 
   protected open(): Promise<Mistral> {
-    const { apiKey, baseUrl } = this.resolved();
+    const { apiKey, baseUrl, maxRetries } = this.resolved();
     return Promise.resolve(
       new Mistral(
-        this.libraryOptionsOf<SDKOptions>({ apiKey, serverURL: baseUrl }, { apiKey: '' }),
+        this.libraryOptionsOf<SDKOptions>(
+          { apiKey, serverURL: baseUrl, retryConfig: this._retryOf(maxRetries) },
+          { apiKey: '' },
+        ),
       ),
     );
+  }
+
+  /** The retry of the SDK for a number of retries: none for 0, a backoff of about `n` waits. */
+  private _retryOf(maxRetries: number | undefined): RetryConfig | undefined {
+    if (maxRetries === undefined) {
+      return undefined;
+    }
+    if (maxRetries === 0) {
+      return { strategy: 'none' };
+    }
+    let elapsed = 0;
+    for (let index = 0; index < maxRetries; index++) {
+      elapsed += Math.min(RETRY_FIRST_MS * 2 ** index, RETRY_MAX_MS);
+    }
+    return {
+      strategy: 'backoff',
+      backoff: {
+        initialInterval: RETRY_FIRST_MS,
+        maxInterval: RETRY_MAX_MS,
+        exponent: 2,
+        maxElapsedTime: elapsed,
+      },
+      retryConnectionErrors: true,
+    };
   }
 
   protected shut(): Promise<void> {
@@ -121,7 +186,11 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
       signal: prompt.signal,
     });
     const choice = response.choices[0];
-    const content: (LlmTextPart | LlmToolCallPart)[] = [];
+    const content: LlmAssistantPart[] = [];
+    const thinking = this._thinkingOf(choice?.message?.content);
+    if (thinking !== '') {
+      content.push({ type: 'reasoning', text: thinking });
+    }
     const text = this._textOf(choice?.message?.content);
     if (text !== '') {
       content.push({ type: 'text', text });
@@ -147,6 +216,7 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
     );
     let model = prompt.model;
     let text = '';
+    let reasoning = '';
     let finish: string | null | undefined;
     let usage = { inputTokens: 0, outputTokens: 0 };
     const calls: PendingCall[] = [];
@@ -164,6 +234,11 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
         continue;
       }
       finish = choice.finishReason ?? finish;
+      const thought = this._thinkingOf(choice.delta.content);
+      if (thought !== '') {
+        reasoning += thought;
+        yield { type: 'reasoning', text: thought };
+      }
       const piece = this._textOf(choice.delta.content);
       if (piece !== '') {
         text += piece;
@@ -173,7 +248,8 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
         this._addDelta(calls, delta.index ?? position, delta);
       }
     }
-    const content: (LlmTextPart | LlmToolCallPart)[] = [
+    const content: LlmAssistantPart[] = [
+      ...(reasoning === '' ? [] : [{ type: 'reasoning', text: reasoning } as const]),
       ...(text === '' ? [] : [{ type: 'text', text } as const]),
       ...calls
         .filter((c) => c.name !== '')
@@ -257,6 +333,9 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
               },
             },
           }),
+      ...(prompt.reasoning === undefined
+        ? {}
+        : { reasoningEffort: prompt.reasoning.effort ?? 'medium' }),
     };
   }
 
@@ -267,11 +346,23 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
         return [
           {
             role: 'user',
-            content: message.content.map((p): ContentChunk =>
-              p.type === 'text'
-                ? { type: 'text', text: p.text }
-                : { type: 'image_url', imageUrl: `data:${p.mediaType};base64,${p.data}` },
-            ),
+            content: message.content.map((p): ContentChunk => {
+              switch (p.type) {
+                case 'text':
+                  return { type: 'text', text: p.text };
+                case 'image':
+                  return {
+                    type: 'image_url',
+                    imageUrl: p.url ?? `data:${p.mediaType};base64,${p.data}`,
+                  };
+                case 'file':
+                  return {
+                    type: 'document_url',
+                    documentUrl: p.url ?? `data:${p.mediaType};base64,${p.data}`,
+                    ...(p.name === undefined ? {} : { documentName: p.name }),
+                  };
+              }
+            }),
           },
         ];
       case 'assistant': {
@@ -334,6 +425,17 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
     }
     return (content ?? [])
       .map((c) => (c.type === 'text' && 'text' in c && typeof c.text === 'string' ? c.text : ''))
+      .join('');
+  }
+
+  /** The thinking of a message content: the text of its thinking chunks joined. */
+  private _thinkingOf(content: string | readonly ContentChunk[] | null | undefined): string {
+    if (typeof content === 'string') {
+      return '';
+    }
+    return (content ?? [])
+      .flatMap((c) => (c.type === 'thinking' ? c.thinking : []))
+      .map((t) => (t.type === 'text' ? t.text : ''))
       .join('');
   }
 
