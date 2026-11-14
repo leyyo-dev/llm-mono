@@ -10,6 +10,7 @@ import {
 } from '@langchain/core/messages';
 import { tool } from '@langchain/core/tools';
 import { DeveloperError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   LlmCancelledError,
   LlmMemory,
@@ -180,13 +181,13 @@ describe('[2.1] chat model', () => {
 
   it('[2.1.7] lets the errors of the LLM through unchanged', async () => {
     const unknown = new LeyyoChatModel({ llm: 'mem', model: 'unknown' });
-    expect(await unknown.invoke('hi').catch((e: unknown) => e)).toBeInstanceOf(LlmRequestError);
+    expect(await testTool.rejectionOf(unknown.invoke('hi'))).toBeInstanceOf(LlmRequestError);
     const streamed = async (): Promise<void> => {
       for await (const chunk of await unknown.stream('hi')) {
         expect(chunk).toBeUndefined();
       }
     };
-    expect(await streamed().catch((e: unknown) => e)).toBeInstanceOf(LlmRequestError);
+    expect(await testTool.rejectionOf(streamed())).toBeInstanceOf(LlmRequestError);
   });
 
   it('[2.1.8] refuses what a Leyyo request has no place for', async () => {
@@ -424,11 +425,9 @@ describe('[2.2] embeddings', () => {
 
   it('[2.2.2] lets the errors of the LLM through unchanged', async () => {
     const embeddings = new LeyyoEmbeddings({ llm: 'mem', model: 'unknown' });
-    expect(await embeddings.embedQuery('x').catch((e: unknown) => e)).toBeInstanceOf(
-      LlmRequestError,
-    );
+    expect(await testTool.rejectionOf(embeddings.embedQuery('x'))).toBeInstanceOf(LlmRequestError);
     const empty = new LeyyoEmbeddings({ llm: 'mem' });
-    expect(await empty.embedQuery('').catch((e: unknown) => e)).toBeInstanceOf(DeveloperError);
+    expect(await testTool.rejectionOf(empty.embedQuery(''))).toBeInstanceOf(DeveloperError);
   });
 });
 
@@ -445,15 +444,15 @@ describe('[2.3] cancellation', () => {
         controller.abort();
       }
     };
-    const error = await streamed().catch((e: unknown) => e);
+    const error = await testTool.rejectionOf(streamed());
     expect(pieces).toEqual(['one ']);
     expect((error as { readonly name?: unknown }).name).toBe('AbortError');
     expect(stream.mock.calls[0]?.[0].signal?.aborted).toBe(true);
     const aborted = new AbortController();
     aborted.abort();
-    const direct = await model
-      ._generate([new HumanMessage('hi')], { signal: aborted.signal })
-      .catch((e: unknown) => e);
+    const direct = await testTool.rejectionOf(
+      model._generate([new HumanMessage('hi')], { signal: aborted.signal }),
+    );
     expect(direct).toBeInstanceOf(LlmCancelledError);
   });
 });

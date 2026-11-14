@@ -257,9 +257,7 @@ non-critical health check, `llm-<name>` (`ping()`), and `llmMetrics` measures:
 ## Testing
 
 `@leyyo/llm/testing` exports `llmSuite(file, { attach, unknownModel?, gaps? })`, the shared suite
-every driver runs, and `llmEnvOf(prefix)`, the keys of a driver's tests from its own environment
-variables (`llmEnvOf('LLM_OPENAI')` gives `{ apiKey, model, ... }` of `LLM_OPENAI_API_KEY`,
-`LLM_OPENAI_MODEL`, ...). A driver's suite runs only when its keys are set. `fakeLlmServer(handler)`
-starts a local server in place of a provider's API for the tests without an account: it keeps
-every request (`method`, `path`, `headers`, the JSON `body`) in `requests` and hands it to the
-handler.
+every driver runs. A driver's tests read their keys with `testTool.envOf('LLM_OPENAI')` of
+`@leyyo/core/testing` (`{ apiKey, model, ... }` of `LLM_OPENAI_API_KEY`, `LLM_OPENAI_MODEL`, ...),
+and a driver's suite runs only when its keys are set. The tests without an account answer in place
+of a provider's API with `testKit.httpServer(handler)` of `@leyyo/test`.

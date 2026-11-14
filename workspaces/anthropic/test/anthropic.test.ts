@@ -12,7 +12,9 @@ import {
   type LlmChatResponse,
   type LlmChunk,
 } from '@leyyo/llm';
-import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { llmSuite } from '@leyyo/llm/testing';
+import { testTool } from '@leyyo/core/testing';
+import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
 import {
   anthropic,
   LLM_ANTHROPIC_CONFIG,
@@ -20,8 +22,12 @@ import {
   LlmAnthropicConfig,
 } from '@leyyo/llm-anthropic';
 
+/** The JSON body of a request of the fake provider; `{}` without one. */
+const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
+  (request?.body ?? {}) as Record<string, unknown>;
+
 // Runs against Anthropic when LLM_ANTHROPIC_API_KEY is set; skipped otherwise.
-const env = llmEnvOf('LLM_ANTHROPIC');
+const env = testTool.envOf('LLM_ANTHROPIC');
 
 describe.skipIf(env['apiKey'] === undefined)('[2] the shared suite on Anthropic', () => {
   llmSuite(2, {
@@ -54,13 +60,13 @@ describe('[3.1] Anthropic', () => {
   let reply: Record<string, unknown> = {};
   let events: Record<string, unknown>[] = [];
   let status = 200;
-  let server: FakeLlmServer;
+  let server: TestHttpServer;
   let url = '';
 
   beforeAll(async () => {
-    server = await fakeLlmServer((request, response) => {
-      paths.push(`${request.method} ${request.path}`);
-      const parsed = request.body;
+    server = await testKit.httpServer((request, response) => {
+      paths.push(`${request.method} ${request.url}`);
+      const parsed = bodyOf(request);
       bodies.push(parsed);
       if (status !== 200) {
         response.statusCode = status;
@@ -68,7 +74,7 @@ describe('[3.1] Anthropic', () => {
         response.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'x' } }));
         return;
       }
-      if (request.path.startsWith('/v1/models')) {
+      if (request.url.startsWith('/v1/models')) {
         response.setHeader('content-type', 'application/json');
         response.end(JSON.stringify({ data: [], has_more: false, first_id: null, last_id: null }));
         return;
@@ -149,10 +155,7 @@ describe('[3.1] Anthropic', () => {
     await llm.ping();
     expect(paths.at(-1)).toBe('GET /v1/models?limit=1');
     expect(llm.hasEmbeddings).toBe(false);
-    const error = await llm.embed({ model: 'x', inputs: ['a'] }).then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(llm.embed({ model: 'x', inputs: ['a'] }));
     expect((error as DeveloperError).code).toBe('leyyo.llm.no-embeddings');
     await llm.close();
   });
@@ -616,16 +619,13 @@ describe('[3.1] Anthropic', () => {
     const llm = await connected('audio');
     expect(llm.audioTypes).toEqual([]);
     const count = paths.length;
-    const error = await llm
-      .chat({
+    const error = await testTool.rejectionOf(
+      llm.chat({
         messages: [
           { role: 'user', content: [{ type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' }] },
         ],
-      })
-      .then(
-        () => undefined,
-        (e: unknown) => e,
-      );
+      }),
+    );
     expect((error as DeveloperError).code).toBe('leyyo.llm.not-supported');
     expect(paths.length).toBe(count);
   });

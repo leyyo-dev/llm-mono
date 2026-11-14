@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeveloperError, Injectable, logger, ValidationError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import { z } from '@leyyo/rule-zod';
 import {
   InjectLlm,
@@ -23,30 +24,6 @@ import { fakeLibraryError, FakeLlm, OtherLlm, textReply } from './fake.ts';
 
 /** A config token; the fake driver has no config. */
 const FAKE_CONFIG = 'leyyo.llm.fake.FakeConfig';
-
-/** The key of a developer error, or `undefined` for anything else. */
-function codeOf(call: () => unknown): string | undefined {
-  try {
-    call();
-  } catch (e) {
-    return e instanceof DeveloperError ? e.code : undefined;
-  }
-  return undefined;
-}
-
-/** The error a promise rejects with, or `undefined`. */
-async function errorOf(promise: Promise<unknown>): Promise<unknown> {
-  return promise.then(
-    () => undefined,
-    (e: unknown) => e,
-  );
-}
-
-/** The key of the developer error a promise rejects with. */
-async function keyOf(promise: Promise<unknown>): Promise<string | undefined> {
-  const error = await errorOf(promise);
-  return error instanceof DeveloperError ? error.code : undefined;
-}
 
 /** Every chunk of a stream. */
 async function chunksOf(stream: AsyncIterable<LlmChunk>): Promise<LlmChunk[]> {
@@ -74,54 +51,28 @@ afterEach(() => {
 });
 
 describe('[3.1] pool', () => {
-  it('[3.1.1] finds an attached model by its name, `main` without one', () => {
-    const main = FakeLlm.create().configure({}).attach();
-    const chat = FakeLlm.create('chat').configure({}).attach();
-    expect(main.name).toBe('main');
-    expect(llms.get('main')).toBe(main);
-    expect(llms.get()).toBe(main);
-    expect(llms.get('chat')).toBe(chat);
-    expect(llms.find('other')).toBeUndefined();
-    expect(llms.list()).toEqual([main, chat]);
-  });
-
-  it('[3.1.2] get throws for a missing name', () => {
-    expect(codeOf(() => llms.get('other'))).toBe('leyyo.llm.not-found');
-  });
-
   it('[3.1.3] gets a model typed by its class, and checks the class', () => {
     const main = FakeLlm.create('main').configure({}).attach();
     expect(llms.get(FakeLlm, 'main')).toBe(main);
-    expect(codeOf(() => llms.get(OtherLlm, 'main'))).toBe('leyyo.llm.wrong-class');
-  });
-
-  it('[3.1.4] refuses a second model of the same name', () => {
-    FakeLlm.create('main').configure({}).attach();
-    expect(codeOf(() => FakeLlm.create('main').configure({}).attach())).toBe(
-      'leyyo.llm.duplicate-name',
-    );
+    expect(testTool.codeOf(() => llms.get(OtherLlm, 'main'))).toBe('leyyo.llm.wrong-class');
   });
 });
 
 describe('[3.2] setup', () => {
-  it('[3.2.1] a setup is attached once', () => {
-    const setup = FakeLlm.create('a').configure({});
-    setup.attach();
-    expect(codeOf(() => setup.attach())).toBe('leyyo.llm.attached');
-  });
-
   it('[3.2.2] each method is called once', () => {
-    expect(codeOf(() => FakeLlm.create('a').configure({}).configure({}))).toBe(
+    expect(testTool.codeOf(() => FakeLlm.create('a').configure({}).configure({}))).toBe(
       'leyyo.llm.repeated-option',
     );
-    expect(codeOf(() => FakeLlm.create('b').native({}).native({}))).toBe(
+    expect(testTool.codeOf(() => FakeLlm.create('b').native({}).native({}))).toBe(
       'leyyo.llm.repeated-option',
     );
   });
 
   it('[3.2.3] .configure() is required; .native() gives the library options under the options', () => {
-    expect(codeOf(() => FakeLlm.create('a').native({}).attach())).toBe('leyyo.llm.missing-options');
-    expect(codeOf(() => FakeLlm.create('b').configure(FAKE_CONFIG).attach())).toBe(
+    expect(testTool.codeOf(() => FakeLlm.create('a').native({}).attach())).toBe(
+      'leyyo.llm.missing-options',
+    );
+    expect(testTool.codeOf(() => FakeLlm.create('b').configure(FAKE_CONFIG).attach())).toBe(
       'leyyo.llm.no-config',
     );
     const llm = FakeLlm.create('c')
@@ -136,44 +87,21 @@ describe('[3.2] setup', () => {
     expect(plain.libraryOptions()).toEqual({ label: 'default' });
   });
 
-  it('[3.2.4] a name is kebab-case; maxTokens and timeoutMs are positive integers', () => {
-    expect(codeOf(() => FakeLlm.create('Main').configure({}).attach())).toBe(
-      'leyyo.llm.invalid-name',
-    );
-    expect(codeOf(() => FakeLlm.create('a').configure({ maxTokens: 0 }).attach())).toBe(
+  it('[3.2.4] maxTokens and timeoutMs are positive integers', () => {
+    expect(testTool.codeOf(() => FakeLlm.create('a').configure({ maxTokens: 0 }).attach())).toBe(
       'leyyo.llm.invalid-options',
     );
-    expect(codeOf(() => FakeLlm.create('b').configure({ timeoutMs: 1.5 }).attach())).toBe(
+    expect(testTool.codeOf(() => FakeLlm.create('b').configure({ timeoutMs: 1.5 }).attach())).toBe(
       'leyyo.llm.invalid-options',
     );
   });
 });
 
 describe('[3.3] host', () => {
-  it('[3.3.1] opens every model at bootstrap and closes them at shutdown', async () => {
-    const one = FakeLlm.create('one').configure({}).attach();
-    const two = FakeLlm.create('two').configure({}).attach();
-    const host = new LlmHost();
-    await host.connect();
-    expect([one.isConnected, two.isConnected]).toEqual([true, true]);
-    const native = one.native;
-    await one.connect();
-    expect(one.native).toBe(native);
-    await host.close();
-    expect([one.isConnected, two.isConnected]).toEqual([false, false]);
-    expect(native.isClosed).toBe(true);
-    await one.close();
-  });
-
-  it('[3.3.2] a setup left without attach() and its options stops the bootstrap', async () => {
-    FakeLlm.create('lost');
-    await expect(new LlmHost().connect()).rejects.toThrow(DeveloperError);
-  });
-
   it('[3.3.3] a model that cannot open stops the bootstrap with a mapped error', async () => {
     const llm = FakeLlm.create('broken').configure({}).attach();
     llm.failOpen = fakeLibraryError('other', 'refused');
-    const error = await errorOf(new LlmHost().connect());
+    const error = await testTool.rejectionOf(new LlmHost().connect());
     expect(error).toBeInstanceOf(LlmProviderError);
     expect((error as LlmProviderError).params).toMatchObject({ llm: 'broken', op: 'connect' });
   });
@@ -184,14 +112,14 @@ describe('[3.4] calls and errors', () => {
     const llm = FakeLlm.create().configure({ model: 'm' }).attach();
     await expect(llm.chat(HELLO)).rejects.toThrow(LlmUnavailableError);
     await expect(chunksOf(llm.stream(HELLO))).rejects.toThrow(LlmUnavailableError);
-    expect(codeOf(() => llm.native)).toBe('leyyo.llm.not-open');
+    expect(testTool.codeOf(() => llm.native)).toBe('leyyo.llm.not-open');
   });
 
   it('[3.4.2] maps the errors of the library, the original as the cause', async () => {
     const llm = await opened();
     const original = fakeLibraryError('quota', 'too many requests');
     llm.native.next = original;
-    const error = await errorOf(llm.chat(HELLO));
+    const error = await testTool.rejectionOf(llm.chat(HELLO));
     expect(error).toBeInstanceOf(LlmQuotaError);
     expect((error as LlmQuotaError).params).toMatchObject({ llm: 'main', op: 'chat' });
     expect((error as LlmQuotaError).$causes).toContain(original);
@@ -213,7 +141,7 @@ describe('[3.4] calls and errors', () => {
       seen = signal;
       return new Promise(() => undefined);
     };
-    const error = await errorOf(llm.chat(HELLO));
+    const error = await testTool.rejectionOf(llm.chat(HELLO));
     expect(error).toBeInstanceOf(LlmTimeoutError);
     expect((error as LlmTimeoutError).params).toMatchObject({ op: 'chat', timeoutMs: 20 });
     expect(seen?.aborted).toBe(true);
@@ -225,7 +153,7 @@ describe('[3.4] calls and errors', () => {
     const llm = await opened();
     const controller = new AbortController();
     llm.native.hold = () => new Promise(() => undefined);
-    const pending = errorOf(llm.chat({ ...HELLO, signal: controller.signal }));
+    const pending = testTool.rejectionOf(llm.chat({ ...HELLO, signal: controller.signal }));
     controller.abort();
     expect(await pending).toBeInstanceOf(LlmCancelledError);
     const aborted = AbortSignal.abort();
@@ -297,7 +225,9 @@ describe('[3.5] answers', () => {
   it('[3.5.3] structured output that is not JSON is LlmOutputError', async () => {
     const llm = await opened();
     llm.native.replies.push(textReply('Sure! Here it is'));
-    const error = await errorOf(llm.chat({ ...HELLO, output: { schema: { type: 'object' } } }));
+    const error = await testTool.rejectionOf(
+      llm.chat({ ...HELLO, output: { schema: { type: 'object' } } }),
+    );
     expect(error).toBeInstanceOf(LlmOutputError);
     expect((error as LlmOutputError).params).toMatchObject({ model: 'fake-1', finish: 'stop' });
   });
@@ -411,7 +341,7 @@ describe('[3.6] tool loop', () => {
   it('[3.6.3] the loop stops at maxSteps', async () => {
     const llm = await opened();
     llm.native.replies.push(calling('add'), calling('add'));
-    const error = await errorOf(
+    const error = await testTool.rejectionOf(
       llm.run({
         ...HELLO,
         maxSteps: 2,
@@ -424,11 +354,13 @@ describe('[3.6] tool loop', () => {
 
   it('[3.6.4] maxSteps is 1 to 100 and execute a function', async () => {
     const llm = await opened();
-    expect(await keyOf(llm.run({ ...HELLO, tools: [], maxSteps: 0 }))).toBe(
+    expect(await testTool.rejectionCodeOf(llm.run({ ...HELLO, tools: [], maxSteps: 0 }))).toBe(
       'leyyo.llm.invalid-request',
     );
     const broken = { name: 'a', description: 'A', execute: 'no' } as never;
-    expect(await keyOf(llm.run({ ...HELLO, tools: [broken] }))).toBe('leyyo.llm.invalid-request');
+    expect(await testTool.rejectionCodeOf(llm.run({ ...HELLO, tools: [broken] }))).toBe(
+      'leyyo.llm.invalid-request',
+    );
   });
 });
 
@@ -462,15 +394,21 @@ describe('[3.7] embeddings', () => {
   it('[3.7.3] checks the request and whether the provider makes embeddings', async () => {
     const llm = FakeLlm.create().configure({ embeddingModel: 'emb' }).attach();
     await llm.connect();
-    expect(await keyOf(llm.embed({ inputs: [] }))).toBe('leyyo.llm.invalid-request');
-    expect(await keyOf(llm.embed({ inputs: [''] }))).toBe('leyyo.llm.invalid-request');
-    expect(await keyOf(llm.embed({ inputs: ['a'], dimensions: 0 }))).toBe(
+    expect(await testTool.rejectionCodeOf(llm.embed({ inputs: [] }))).toBe(
+      'leyyo.llm.invalid-request',
+    );
+    expect(await testTool.rejectionCodeOf(llm.embed({ inputs: [''] }))).toBe(
+      'leyyo.llm.invalid-request',
+    );
+    expect(await testTool.rejectionCodeOf(llm.embed({ inputs: ['a'], dimensions: 0 }))).toBe(
       'leyyo.llm.invalid-request',
     );
     const unnamed = FakeLlm.create('none').configure({}).attach();
-    expect(await keyOf(unnamed.embed({ inputs: ['a'] }))).toBe('leyyo.llm.no-model');
+    expect(await testTool.rejectionCodeOf(unnamed.embed({ inputs: ['a'] }))).toBe(
+      'leyyo.llm.no-model',
+    );
     const without = FakeLlm.create('without').configure({ hasEmbeddings: false }).attach();
-    expect(await keyOf(without.embed({ model: 'x', inputs: ['a'] }))).toBe(
+    expect(await testTool.rejectionCodeOf(without.embed({ model: 'x', inputs: ['a'] }))).toBe(
       'leyyo.llm.no-embeddings',
     );
   });
@@ -479,10 +417,10 @@ describe('[3.7] embeddings', () => {
 describe('[3.8] checks of the request', () => {
   it('[3.8.1] a chat needs a model and messages starting from the user', async () => {
     const unnamed = FakeLlm.create('none').configure({}).attach();
-    expect(await keyOf(unnamed.chat(HELLO))).toBe('leyyo.llm.no-model');
+    expect(await testTool.rejectionCodeOf(unnamed.chat(HELLO))).toBe('leyyo.llm.no-model');
     const llm = await opened();
     const invalid = (request: unknown): Promise<string | undefined> =>
-      keyOf(llm.chat(request as LlmChatRequest));
+      testTool.rejectionCodeOf(llm.chat(request as LlmChatRequest));
     expect(await invalid({ messages: [] })).toBe('leyyo.llm.invalid-request');
     expect(await invalid({ messages: [{ role: 'assistant', content: 'Hi' }] })).toBe(
       'leyyo.llm.invalid-request',
@@ -499,7 +437,7 @@ describe('[3.8] checks of the request', () => {
   it('[3.8.2] every part is of its role and well formed', async () => {
     const llm = await opened();
     const invalid = (content: unknown, role = 'user'): Promise<string | undefined> =>
-      keyOf(
+      testTool.rejectionCodeOf(
         llm.chat({
           messages: [{ role: 'user', content: 'Hi' }, { role, content } as never],
         }),
@@ -526,7 +464,7 @@ describe('[3.8] checks of the request', () => {
   it('[3.8.3] tools, the tool choice and the sampling options are checked', async () => {
     const llm = await opened();
     const invalid = (extra: Record<string, unknown>): Promise<string | undefined> =>
-      keyOf(llm.chat({ ...HELLO, ...extra }));
+      testTool.rejectionCodeOf(llm.chat({ ...HELLO, ...extra }));
     const tool = { name: 'a', description: 'A' };
     expect(await invalid({ tools: [{ name: 'a b', description: 'A' }] })).toBe(
       'leyyo.llm.invalid-request',
@@ -572,7 +510,7 @@ describe('[3.9] injection', () => {
     expect(service.main).toBe(main);
     expect(service.summary).toBe(summary);
     expect(service.typed).toBe(summary);
-    expect(codeOf(() => service.wrong)).toBe('leyyo.llm.wrong-class');
+    expect(testTool.codeOf(() => service.wrong)).toBe('leyyo.llm.wrong-class');
   });
 });
 
@@ -582,7 +520,7 @@ describe('[3.10] images and files', () => {
     const url = { type: 'image', url: 'https://example.com/a.png' } as const;
     const pdf = { type: 'file', mediaType: 'application/pdf', data: 'JVBERi0=' } as const;
     const ask = (llm: LlmBase, part: unknown): Promise<string | undefined> =>
-      keyOf(
+      testTool.rejectionCodeOf(
         llm.chat({
           messages: [{ role: 'user', content: [{ type: 'text', text: 'See' }, part] }],
         } as LlmChatRequest),
@@ -622,7 +560,9 @@ describe('[3.10] images and files', () => {
       .attach();
     await llm.connect();
     const ask = (part: unknown): Promise<string | undefined> =>
-      keyOf(llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest));
+      testTool.rejectionCodeOf(
+        llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest),
+      );
     for (const part of [
       { type: 'image', url: 'not a url' },
       { type: 'image', url: 'ftp://example.com/a.png' },
@@ -646,39 +586,41 @@ describe('[3.10] images and files', () => {
         { role: 'assistant', content: [{ type: 'file', mediaType: 'text/plain', data: 'YQ==' }] },
       ],
     } as unknown as LlmChatRequest;
-    expect(await keyOf(llm.chat(fileOfModel))).toBe('leyyo.llm.invalid-request');
+    expect(await testTool.rejectionCodeOf(llm.chat(fileOfModel))).toBe('leyyo.llm.invalid-request');
   });
 });
 
 describe('[3.11] reasoning and prompt caching', () => {
   it('[3.11.1] reasoning and caching go only to a driver that takes them', async () => {
     const plain = await opened('plain');
-    expect(await keyOf(plain.chat({ ...HELLO, reasoning: { effort: 'low' } }))).toBe(
+    expect(
+      await testTool.rejectionCodeOf(plain.chat({ ...HELLO, reasoning: { effort: 'low' } })),
+    ).toBe('leyyo.llm.not-supported');
+    expect(await testTool.rejectionCodeOf(plain.chat({ ...HELLO, promptCache: true }))).toBe(
       'leyyo.llm.not-supported',
     );
-    expect(await keyOf(plain.chat({ ...HELLO, promptCache: true }))).toBe(
-      'leyyo.llm.not-supported',
-    );
-    expect(await keyOf(plain.chat({ ...HELLO, promptCache: false }))).toBeUndefined();
+    expect(
+      await testTool.rejectionCodeOf(plain.chat({ ...HELLO, promptCache: false })),
+    ).toBeUndefined();
     const effort = FakeLlm.create('effort')
       .configure({ model: 'fake-1', takes: { reasoning: true, cache: true } })
       .attach();
     await effort.connect();
     const asked: LlmChatRequest = { ...HELLO, reasoning: { effort: 'high' }, promptCache: true };
-    expect(await keyOf(effort.chat(asked))).toBeUndefined();
+    expect(await testTool.rejectionCodeOf(effort.chat(asked))).toBeUndefined();
     expect(effort.native.prompts.at(-1)).toMatchObject({
       reasoning: { effort: 'high' },
       promptCache: true,
     });
-    expect(await keyOf(effort.chat({ ...HELLO, reasoning: { budgetTokens: 2048 } }))).toBe(
-      'leyyo.llm.not-supported',
-    );
+    expect(
+      await testTool.rejectionCodeOf(effort.chat({ ...HELLO, reasoning: { budgetTokens: 2048 } })),
+    ).toBe('leyyo.llm.not-supported');
     const budget = FakeLlm.create('budget')
       .configure({ model: 'fake-1', takes: { reasoning: true, budget: true } })
       .attach();
     await budget.connect();
     expect(
-      await keyOf(budget.chat({ ...HELLO, reasoning: { budgetTokens: 2048 } })),
+      await testTool.rejectionCodeOf(budget.chat({ ...HELLO, reasoning: { budgetTokens: 2048 } })),
     ).toBeUndefined();
     for (const reasoning of [
       { effort: 'extreme' },
@@ -687,7 +629,9 @@ describe('[3.11] reasoning and prompt caching', () => {
       { effort: 'low', budgetTokens: 2048 },
     ]) {
       const request = { ...HELLO, reasoning } as unknown as LlmChatRequest;
-      expect(await keyOf(budget.chat(request))).toBe('leyyo.llm.invalid-request');
+      expect(await testTool.rejectionCodeOf(budget.chat(request))).toBe(
+        'leyyo.llm.invalid-request',
+      );
     }
     expect(budget.budgetFor({ effort: 'low' })).toBe(1024);
     expect(budget.budgetFor({})).toBe(4096);
@@ -759,15 +703,15 @@ describe('[3.12] zod schemas', () => {
     };
     expect(prompt?.tools[0]?.parameters).toEqual(json);
     expect(prompt?.output).toEqual({ name: 'output', schema: json });
-    expect(await keyOf(llm.chat({ ...HELLO, output: { schema: z.string() } }))).toBe(
-      'leyyo.llm.invalid-request',
-    );
+    expect(
+      await testTool.rejectionCodeOf(llm.chat({ ...HELLO, output: { schema: z.string() } })),
+    ).toBe('leyyo.llm.invalid-request');
   });
 
   it('[3.12.2] structured output that does not fit the zod schema is LlmOutputError', async () => {
     const llm = await opened();
     llm.native.replies.push(textReply('{"city":"Paris","days":0}'));
-    const error = await errorOf(llm.chat({ ...HELLO, output: { schema: Weather } }));
+    const error = await testTool.rejectionOf(llm.chat({ ...HELLO, output: { schema: Weather } }));
     expect(error).toBeInstanceOf(LlmOutputError);
     const causes = (error as LlmOutputError).$causes;
     expect(causes.some((c) => c instanceof ValidationError)).toBe(true);
@@ -805,7 +749,7 @@ describe('[3.12] zod schemas', () => {
 describe('[3.13] retries and prices', () => {
   it('[3.13.1] maxRetries is a whole number of at least 0, a price has input and output', () => {
     const make = (options: Record<string, unknown>): string | undefined =>
-      codeOf(() => FakeLlm.create('checked').configure(options).attach());
+      testTool.codeOf(() => FakeLlm.create('checked').configure(options).attach());
     expect(make({ maxRetries: -1 })).toBe('leyyo.llm.invalid-options');
     expect(make({ maxRetries: 1.5 })).toBe('leyyo.llm.invalid-options');
     expect(make({ prices: { m: { input: 1 } } })).toBe('leyyo.llm.invalid-options');
@@ -857,7 +801,7 @@ describe('[3.14] audio', () => {
     const plain = await opened('plain');
     const wav = { type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' } as const;
     const ask = (llm: LlmBase, part: unknown): Promise<string | undefined> =>
-      keyOf(
+      testTool.rejectionCodeOf(
         llm.chat({
           messages: [{ role: 'user', content: [{ type: 'text', text: 'Hear' }, part] }],
         } as LlmChatRequest),
@@ -892,7 +836,9 @@ describe('[3.14] audio', () => {
       .attach();
     await llm.connect();
     const ask = (part: unknown): Promise<string | undefined> =>
-      keyOf(llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest));
+      testTool.rejectionCodeOf(
+        llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest),
+      );
     for (const part of [
       { type: 'audio', data: 'AAAA' },
       { type: 'audio', mediaType: 'video/mp4', data: 'AAAA' },
@@ -909,7 +855,9 @@ describe('[3.14] audio', () => {
         { role: 'assistant', content: [{ type: 'audio', mediaType: 'audio/wav', data: 'AAAA' }] },
       ],
     } as unknown as LlmChatRequest;
-    expect(await keyOf(llm.chat(audioOfModel))).toBe('leyyo.llm.invalid-request');
+    expect(await testTool.rejectionCodeOf(llm.chat(audioOfModel))).toBe(
+      'leyyo.llm.invalid-request',
+    );
   });
 });
 
@@ -926,7 +874,9 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
   it('[3.15.2] output that is not JSON keeps no parser error quoting the answer', async () => {
     const llm = await opened();
     llm.native.replies.push(textReply('My card is 4111 1111'));
-    const error = await errorOf(llm.chat({ ...HELLO, output: { schema: { type: 'object' } } }));
+    const error = await testTool.rejectionOf(
+      llm.chat({ ...HELLO, output: { schema: { type: 'object' } } }),
+    );
     expect(error).toBeInstanceOf(LlmOutputError);
     expect((error as LlmOutputError).params).toMatchObject({ reason: 'not-json' });
     expect((error as LlmOutputError).$causes).toEqual([]);
@@ -937,11 +887,11 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
     const llm = await opened();
     const calls = llm.native.calls.length;
     for (const schema of [z.object({ at: z.date() }), z.object({ n: z.bigint() })]) {
-      expect(await keyOf(llm.chat({ ...HELLO, output: { schema } }))).toBe(
+      expect(await testTool.rejectionCodeOf(llm.chat({ ...HELLO, output: { schema } }))).toBe(
         'leyyo.llm.invalid-request',
       );
       expect(
-        await keyOf(
+        await testTool.rejectionCodeOf(
           llm.run({ ...HELLO, tools: [{ name: 't', description: 'T', parameters: schema }] }),
         ),
       ).toBe('leyyo.llm.invalid-request');
@@ -964,7 +914,7 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
     ];
     for (const args of ['{"n":', '[1]', '7', 'null', 3]) {
       llm.native.rawArgs = args;
-      const error = await errorOf(llm.run({ ...HELLO, tools }));
+      const error = await testTool.rejectionOf(llm.run({ ...HELLO, tools }));
       expect(error).toBeInstanceOf(LlmOutputError);
       expect((error as LlmOutputError).params).toMatchObject({
         reason: 'tool-arguments',

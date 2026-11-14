@@ -12,13 +12,14 @@ import {
   llms,
   type LlmChunk,
 } from '@leyyo/llm';
+import { llmSuite } from '@leyyo/llm/testing';
+import { testTool } from '@leyyo/core/testing';
 import {
-  type FakeLlmHandler,
-  fakeLlmServer,
-  type FakeLlmServer,
-  llmEnvOf,
-  llmSuite,
-} from '@leyyo/llm/testing';
+  testKit,
+  type TestHttpRequest,
+  type TestHttpHandler,
+  type TestHttpServer,
+} from '@leyyo/test';
 import {
   ConnectionError,
   InvalidRequestError,
@@ -26,8 +27,12 @@ import {
 } from '@mistralai/mistralai/models/errors';
 import { LLM_MISTRAL_CONFIG, LlmMistral, LlmMistralConfig, mistral } from '@leyyo/llm-mistral';
 
+/** The JSON body of a request of the fake provider; `{}` without one. */
+const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
+  (request?.body ?? {}) as Record<string, unknown>;
+
 // Runs against Mistral when LLM_MISTRAL_API_KEY is set; skipped otherwise.
-const env = llmEnvOf('LLM_MISTRAL');
+const env = testTool.envOf('LLM_MISTRAL');
 const apiKey = env['apiKey'];
 const model = env['model'] ?? 'mistral-small-latest';
 const embeddingModel = env['embeddingModel'] ?? 'mistral-embed';
@@ -56,16 +61,14 @@ const completion = (message: Record<string, unknown>, finishReason: string): unk
 });
 
 describe('[3.1] Mistral', () => {
-  let handler: FakeLlmHandler = (_request, response) => {
+  let handler: TestHttpHandler = (_request, response) => {
     json(response, completion({ content: 'Hello' }, 'stop'));
   };
-  let server: FakeLlmServer;
+  let server: TestHttpServer;
   let url = '';
 
   beforeAll(async () => {
-    server = await fakeLlmServer((request, response) => {
-      handler(request, response);
-    });
+    server = await testKit.httpServer((request, response) => handler(request, response));
     url = server.url;
   });
 
@@ -189,8 +192,8 @@ describe('[3.1] Mistral', () => {
     expect(response.output).toEqual({ city: 'Paris' });
     expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 4 });
     expect(response.model).toBe('mistral-small-2506');
-    const body = server.requests.at(-1)?.body;
-    expect(server.requests.at(-1)?.path).toBe('/v1/chat/completions');
+    const body = bodyOf(server.requests.at(-1));
+    expect(server.requests.at(-1)?.url).toBe('/v1/chat/completions');
     expect(body).toMatchObject({
       model: 'mistral-small-latest',
       max_tokens: 50,
@@ -217,7 +220,7 @@ describe('[3.1] Mistral', () => {
         },
       ],
     });
-    expect(body?.['messages']).toMatchObject([
+    expect(body['messages']).toMatchObject([
       { role: 'system', content: 'Be exact.' },
       {
         role: 'user',
@@ -250,17 +253,17 @@ describe('[3.1] Mistral', () => {
     const tools = [{ name: 'get_weather', description: 'The weather' }];
     const messages = [{ role: 'user' as const, content: 'Hi' }];
     await llm.chat({ messages, tools, toolChoice: { name: 'get_weather' } });
-    expect(server.requests.at(-1)?.body['tool_choice']).toEqual({
+    expect(bodyOf(server.requests.at(-1))['tool_choice']).toEqual({
       type: 'function',
       function: { name: 'get_weather' },
     });
     await llm.chat({ messages, tools, toolChoice: 'none' });
-    expect(server.requests.at(-1)?.body['tool_choice']).toBe('none');
+    expect(bodyOf(server.requests.at(-1))['tool_choice']).toBe('none');
     await llm.chat({ messages, tools });
-    expect(server.requests.at(-1)?.body['tool_choice']).toBe('auto');
+    expect(bodyOf(server.requests.at(-1))['tool_choice']).toBe('auto');
     await llm.chat({ messages });
-    expect(server.requests.at(-1)?.body['tools']).toBeUndefined();
-    expect(server.requests.at(-1)?.body['response_format']).toBeUndefined();
+    expect(bodyOf(server.requests.at(-1))['tools']).toBeUndefined();
+    expect(bodyOf(server.requests.at(-1))['response_format']).toBeUndefined();
   });
 
   it('[3.1.6] maps the answer: tool calls with string, object or no arguments, text chunks, finishes', async () => {
@@ -324,7 +327,7 @@ describe('[3.1] Mistral', () => {
   it('[3.1.7] streams text, tool calls and the usage', async () => {
     const llm = await opened('stream');
     handler = (request, response) => {
-      expect(request.body['stream']).toBe(true);
+      expect(bodyOf(request)['stream']).toBe(true);
       response.setHeader('content-type', 'text/event-stream');
       const chunk = (
         delta: Record<string, unknown>,
@@ -464,7 +467,7 @@ describe('[3.1] Mistral', () => {
     });
     expect(response.reasoning).toBe('Weigh it');
     expect(response.text).toBe('Done');
-    const body = server.requests.at(-1)?.body ?? {};
+    const body = bodyOf(server.requests.at(-1));
     expect(body['messages']).toEqual([
       {
         role: 'user',
@@ -533,7 +536,7 @@ describe('[3.1] Mistral', () => {
       ],
     });
     expect(response.text).toBe('Heard');
-    expect(server.requests.at(-1)?.body['messages']).toEqual([
+    expect(bodyOf(server.requests.at(-1))['messages']).toEqual([
       {
         role: 'user',
         content: [

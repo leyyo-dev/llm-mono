@@ -14,12 +14,18 @@ import {
   type LlmChunk,
   LlmTimeoutError,
 } from '@leyyo/llm';
-import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { llmSuite } from '@leyyo/llm/testing';
+import { testTool } from '@leyyo/core/testing';
+import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
 import { LLM_OLLAMA_CONFIG, LlmOllama, LlmOllamaConfig, ollama } from '@leyyo/llm-ollama';
+
+/** The JSON body of a request of the fake provider; `{}` without one. */
+const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
+  (request?.body ?? {}) as Record<string, unknown>;
 
 // Runs against a server when LLM_OLLAMA_BASE_URL is set (`http://localhost:11434` of my-ollama);
 // skipped otherwise.
-const env = llmEnvOf('LLM_OLLAMA');
+const env = testTool.envOf('LLM_OLLAMA');
 const url = env['baseUrl'];
 const model = env['model'] ?? 'qwen2.5:1.5b';
 const embeddingModel = env['embeddingModel'] ?? 'all-minilm';
@@ -33,7 +39,7 @@ describe.skipIf(url === undefined)('[2] the shared suite on Ollama', () => {
 
 describe('[3.1] Ollama', () => {
   const closed: string[] = [];
-  let server: FakeLlmServer;
+  let server: TestHttpServer;
   let host = '';
 
   const json = (response: ServerResponse, status: number, body: unknown): void => {
@@ -53,9 +59,9 @@ describe('[3.1] Ollama', () => {
   });
 
   beforeAll(async () => {
-    server = await fakeLlmServer((request, response) => {
-      const path = request.path;
-      const body = request.body;
+    server = await testKit.httpServer((request, response) => {
+      const path = request.url;
+      const body = bodyOf(request);
       const name = body['model'];
       if (path === '/api/tags') {
         json(response, 200, { models: [] });
@@ -193,7 +199,7 @@ describe('[3.1] Ollama', () => {
   it('[3.1.3] sends the messages, options, schema and forced tools; reads the answer', async () => {
     const llm = await opened('request');
     await llm.ping();
-    expect(server.requests.at(-1)?.path).toBe('/api/tags');
+    expect(server.requests.at(-1)?.url).toBe('/api/tags');
     const weather = { name: 'get_weather', description: 'The weather of a city' };
     const response = await llm.chat({
       system: 'Be exact.',
@@ -237,15 +243,15 @@ describe('[3.1] Ollama', () => {
     expect(response.output).toEqual({ city: 'Paris' });
     expect(response.finish).toBe('stop');
     expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 4 });
-    const body = server.requests.at(-1)?.body;
-    expect(server.requests.at(-1)?.path).toBe('/api/chat');
+    const body = bodyOf(server.requests.at(-1));
+    expect(server.requests.at(-1)?.url).toBe('/api/chat');
     expect(body).toMatchObject({
       model: 'qwen',
       stream: false,
       format: { type: 'object', properties: { city: { type: 'string' } } },
       options: { num_predict: 20, temperature: 0.5, top_p: 0.9, stop: ['END'] },
     });
-    expect(body?.['messages']).toEqual([
+    expect(body['messages']).toEqual([
       { role: 'system', content: 'Be exact.\n\nYou must answer by calling one of the tools.' },
       { role: 'user', content: 'Look', images: ['aGk='] },
       {
@@ -256,7 +262,7 @@ describe('[3.1] Ollama', () => {
       { role: 'tool', tool_name: 'get_weather', content: 'Sunny' },
       { role: 'tool', tool_name: 'get_weather', content: 'Error: down' },
     ]);
-    expect(body?.['tools']).toEqual([
+    expect(body['tools']).toEqual([
       {
         type: 'function',
         function: {
@@ -275,19 +281,19 @@ describe('[3.1] Ollama', () => {
       { name: 'get_time', description: 'The time' },
     ];
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], tools, toolChoice: 'none' });
-    expect(server.requests.at(-1)?.body['tools']).toBeUndefined();
-    expect(server.requests.at(-1)?.body['options']).toBeUndefined();
+    expect(bodyOf(server.requests.at(-1))['tools']).toBeUndefined();
+    expect(bodyOf(server.requests.at(-1))['options']).toBeUndefined();
     const response = await llm.chat({
       model: 'tools',
       messages: [{ role: 'user', content: 'Hi' }],
       tools,
       toolChoice: { name: 'get_weather' },
     });
-    const body = server.requests.at(-1)?.body;
-    expect(
-      (body?.['tools'] as { function: { name: string } }[]).map((t) => t.function.name),
-    ).toEqual(['get_weather']);
-    expect((body?.['messages'] as { content: string }[])[0]?.content).toBe(
+    const body = bodyOf(server.requests.at(-1));
+    expect((body['tools'] as { function: { name: string } }[]).map((t) => t.function.name)).toEqual(
+      ['get_weather'],
+    );
+    expect((body['messages'] as { content: string }[])[0]?.content).toBe(
       'You must answer by calling the tool get_weather.',
     );
     expect(response.finish).toBe('tool-calls');
@@ -313,7 +319,7 @@ describe('[3.1] Ollama', () => {
         done = chunk.response;
       }
     }
-    expect(server.requests.at(-1)?.body['stream']).toBe(true);
+    expect(bodyOf(server.requests.at(-1))['stream']).toBe(true);
     expect(texts).toEqual(['one ', 'two']);
     expect(done?.text).toBe('one two');
     expect(done?.finish).toBe('length');
@@ -399,7 +405,7 @@ describe('[3.1] Ollama', () => {
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
     expect(sent.at(-1)?.get('authorization')).toBe('Bearer key-own');
     expect(sent.at(-1)?.get('x-team')).toBe('ai');
-    expect(server.requests.at(-1)?.path).toBe('/api/chat');
+    expect(server.requests.at(-1)?.url).toBe('/api/chat');
   });
 
   it('[3.1.10] reasoning is think; the thinking comes back as reasoning', async () => {
@@ -409,11 +415,11 @@ describe('[3.1] Ollama', () => {
       reasoning: { effort: 'high' },
       promptCache: true,
     });
-    expect(server.requests.at(-1)?.body['think']).toBe('high');
+    expect(bodyOf(server.requests.at(-1))['think']).toBe('high');
     expect(response.reasoning).toBe('Let me think');
     expect(response.text).toBe('Ok');
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: {} });
-    expect(server.requests.at(-1)?.body['think']).toBe(true);
+    expect(bodyOf(server.requests.at(-1))['think']).toBe(true);
     const chunks: LlmChunk[] = [];
     for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
       chunks.push(chunk);

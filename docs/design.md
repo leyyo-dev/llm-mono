@@ -230,8 +230,8 @@ in `native.prompts`. The shared suite runs on it.
 `@leyyo/llm/testing` exports `llmSuite(file, { attach, unknownModel?, gaps? })`: ping, a chat, a
 cut answer, a stream, a tool call, the tool loop, structured output, embeddings, an unknown model,
 a cancelled call, a closed model, a zod tool in `run` and zod structured output. Every driver runs it when its own keys are set (`dsr.7.1`;
-`llmEnvOf('LLM_OPENAI')`), skipped otherwise, and has offline tests on a fake HTTP server of its
-API.
+`testTool.envOf('LLM_OPENAI')` of `@leyyo/core/testing`), skipped otherwise, and has offline tests
+on a fake HTTP server of its API (`testKit.httpServer` of `@leyyo/test`).
 
 ## 9. Decisions
 

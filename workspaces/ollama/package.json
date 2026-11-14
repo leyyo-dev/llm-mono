@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-ollama",
-  "version": "4.1.13",
+  "version": "4.1.14",
   "description": "The Ollama driver of the Leyyo LLM base, on ollama: local and self-hosted models",
   "keywords": [
     "leyyo",
@@ -59,7 +59,7 @@
     "@leyyo/llm": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.188",
+    "@leyyo/core": "^4.1.221",
     "@leyyo/llm": "*"
   },
   "dependencies": {

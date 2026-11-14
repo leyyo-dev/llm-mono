@@ -8,13 +8,10 @@ import {
 } from '@leyyo/core';
 import { LlmUnavailableError } from './errors.ts';
 import { llmMetrics } from './metrics.ts';
-import { llms, type LlmPoolImpl } from './pool.ts';
+import { healthChecks, llms, type LlmPoolImpl } from './pool.ts';
 
 // The pool with the methods the package uses itself.
 const modelPool = llms as LlmPoolImpl;
-
-// Names of the health checks registered so far; a check is registered once per process.
-const checked = new Set<string>();
 
 /**
  * Puts the LLM connections into the lifecycle: they open at bootstrap and close at shutdown.
@@ -65,14 +62,14 @@ export class LlmHost {
     llmMetrics.attach(infra.metrics);
     for (const connection of modelPool.list()) {
       const name = `llm-${connection.name}`;
-      if (!checked.has(name)) {
+      if (!healthChecks.has(name)) {
         infra.health.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        checked.add(name);
+        healthChecks.add(name);
       }
     }
   }

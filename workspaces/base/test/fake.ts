@@ -1,3 +1,4 @@
+import type { HookSet } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmBase,
@@ -10,6 +11,7 @@ import {
   type LlmEmbedded,
   type LlmEmbedding,
   type LlmErrorClass,
+  type LlmHook,
   type LlmPrompt,
   type LlmReasoning,
   type LlmReply,
@@ -100,7 +102,7 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
   static create(name?: string): FakeSetup {
     return new FakeSetup(
       name,
-      (settings, n, library) => new FakeLlm(n, settings, library),
+      (settings, n, library, hooks) => new FakeLlm(n, settings, library, hooks),
       undefined,
     );
   }
@@ -109,8 +111,9 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
     name: string,
     settings: LlmSettings<FakeOptions, FakeOptions>,
     library: FakeLibraryOptions | undefined,
+    hooks?: HookSet<LlmHook>,
   ) {
-    super('fake', name, settings, library);
+    super('fake', name, settings, library, hooks);
     this.hasEmbeddings = ('options' in settings ? settings.options.hasEmbeddings : true) ?? true;
   }
 

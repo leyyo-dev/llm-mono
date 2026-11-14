@@ -16,7 +16,8 @@ import {
   type LlmChunk,
   type LlmTool,
 } from '@leyyo/llm';
-import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { llmSuite } from '@leyyo/llm/testing';
+import { testTool } from '@leyyo/core/testing';
 import {
   bedrock,
   LLM_BEDROCK_CONFIG,
@@ -28,7 +29,7 @@ import {
 // Runs against Bedrock when LLM_BEDROCK_REGION is set, with the credentials of
 // LLM_BEDROCK_ACCESS_KEY_ID and _SECRET_ACCESS_KEY or of the AWS SDK's default chain; skipped
 // otherwise.
-const env = llmEnvOf('LLM_BEDROCK');
+const env = testTool.envOf('LLM_BEDROCK');
 
 describe.skipIf(env['region'] === undefined)('[2] the shared suite on Amazon Bedrock', () => {
   llmSuite(2, {
@@ -550,10 +551,7 @@ describe('[3.1] Amazon Bedrock', () => {
     const partial = LlmBedrock.create('partial')
       .configure({ region: 'us-east-1', accessKeyId: 'AKIDTEST' })
       .attach();
-    const error = await partial.connect().then(
-      () => undefined,
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(partial.connect());
     expect((error as DeveloperError).code).toBe('leyyo.llm.bedrock.partial-credentials');
   });
 
@@ -592,9 +590,8 @@ describe('[3.1] Amazon Bedrock', () => {
       },
     ]);
     const refused = async (part: unknown): Promise<unknown> =>
-      llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest).then(
-        () => undefined,
-        (e: unknown) => e,
+      testTool.rejectionOf(
+        llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest),
       );
     expect(await refused({ type: 'image', url: 'https://example.com/a.png' })).toBeInstanceOf(
       DeveloperError,
@@ -717,9 +714,8 @@ describe('[3.1] Amazon Bedrock', () => {
       },
     ]);
     const refused = async (part: unknown): Promise<unknown> =>
-      llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest).then(
-        () => undefined,
-        (e: unknown) => e,
+      testTool.rejectionOf(
+        llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest),
       );
     expect(
       await refused({ type: 'audio', mediaType: 'audio/mpeg', url: 'https://example.com/a.mp3' }),

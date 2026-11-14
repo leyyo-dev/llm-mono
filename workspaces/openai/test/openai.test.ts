@@ -19,7 +19,9 @@ import {
   llms,
   type LlmChunk,
 } from '@leyyo/llm';
-import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { llmSuite } from '@leyyo/llm/testing';
+import { testTool } from '@leyyo/core/testing';
+import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
 import {
   LLM_OPENAI_CONFIG,
   LlmOpenai,
@@ -31,9 +33,13 @@ import {
 } from '@leyyo/llm-openai';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
+/** The JSON body of a request of the fake provider; `{}` without one. */
+const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
+  (request?.body ?? {}) as Record<string, unknown>;
+
 // Runs against OpenAI when LLM_OPENAI_API_KEY is set, or against a compatible server when
 // LLM_OPENAI_BASE_URL is (`http://localhost:11434/v1` of my-ollama); skipped otherwise.
-const env = llmEnvOf('LLM_OPENAI');
+const env = testTool.envOf('LLM_OPENAI');
 
 describe.skipIf(env['apiKey'] === undefined && env['baseUrl'] === undefined)(
   '[2] the shared suite on OpenAI',
@@ -153,7 +159,7 @@ describe('[3.1] OpenAI', () => {
     llms.hook({ opened: (e) => void opened.push(e) });
     const llm = LlmOpenai.create('hooked').configure({ model: 'm', apiKey: 'sk-secret' }).attach();
     await llm.connect();
-    await new Promise((resolve) => setImmediate(resolve));
+    await testTool.flush();
     expect(opened[0]).toMatchObject({ area: 'llm', tech: 'openai', given: 'options' });
     expect(opened[0]?.fields['model']).toBe('m');
     expect(JSON.stringify(opened[0])).not.toContain('sk-secret');
@@ -165,14 +171,14 @@ describe('[3.2] the Chat Completions API', () => {
   /** What the fake server answers next, by path; a function gets the request body. */
   const answers = new Map<string, (body: Record<string, unknown>) => string>();
   const bodies: Record<string, unknown>[] = [];
-  let server: FakeLlmServer;
+  let server: TestHttpServer;
   let url = '';
 
   beforeAll(async () => {
-    server = await fakeLlmServer((request, response) => {
-      const parsed = request.body;
+    server = await testKit.httpServer((request, response) => {
+      const parsed = bodyOf(request);
       bodies.push(parsed);
-      const answer = answers.get(request.path);
+      const answer = answers.get(request.url);
       const isStream = parsed['stream'] === true;
       response.setHeader('content-type', isStream ? 'text/event-stream' : 'application/json');
       response.end(answer?.(parsed) ?? '{}');
@@ -995,14 +1001,14 @@ describe('[3.3] en texts', () => {
 describe('[3.4] refusals, strict schemas and errors', () => {
   const answers = new Map<string, () => string>();
   const bodies: Record<string, unknown>[] = [];
-  let server: FakeLlmServer;
+  let server: TestHttpServer;
   let url = '';
 
   beforeAll(async () => {
-    server = await fakeLlmServer((request, response) => {
-      const parsed = request.body;
+    server = await testKit.httpServer((request, response) => {
+      const parsed = bodyOf(request);
       bodies.push(parsed);
-      const path = request.path.replace(/^\/v1/, '');
+      const path = request.url.replace(/^\/v1/, '');
       const answer = answers.get(path)?.() ?? '{}';
       response.setHeader(
         'content-type',

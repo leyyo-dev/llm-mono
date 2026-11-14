@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, envSource, registry, Sealed } from '@leyyo/core';
 import { LlmProviderError, llms } from '@leyyo/llm';
-import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { llmSuite } from '@leyyo/llm/testing';
+import { testTool } from '@leyyo/core/testing';
+import { testKit, type TestHttpServer } from '@leyyo/test';
 import {
   LLM_AZURE_OPENAI_CONFIG,
   LlmAzureOpenai,
@@ -12,7 +14,7 @@ import { LlmOpenai, openai } from '@leyyo/llm-openai';
 // Runs against an Azure OpenAI resource when LLM_AZURE_OPENAI_ENDPOINT and _API_KEY are set, with
 // LLM_AZURE_OPENAI_API_VERSION and the deployments in _MODEL and _EMBEDDING_MODEL; skipped
 // otherwise.
-const env = llmEnvOf('LLM_AZURE_OPENAI');
+const env = testTool.envOf('LLM_AZURE_OPENAI');
 
 describe.skipIf(env['endpoint'] === undefined || env['apiKey'] === undefined)(
   '[2] the shared suite on Azure OpenAI',
@@ -34,13 +36,13 @@ describe.skipIf(env['endpoint'] === undefined || env['apiKey'] === undefined)(
 
 describe('[3.1] Azure OpenAI', () => {
   const requests: { url: string; apiKey: string | undefined }[] = [];
-  let server: FakeLlmServer;
+  let server: TestHttpServer;
   let url = '';
 
   beforeAll(async () => {
-    server = await fakeLlmServer((request, response) => {
+    server = await testKit.httpServer((request, response) => {
       requests.push({
-        url: request.path,
+        url: request.url,
         apiKey: request.headers['api-key'] as string | undefined,
       });
       response.setHeader('content-type', 'application/json');

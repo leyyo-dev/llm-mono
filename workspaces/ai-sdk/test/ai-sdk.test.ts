@@ -5,6 +5,7 @@ import type {
   LanguageModelV4ToolResultOutput,
 } from '@ai-sdk/provider';
 import { DeveloperError } from '@leyyo/core';
+import { testTool } from '@leyyo/core/testing';
 import {
   LlmCancelledError,
   LlmMemory,
@@ -202,21 +203,23 @@ describe('[2.1] language model', () => {
   });
 
   it('[2.1.7] lets the errors of the LLM through unchanged', async () => {
-    const error = await generateText({
-      model: new LeyyoLanguageModel({ llm: 'mem', model: 'unknown' }),
-      prompt: 'hi',
-      maxRetries: 0,
-    }).catch((e: unknown) => e);
+    const error = await testTool.rejectionOf(
+      generateText({
+        model: new LeyyoLanguageModel({ llm: 'mem', model: 'unknown' }),
+        prompt: 'hi',
+        maxRetries: 0,
+      }),
+    );
     expect(error).toBeInstanceOf(LlmRequestError);
     const controller = new AbortController();
     controller.abort();
     const model = new LeyyoLanguageModel({ llm: 'mem' });
-    const cancelled = await model
-      .doGenerate({
+    const cancelled = await testTool.rejectionOf(
+      model.doGenerate({
         prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
         abortSignal: controller.signal,
-      })
-      .catch((e: unknown) => e);
+      }),
+    );
     expect(cancelled).toBeInstanceOf(LlmCancelledError);
   });
 
@@ -292,7 +295,7 @@ describe('[2.1] language model', () => {
   it('[2.1.9] fails the stream call before the first piece, and later as an error part', async () => {
     const model = new LeyyoLanguageModel({ llm: 'mem', model: 'unknown' });
     const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
-    const error = await model.doStream({ prompt: [user] }).catch((e: unknown) => e);
+    const error = await testTool.rejectionOf(model.doStream({ prompt: [user] }));
     expect(error).toBeInstanceOf(LlmRequestError);
     const ok = new LeyyoLanguageModel({ llm: 'mem' });
     const { stream } = await ok.doStream({ prompt: [user] });
@@ -695,13 +698,11 @@ describe('[2.2] embedding model', () => {
     const result = await model.doEmbed({ values: ['a b'], dimensions: 4 });
     expect(result.embeddings[0]).toHaveLength(4);
     const unknown = new LeyyoEmbeddingModel({ llm: 'mem', model: 'unknown' });
-    const error = await embed({ model: unknown, value: 'x', maxRetries: 0 }).catch(
-      (e: unknown) => e,
-    );
+    const error = await testTool.rejectionOf(embed({ model: unknown, value: 'x', maxRetries: 0 }));
     expect(error).toBeInstanceOf(LlmRequestError);
-    const refused = await model
-      .doEmbed({ values: ['a'], providerOptions: { leyyo: { x: 1 } } })
-      .catch((e: unknown) => e);
+    const refused = await testTool.rejectionOf(
+      model.doEmbed({ values: ['a'], providerOptions: { leyyo: { x: 1 } } }),
+    );
     expect((refused as DeveloperError).code).toBe('leyyo.llm.ai-sdk.unsupported');
   });
 });

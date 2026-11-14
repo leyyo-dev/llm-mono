@@ -1,12 +1,18 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import { LlmUnavailableError, llms } from '@leyyo/llm';
-import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { llmSuite } from '@leyyo/llm/testing';
+import { testTool } from '@leyyo/core/testing';
+import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
 import { LLM_QWEN_CONFIG, LlmQwen, LlmQwenConfig } from '@leyyo/llm-qwen';
+
+/** The JSON body of a request of the fake provider; `{}` without one. */
+const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
+  (request?.body ?? {}) as Record<string, unknown>;
 
 // Runs against Model Studio when LLM_QWEN_API_KEY is set (with LLM_QWEN_REGION for a key of
 // mainland China); skipped otherwise.
-const env = llmEnvOf('LLM_QWEN');
+const env = testTool.envOf('LLM_QWEN');
 
 describe.skipIf(env['apiKey'] === undefined)('[2] the shared suite on Qwen', () => {
   llmSuite(2, {
@@ -24,12 +30,12 @@ describe.skipIf(env['apiKey'] === undefined)('[2] the shared suite on Qwen', () 
 
 describe('[3.1] Qwen', () => {
   const bodies: Record<string, unknown>[] = [];
-  let server: FakeLlmServer;
+  let server: TestHttpServer;
   let url = '';
 
   beforeAll(async () => {
-    server = await fakeLlmServer((request, response) => {
-      bodies.push(request.body);
+    server = await testKit.httpServer((request, response) => {
+      bodies.push(bodyOf(request));
       response.setHeader('content-type', 'application/json');
       response.end(
         JSON.stringify({
