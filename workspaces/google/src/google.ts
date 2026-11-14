@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import {
   ApiError,
   FunctionCallingConfigMode,
@@ -17,8 +18,6 @@ import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmBase,
-  LlmQuotaError,
-  LlmRequestError,
   LlmSetup,
   LlmUnavailableError,
   type LlmAssistantPart,
@@ -78,9 +77,6 @@ const AUDIO_TYPES: readonly string[] = [
 /** The prefix of the call ids the driver makes; they are never sent to Gemini. */
 const OWN_ID = 'leyyo-call-';
 
-/** The most thought signatures kept for the calls of earlier answers. */
-const MAX_SIGNATURES = 1000;
-
 /**
  * The signature Gemini takes for a call whose own signature is unknown (a chat begun elsewhere):
  * it skips the check of the signature.
@@ -136,9 +132,10 @@ interface FinishState {
  * tool); `required` is the `ANY` mode of function calling, `{ name }` `ANY` with that one
  * function allowed; structured output is `responseMimeType: 'application/json'` with
  * `responseJsonSchema`. Gemini gives no call id on older models, so the driver makes one
- * (`leyyo-call-<n>`) and never sends it back. Thinking models sign their function calls; the
- * model keeps the signatures of the latest calls by id and sends them back with the calls, and a
- * call it has none for gets Gemini's skip signature. The output tokens include the thinking
+ * (`leyyo-call-<uuid>`) and never sends it back. Thinking models sign their function calls; the
+ * signature travels in the tool call part (`signature`) of the answer's message and goes back
+ * with the call, so any process can continue the chat; a call without one gets Gemini's skip
+ * signature. The output tokens include the thinking
  * tokens. Embeddings have no token count on the Gemini API (`inputTokens` is 0).
  *
  * Images, files (PDFs, text) and recordings (WAV, MP3, AIFF, AAC, OGG, FLAC) go inline
@@ -149,61 +146,42 @@ interface FinishState {
  * `maxRetries` is the retry of the client's `httpOptions` (`attempts` one more).
  */
 export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
-  private readonly _signatures = new Map<string, string>();
-  private _callCount = 0;
-
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasImageUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get fileTypes(): readonly string[] {
     return ['application/pdf', 'text/*'];
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasFileUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get audioTypes(): readonly string[] {
     return AUDIO_TYPES;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasAudioUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoning(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoningBudget(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasPromptCache(): boolean {
     return true;
   }
@@ -251,7 +229,6 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
   }
 
   protected shut(): Promise<void> {
-    this._signatures.clear();
     return Promise.resolve();
   }
 
@@ -332,16 +309,10 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
 
   /** The error class of an HTTP status; the Gemini API refuses a wrong key with 400. */
   private _statusClassOf(status: number, message: string): LlmErrorClass | undefined {
-    if (status === 401 || status === 403 || /API_KEY_INVALID|API key not valid/.test(message)) {
+    if (/API_KEY_INVALID|API key not valid/.test(message)) {
       return LlmAuthenticationError;
     }
-    if (status === 429) {
-      return LlmQuotaError;
-    }
-    if (status === 400 || status === 404 || status === 413 || status === 422) {
-      return LlmRequestError;
-    }
-    return status === 408 || status >= 500 ? LlmUnavailableError : undefined;
+    return this.statusClassOf(status);
   }
 
   /** Whether `fetch` failed to reach the server: `fetch failed` or a network error code. */
@@ -478,8 +449,7 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
               return [{ text: p.text }];
             }
             // Only the first call of an answer carries a signature when calls run in parallel.
-            const signature =
-              this._signatures.get(p.id) ?? (isFirstCall ? SKIP_SIGNATURE : undefined);
+            const signature = p.signature ?? (isFirstCall ? SKIP_SIGNATURE : undefined);
             isFirstCall = false;
             return [
               {
@@ -520,19 +490,8 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
     for (const part of response.candidates?.[0]?.content?.parts ?? []) {
       const call = part.functionCall;
       if (call !== undefined) {
-        const id =
-          call.id !== undefined && call.id !== ''
-            ? call.id
-            : `${OWN_ID}${String(++this._callCount)}`;
-        if (part.thoughtSignature !== undefined) {
-          this._keepSignature(id, part.thoughtSignature);
-        }
-        content.push({
-          type: 'tool-call',
-          id,
-          name: call.name ?? '',
-          input: call.args ?? {},
-        });
+        const id = call.id !== undefined && call.id !== '' ? call.id : `${OWN_ID}${randomUUID()}`;
+        content.push(this.toolCallOf(id, call.name ?? '', call.args, part.thoughtSignature));
       } else if (part.text !== undefined && part.text !== '') {
         const type = part.thought === true ? 'reasoning' : 'text';
         deltas.push({ type, text: part.text });
@@ -545,17 +504,6 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
       }
     }
     return deltas;
-  }
-
-  /** Keeps the signature of a call, forgetting the oldest beyond `MAX_SIGNATURES`. */
-  private _keepSignature(id: string, signature: string): void {
-    this._signatures.set(id, signature);
-    if (this._signatures.size > MAX_SIGNATURES) {
-      const oldest = this._signatures.keys().next();
-      if (oldest.done !== true) {
-        this._signatures.delete(oldest.value);
-      }
-    }
   }
 
   /** What an answer, or a chunk of it after the ones before, says about why it stopped. */

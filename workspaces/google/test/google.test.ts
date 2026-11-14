@@ -1,5 +1,4 @@
-import { createServer, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
@@ -10,8 +9,15 @@ import {
   LlmUnavailableError,
   llms,
   type LlmChunk,
+  LlmTimeoutError,
 } from '@leyyo/llm';
-import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import {
+  type FakeLlmHandler,
+  fakeLlmServer,
+  type FakeLlmServer,
+  llmEnvOf,
+  llmSuite,
+} from '@leyyo/llm/testing';
 import { LLM_GOOGLE_CONFIG, LlmGoogle, genai } from '@leyyo/llm-google';
 
 // Runs against the Gemini API when LLM_GOOGLE_API_KEY is set; skipped otherwise.
@@ -25,16 +31,6 @@ describe.skipIf(apiKey === undefined)('[2] the shared suite on Google Gemini', (
     attach: (name) => LlmGoogle.create(name).configure({ model, embeddingModel, apiKey }).attach(),
   });
 });
-
-/** A request the fake server received. */
-interface Received {
-  readonly method: string;
-  readonly path: string;
-  readonly body: Record<string, unknown>;
-}
-
-/** Answers a request of the fake server. */
-type Handler = (request: Received, response: ServerResponse) => void;
 
 /** Sends JSON with a status. */
 const json = (response: ServerResponse, value: unknown, status = 200): void => {
@@ -53,35 +49,21 @@ const answerOf = (parts: unknown[], finishReason?: string): Record<string, unkno
 });
 
 describe('[3.1] Google Gemini', () => {
-  const received: Received[] = [];
-  let handler: Handler = (_request, response) => {
+  let handler: FakeLlmHandler = (_request, response) => {
     json(response, answerOf([{ text: 'Hello' }], 'STOP'));
   };
-  let server: Server;
+  let server: FakeLlmServer;
   let url = '';
 
   beforeAll(async () => {
-    server = createServer((request, response) => {
-      let body = '';
-      request.on('data', (chunk: Buffer) => {
-        body += chunk.toString();
-      });
-      request.on('end', () => {
-        const entry: Received = {
-          method: request.method ?? '',
-          path: request.url ?? '',
-          body: body === '' ? {} : (JSON.parse(body) as Record<string, unknown>),
-        };
-        received.push(entry);
-        handler(entry, response);
-      });
+    server = await fakeLlmServer((request, response) => {
+      handler(request, response);
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    url = server.url;
   });
 
   afterAll(async () => {
-    await new Promise((resolve) => server.close(resolve));
+    await server.close();
   });
 
   afterEach(() => {
@@ -135,8 +117,12 @@ describe('[3.1] Google Gemini', () => {
         errorClass,
       );
     }
+    // A slow call is a timeout of that call (504), never an unavailable provider.
     expect(llm.mapError(new genai.ApiError({ message: 'x', status: 408 }))).toBeInstanceOf(
-      LlmUnavailableError,
+      LlmTimeoutError,
+    );
+    expect(llm.mapError(new genai.ApiError({ message: 'x', status: 504 }))).toBeInstanceOf(
+      LlmTimeoutError,
     );
     const reset = Object.assign(new Error('x'), { cause: { code: 'ECONNRESET' } });
     expect(llm.mapError(reset)).toBeInstanceOf(LlmUnavailableError);
@@ -149,8 +135,8 @@ describe('[3.1] Google Gemini', () => {
       json(response, { models: [] });
     };
     await llm.ping();
-    expect(received.at(-1)?.method).toBe('GET');
-    expect(received.at(-1)?.path).toMatch(/\/models\?pageSize=1$/);
+    expect(server.requests.at(-1)?.method).toBe('GET');
+    expect(server.requests.at(-1)?.path).toMatch(/\/models\?pageSize=1$/);
   });
 
   it('[3.1.4] maps the request: system, images, tool calls, tool results, options', async () => {
@@ -210,7 +196,7 @@ describe('[3.1] Google Gemini', () => {
     expect(response.output).toEqual({ city: 'Paris' });
     expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 6, reasoningTokens: 2 });
     expect(response.model).toBe('gemini-2.5-flash-001');
-    const request = received.at(-1);
+    const request = server.requests.at(-1);
     expect(request?.path).toMatch(/\/models\/gemini-2\.5-flash:generateContent$/);
     expect(request?.body).toMatchObject({
       systemInstruction: { parts: [{ text: 'Be exact.' }] },
@@ -271,20 +257,20 @@ describe('[3.1] Google Gemini', () => {
     const tools = [{ name: 'get_weather', description: 'The weather' }];
     const messages = [{ role: 'user' as const, content: 'Hi' }];
     await llm.chat({ messages, tools, toolChoice: { name: 'get_weather' } });
-    expect(received.at(-1)?.body['toolConfig']).toEqual({
+    expect(server.requests.at(-1)?.body['toolConfig']).toEqual({
       functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['get_weather'] },
     });
     await llm.chat({ messages, tools, toolChoice: 'none' });
-    expect(received.at(-1)?.body['toolConfig']).toEqual({
+    expect(server.requests.at(-1)?.body['toolConfig']).toEqual({
       functionCallingConfig: { mode: 'NONE' },
     });
     await llm.chat({ messages, tools });
-    expect(received.at(-1)?.body['toolConfig']).toEqual({
+    expect(server.requests.at(-1)?.body['toolConfig']).toEqual({
       functionCallingConfig: { mode: 'AUTO' },
     });
     await llm.chat({ messages });
-    expect(received.at(-1)?.body['tools']).toBeUndefined();
-    expect(received.at(-1)?.body['toolConfig']).toBeUndefined();
+    expect(server.requests.at(-1)?.body['tools']).toBeUndefined();
+    expect(server.requests.at(-1)?.body['toolConfig']).toBeUndefined();
   });
 
   it('[3.1.6] maps the answer: calls with and without ids, signatures, thoughts, finishes', async () => {
@@ -311,7 +297,7 @@ describe('[3.1] Google Gemini', () => {
     expect(response.text).toBe('');
     expect(response.toolCalls.map((c) => [c.id, c.input])).toEqual([
       ['g-1', { city: 'Paris' }],
-      [expect.stringMatching(/^leyyo-call-\d+$/), { city: 'Rome' }],
+      [expect.stringMatching(/^leyyo-call-[0-9a-f-]{36}$/), { city: 'Rome' }],
     ]);
 
     // The signature of the call goes back with it.
@@ -334,7 +320,7 @@ describe('[3.1] Google Gemini', () => {
       ],
       tools,
     });
-    const contents = received.at(-1)?.body['contents'] as { parts: unknown[] }[];
+    const contents = server.requests.at(-1)?.body['contents'] as { parts: unknown[] }[];
     expect(contents[1]?.parts[0]).toMatchObject({ thoughtSignature: 'sig-1' });
 
     const finishes: [string | undefined, string][] = [
@@ -425,7 +411,7 @@ describe('[3.1] Google Gemini', () => {
       [0, 1],
     ]);
     expect(response.inputTokens).toBe(0);
-    const request = received.at(-1);
+    const request = server.requests.at(-1);
     expect(request?.path).toMatch(/\/models\/gemini-embedding-001:batchEmbedContents$/);
     const requests = request?.body['requests'] as Record<string, unknown>[];
     expect(requests).toHaveLength(2);
@@ -497,7 +483,7 @@ describe('[3.1] Google Gemini', () => {
       cachedInputTokens: 4,
       reasoningTokens: 3,
     });
-    const body = received.at(-1)?.body ?? {};
+    const body = server.requests.at(-1)?.body ?? {};
     expect((body['contents'] as unknown[]).slice(0, 2)).toEqual([
       {
         role: 'user',
@@ -515,7 +501,7 @@ describe('[3.1] Google Gemini', () => {
       thinkingConfig: { includeThoughts: true, thinkingBudget: 2048 },
     });
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: { effort: 'low' } });
-    expect(received.at(-1)?.body['generationConfig']).toMatchObject({
+    expect(server.requests.at(-1)?.body['generationConfig']).toMatchObject({
       thinkingConfig: { includeThoughts: true, thinkingLevel: 'LOW' },
     });
     await expect(
@@ -567,11 +553,11 @@ describe('[3.1] Google Gemini', () => {
         json(response, answerOf([{ text: 'Back' }], 'STOP'));
       }
     };
-    const count = received.length;
+    const count = server.requests.length;
     expect((await retrying.chat({ messages: [{ role: 'user', content: 'Hi' }] })).text).toBe(
       'Back',
     );
-    expect(received.length - count).toBe(3);
+    expect(server.requests.length - count).toBe(3);
   });
 
   it('[3.1.12] recordings inline or by address; another audio type is refused', async () => {
@@ -593,7 +579,7 @@ describe('[3.1] Google Gemini', () => {
       ],
     });
     expect(response.text).toBe('Heard');
-    expect((received.at(-1)?.body['contents'] as unknown[])[0]).toEqual({
+    expect((server.requests.at(-1)?.body['contents'] as unknown[])[0]).toEqual({
       role: 'user',
       parts: [
         { text: 'Transcribe' },
@@ -601,7 +587,7 @@ describe('[3.1] Google Gemini', () => {
         { fileData: { fileUri: 'gs://bucket/a.flac', mimeType: 'audio/flac' } },
       ],
     });
-    const count = received.length;
+    const count = server.requests.length;
     await expect(
       llm.chat({
         messages: [
@@ -609,6 +595,62 @@ describe('[3.1] Google Gemini', () => {
         ],
       }),
     ).rejects.toThrow(DeveloperError);
-    expect(received.length).toBe(count);
+    expect(server.requests.length).toBe(count);
+  });
+
+  it('[3.1.13] the thought signature travels in the message, so another process sends it back', async () => {
+    const first = await opened('first');
+    handler = (_request, response) => {
+      json(
+        response,
+        answerOf(
+          [
+            {
+              functionCall: { name: 'get_weather', args: { city: 'Paris' } },
+              thoughtSignature: 's1',
+            },
+            {
+              functionCall: { name: 'get_weather', args: { city: 'Rome' } },
+              thoughtSignature: 's2',
+            },
+          ],
+          'STOP',
+        ),
+      );
+    };
+    const tools = [{ name: 'get_weather', description: 'The weather' }];
+    const response = await first.chat({ messages: [{ role: 'user', content: 'Hi' }], tools });
+    expect(response.message.content).toMatchObject([
+      { type: 'tool-call', signature: 's1' },
+      { type: 'tool-call', signature: 's2' },
+    ]);
+    const [a, b] = response.toolCalls;
+    expect(a?.id).not.toBe(b?.id);
+    // A connection of its own stands for another process: it has seen none of these calls.
+    const second = await opened('second');
+    handler = (_request, res) => {
+      json(res, answerOf([{ text: 'ok' }], 'STOP'));
+    };
+    await second.chat({
+      messages: [
+        { role: 'user', content: 'Hi' },
+        JSON.parse(JSON.stringify(response.message)) as typeof response.message,
+        {
+          role: 'tool',
+          content: response.toolCalls.map((c) => ({
+            type: 'tool-result' as const,
+            id: c.id,
+            name: c.name,
+            output: 'sunny',
+          })),
+        },
+      ],
+      tools,
+    });
+    const contents = server.requests.at(-1)?.body['contents'] as { parts: unknown[] }[];
+    expect(contents[1]?.parts).toMatchObject([
+      { thoughtSignature: 's1' },
+      { thoughtSignature: 's2' },
+    ]);
   });
 });

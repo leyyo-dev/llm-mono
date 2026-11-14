@@ -1,17 +1,17 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource, logger, type SourceOpened } from '@leyyo/core';
 import {
   LlmAuthenticationError,
+  LlmOutputError,
   LlmProviderError,
   LlmQuotaError,
   LlmRequestError,
+  LlmTimeoutError,
   LlmUnavailableError,
   llms,
   type LlmChunk,
 } from '@leyyo/llm';
-import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
 import {
   LLM_OPENAI_CONFIG,
   LlmOpenai,
@@ -156,30 +156,23 @@ describe('[3.2] the Chat Completions API', () => {
   /** What the fake server answers next, by path; a function gets the request body. */
   const answers = new Map<string, (body: Record<string, unknown>) => string>();
   const bodies: Record<string, unknown>[] = [];
-  let server: Server;
+  let server: FakeLlmServer;
   let url = '';
 
   beforeAll(async () => {
-    server = createServer((request, response) => {
-      let body = '';
-      request.on('data', (chunk: Buffer) => {
-        body += chunk.toString();
-      });
-      request.on('end', () => {
-        const parsed = (body === '' ? {} : JSON.parse(body)) as Record<string, unknown>;
-        bodies.push(parsed);
-        const answer = answers.get(request.url ?? '');
-        const isStream = parsed['stream'] === true;
-        response.setHeader('content-type', isStream ? 'text/event-stream' : 'application/json');
-        response.end(answer?.(parsed) ?? '{}');
-      });
+    server = await fakeLlmServer((request, response) => {
+      const parsed = request.body;
+      bodies.push(parsed);
+      const answer = answers.get(request.path);
+      const isStream = parsed['stream'] === true;
+      response.setHeader('content-type', isStream ? 'text/event-stream' : 'application/json');
+      response.end(answer?.(parsed) ?? '{}');
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    url = server.url;
   });
 
   afterAll(async () => {
-    await new Promise((resolve) => server.close(resolve));
+    await server.close();
   });
 
   afterEach(() => {
@@ -216,7 +209,7 @@ describe('[3.2] the Chat Completions API', () => {
           content: null,
           tool_calls: [
             { id: 'c1', type: 'function', function: { name: 'find', arguments: '{"q":"x"}' } },
-            { id: 'c2', type: 'function', function: { name: 'list', arguments: 'not json' } },
+            { id: 'c2', type: 'function', function: { name: 'list', arguments: '' } },
           ],
         },
         'tool_calls',
@@ -305,7 +298,12 @@ describe('[3.2] the Chat Completions API', () => {
   it('[3.2.2] asks for structured output with a strict JSON schema', async () => {
     const llm = await opened();
     answers.set('/chat/completions', () => completion({ content: '{"a":1}' }, 'stop'));
-    const schema = { type: 'object', properties: { a: { type: 'number' } } };
+    const schema = {
+      type: 'object',
+      properties: { a: { type: 'number' } },
+      required: ['a'],
+      additionalProperties: false,
+    };
     const response = await llm.chat({
       messages: [{ role: 'user', content: 'A?' }],
       output: { name: 'answer', schema },
@@ -566,7 +564,12 @@ describe('[3.2] the Chat Completions API', () => {
         ]),
       ),
     );
-    const schema = { type: 'object', properties: { a: { type: 'number' } } };
+    const schema = {
+      type: 'object',
+      properties: { a: { type: 'number' } },
+      required: ['a'],
+      additionalProperties: false,
+    };
     const answer = await llm.chat({
       system: 'Be short',
       messages: [
@@ -977,5 +980,187 @@ describe('[3.3] en texts', () => {
     expect(Object.keys(texts['leyyo.llm.openai.OpenaiComputerEnvironment'] ?? {}).sort()).toEqual(
       [...OpenaiComputerEnvironmentItems].sort(),
     );
+  });
+});
+
+describe('[3.4] refusals, strict schemas and errors', () => {
+  const answers = new Map<string, () => string>();
+  const bodies: Record<string, unknown>[] = [];
+  let server: FakeLlmServer;
+  let url = '';
+
+  beforeAll(async () => {
+    server = await fakeLlmServer((request, response) => {
+      const parsed = request.body;
+      bodies.push(parsed);
+      const path = request.path.replace(/^\/v1/, '');
+      const answer = answers.get(path)?.() ?? '{}';
+      response.setHeader(
+        'content-type',
+        parsed['stream'] === true ? 'text/event-stream' : 'application/json',
+      );
+      response.end(answer);
+    });
+    url = `${server.url}/v1`;
+  });
+
+  afterAll(async () => {
+    await server.close();
+  });
+
+  afterEach(() => {
+    llms.$testReset();
+    answers.clear();
+  });
+
+  const opened = async (api?: 'responses'): Promise<LlmOpenai> => {
+    const llm = LlmOpenai.create(api ?? 'refusing')
+      .configure({
+        model: 'gpt-x',
+        apiKey: 'none',
+        baseUrl: url,
+        ...(api === undefined ? {} : { api }),
+      })
+      .native({ maxRetries: 0 })
+      .attach();
+    await llm.connect();
+    return llm;
+  };
+
+  const completion = (message: Record<string, unknown>, finish: string): string =>
+    JSON.stringify({
+      id: 'x',
+      object: 'chat.completion',
+      created: 0,
+      model: 'gpt-x',
+      choices: [{ index: 0, message: { role: 'assistant', ...message }, finish_reason: finish }],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+    });
+  const sse = (events: unknown[]): string =>
+    events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n';
+  const chunk = (delta: Record<string, unknown>, finish: string | null = null): unknown => ({
+    id: 'x',
+    object: 'chat.completion.chunk',
+    created: 0,
+    model: 'gpt-x',
+    choices: [{ index: 0, delta, finish_reason: finish }],
+  });
+  const ASK = { messages: [{ role: 'user' as const, content: 'A?' }] };
+
+  it('[3.4.1] a refusal of structured output is the text, content-filter and no output', async () => {
+    const llm = await opened();
+    answers.set('/chat/completions', () =>
+      completion({ content: null, refusal: 'I cannot help' }, 'stop'),
+    );
+    const output = { schema: { type: 'object' } };
+    const response = await llm.chat({ ...ASK, output });
+    expect(response).toMatchObject({ text: 'I cannot help', finish: 'content-filter' });
+    expect(response.output).toBeUndefined();
+    answers.set('/chat/completions', () =>
+      sse([
+        chunk({ role: 'assistant', refusal: 'I can' }),
+        chunk({ refusal: 'not help' }),
+        chunk({}, 'stop'),
+      ]),
+    );
+    const texts: string[] = [];
+    let done: LlmChunk | undefined;
+    for await (const piece of llm.stream({ ...ASK, output })) {
+      if (piece.type === 'text') {
+        texts.push(piece.text);
+      } else {
+        done = piece;
+      }
+    }
+    expect(texts).toEqual(['I can', 'not help']);
+    expect(done).toMatchObject({
+      type: 'done',
+      response: { text: 'I cannot help', finish: 'content-filter' },
+    });
+  });
+
+  it('[3.4.2] strict only for a schema strict mode takes', async () => {
+    const llm = await opened();
+    answers.set('/chat/completions', () => completion({ content: '{"a":1}' }, 'stop'));
+    const strictOf = async (schema: Record<string, unknown>): Promise<unknown> => {
+      await llm.chat({ ...ASK, output: { schema } });
+      return (bodies.at(-1)?.['response_format'] as { json_schema: { strict: unknown } })
+        .json_schema.strict;
+    };
+    // What z.toJSONSchema gives for .nullable(), .optional() and an optional field deeper in.
+    const object = (
+      properties: Record<string, unknown>,
+      required: string[],
+    ): Record<string, unknown> => ({
+      type: 'object',
+      properties,
+      required,
+      additionalProperties: false,
+    });
+    const Strict = object({ a: { type: 'number' }, b: { type: ['string', 'null'] } }, ['a', 'b']);
+    const Optional = object({ a: { type: 'number' }, b: { type: 'string' } }, ['a']);
+    const Nested = object(
+      {
+        a: { type: 'number' },
+        list: { type: 'array', items: object({ c: { type: 'string' } }, []) },
+      },
+      ['a', 'list'],
+    );
+    expect(await strictOf(Strict)).toBe(true);
+    expect(await strictOf(Optional)).toBe(false);
+    expect(await strictOf(Nested)).toBe(false);
+    expect(await strictOf({ type: 'object', properties: { a: { type: 'number' } } })).toBe(false);
+    const responses = await opened('responses');
+    answers.set(
+      '/responses',
+      () =>
+        '{"id":"r","object":"response","model":"gpt-x","status":"completed","output":[{"type":"message","id":"m","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{}","annotations":[]}]}]}',
+    );
+    await responses.chat({ ...ASK, output: { schema: Optional } });
+    expect(bodies.at(-1)?.['text']).toMatchObject({ format: { strict: false } });
+  });
+
+  it('[3.4.3] errors of a stream without a status by their type; bad arguments fail', async () => {
+    const llm = await opened();
+    const seen: unknown[] = [];
+    const streamed = async (): Promise<unknown> => {
+      try {
+        for await (const piece of llm.stream(ASK)) {
+          seen.push(piece);
+        }
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    };
+    const failing = (type: string, code: string | null = null): string =>
+      `data: ${JSON.stringify(chunk({ content: 'a' }))}\n\ndata: ${JSON.stringify({ error: { message: 'x', type, code } })}\n\n`;
+    answers.set('/chat/completions', () => failing('server_error'));
+    expect(await streamed()).toBeInstanceOf(LlmUnavailableError);
+    answers.set('/chat/completions', () => failing('requests', 'rate_limit_exceeded'));
+    expect(await streamed()).toBeInstanceOf(LlmQuotaError);
+    answers.set('/chat/completions', () => failing('invalid_request_error'));
+    expect(await streamed()).toBeInstanceOf(LlmRequestError);
+    answers.set('/chat/completions', () =>
+      sse([
+        chunk({
+          tool_calls: [{ index: 0, id: 'c1', function: { name: 'find', arguments: '{"q":' } }],
+        }),
+        chunk({}, 'length'),
+      ]),
+    );
+    const truncated = await streamed();
+    expect(truncated).toBeInstanceOf(LlmOutputError);
+    expect((truncated as LlmOutputError).params).toMatchObject({ reason: 'tool-arguments' });
+    const quota = llm.mapError(
+      openai.APIError.generate(
+        429,
+        { error: { message: 'x' } },
+        'x',
+        new Headers({ 'retry-after-ms': '250' }),
+      ),
+    );
+    expect(quota.params).toMatchObject({ retryAfterMs: 250 });
+    expect(llm.mapError(new openai.APIConnectionTimeoutError())).toBeInstanceOf(LlmTimeoutError);
   });
 });

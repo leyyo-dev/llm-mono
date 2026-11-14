@@ -23,6 +23,7 @@
   },
   "leyyo.llm.error": {
     "LlmUnavailableError": "LLM {{llm}} is unavailable ({{op}})",
+    "LlmTimeoutError": "The call of LLM {{llm}} timed out ({{op}})",
     "LlmAuthenticationError": "LLM {{llm}} refused the credentials ({{op}})",
     "LlmQuotaError": "LLM {{llm}} refused the call: a limit was reached ({{op}})",
     "LlmRequestError": "LLM {{llm}} could not run the call ({{op}})",

@@ -24,6 +24,7 @@ import {
   LlmQuotaError,
   LlmRequestError,
   LlmSetup,
+  LlmTimeoutError,
   LlmUnavailableError,
   type LlmAssistantPart,
   type LlmDelta,
@@ -124,14 +125,13 @@ const ERROR_NAMES: readonly (readonly [LlmErrorClass, readonly string[]])[] = [
     ],
   ],
   [LlmRequestError, ['ValidationException', 'ResourceNotFoundException']],
+  [LlmTimeoutError, ['ModelTimeoutException', 'TimeoutError']],
   [
     LlmUnavailableError,
     [
       'ServiceUnavailableException',
       'InternalServerException',
-      'ModelTimeoutException',
       'ModelNotReadyException',
-      'TimeoutError',
       'ECONNREFUSED',
       'ECONNRESET',
       'ENOTFOUND',
@@ -191,37 +191,27 @@ type PendingBlock =
 export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions> {
   private _callCount = 0;
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get fileTypes(): readonly string[] {
     return Object.keys(DOCUMENT_FORMATS);
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get audioTypes(): readonly string[] {
     return Object.keys(AUDIO_FORMATS);
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoning(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoningBudget(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasPromptCache(): boolean {
     return true;
   }
@@ -410,7 +400,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
             },
           ];
         }
-        return [this._callOf(b.id, b.name, this._parsed(b.input))];
+        return [this._callOf(b.id, b.name, b.input)];
       });
     yield {
       type: 'reply',
@@ -484,16 +474,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     if (typeof status !== 'number') {
       return undefined;
     }
-    if (status === 401 || status === 403) {
-      return LlmAuthenticationError;
-    }
-    if (status === 429) {
-      return LlmQuotaError;
-    }
-    if (status === 400 || status === 404 || status === 413 || status === 422) {
-      return LlmRequestError;
-    }
-    return status === 408 || status >= 500 ? LlmUnavailableError : undefined;
+    return this.statusClassOf(status);
   }
 
   /** Runs `InvokeModel` with a JSON body and gives the JSON of its answer. */
@@ -743,18 +724,16 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     };
   }
 
-  /** A tool call of the answer; an id is made when Bedrock gives none. */
+  /**
+   * A tool call of the answer (its input an object, or streamed JSON text); an id is made when
+   * Bedrock gives none.
+   * @throws {LlmOutputError} for an input that is not a JSON object.
+   */
   private _callOf(id: string | undefined, name: string, input: unknown): LlmToolCallPart {
-    const isObject = typeof input === 'object' && input !== null && !Array.isArray(input);
-    return {
-      type: 'tool-call',
-      id: id ?? this._newId(),
-      name,
-      input: isObject ? (input as Record<string, unknown>) : {},
-    };
+    return this.toolCallOf(id ?? this._newId(), name, input);
   }
 
-  /** The JSON of a text as an object; an empty object when it is not one. */
+  /** The JSON of an InvokeModel answer as an object; an empty object when it is not one. */
   private _parsed(text: string): Record<string, unknown> {
     try {
       const parsed: unknown = JSON.parse(text === '' ? '{}' : text);
@@ -762,7 +741,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
         ? (parsed as Record<string, unknown>)
         : {};
     } catch {
-      // Arguments that are not JSON stay an empty object; the tool's own checks report it.
+      // An answer that is not JSON has no vectors; the count check of embed reports it.
       return {};
     }
   }

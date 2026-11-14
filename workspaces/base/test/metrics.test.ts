@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { config } from '@leyyo/core';
 import { MetricsService } from '@leyyo/app-infra';
 import { llmMetrics, llms } from '@leyyo/llm';
-import { FakeLibraryError, FakeLlm } from './fake.ts';
+import { fakeLibraryError, FakeLlm } from './fake.ts';
 
 afterEach(() => {
   llmMetrics.$testReset();
@@ -22,7 +22,7 @@ describe('[7.1] metrics', () => {
     await llm.connect();
     await llm.ping();
     await llm.chat({ messages: [{ role: 'user', content: 'secret prompt' }] });
-    llm.native.next = new FakeLibraryError('quota', 'too many');
+    llm.native.next = fakeLibraryError('quota', 'too many');
     await expect(llm.chat({ messages: [{ role: 'user', content: 'Hi' }] })).rejects.toThrow();
     const chunks: unknown[] = [];
     for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {

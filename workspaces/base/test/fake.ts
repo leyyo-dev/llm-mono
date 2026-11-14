@@ -1,4 +1,5 @@
 import {
+  LlmAuthenticationError,
   LlmBase,
   LlmQuotaError,
   LlmSetup,
@@ -12,6 +13,7 @@ import {
   type LlmPrompt,
   type LlmReasoning,
   type LlmReply,
+  type LlmToolCallPart,
 } from '@leyyo/llm';
 
 /** A fake native client: what was called, and what the next call gives or throws. */
@@ -28,17 +30,25 @@ export interface FakeClient {
   deltas?: LlmDelta[] | undefined;
   /** The vectors of the next embedding. */
   vectors?: number[][] | undefined;
+  /** The next answer calls the tool `add` with these raw arguments, read by `toolCallOf`. */
+  rawArgs?: unknown;
   isClosed: boolean;
 }
 
-/** An error of the fake library, with the kind the fake maps it by. */
-export class FakeLibraryError extends Error {
-  readonly kind: 'quota' | 'unavailable' | 'other';
+/** The kinds of the fake library's errors. */
+type FakeKind = 'quota' | 'unavailable' | 'auth' | 'other';
 
-  constructor(kind: 'quota' | 'unavailable' | 'other', message = '') {
-    super(message);
-    this.kind = kind;
-  }
+/** An error of the fake library, with the kind the fake maps it by. */
+export type FakeLibraryError = Error & { readonly fakeKind: FakeKind };
+
+/** A new error of the fake library (tests may create native errors, never extend them). */
+export function fakeLibraryError(kind: FakeKind, message = ''): FakeLibraryError {
+  return Object.assign(new Error(message), { fakeKind: kind });
+}
+
+/** Whether `e` is an error of the fake library. */
+function isFakeLibraryError(e: unknown): e is FakeLibraryError {
+  return e instanceof Error && 'fakeKind' in e;
 }
 
 /** The options of the fake driver. */
@@ -81,6 +91,11 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
   override readonly hasEmbeddings: boolean;
   /** `open` fails with it. */
   failOpen: Error | undefined;
+
+  /** `toolCallOf` of the base, for its tests. */
+  callOf(id: string, name: string, args: unknown, signature?: string): LlmToolCallPart {
+    return this.toolCallOf(id, name, args, signature);
+  }
 
   static create(name?: string): FakeSetup {
     return new FakeSetup(
@@ -159,6 +174,16 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
 
   protected async complete(native: FakeClient, prompt: LlmPrompt): Promise<LlmReply> {
     await this._enter(native, 'complete', prompt);
+    if ('rawArgs' in native) {
+      const args: unknown = native.rawArgs;
+      delete native.rawArgs;
+      return {
+        model: prompt.model,
+        content: [this.toolCallOf('c0', 'add', args)],
+        finish: 'tool-calls',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      };
+    }
     return native.replies.shift() ?? textReply('ok', prompt.model);
   }
 
@@ -190,14 +215,16 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
   }
 
   protected errorClassOf(e: unknown): LlmErrorClass | undefined {
-    if (!(e instanceof FakeLibraryError)) {
+    if (!isFakeLibraryError(e)) {
       return undefined;
     }
-    return e.kind === 'quota'
+    return e.fakeKind === 'quota'
       ? LlmQuotaError
-      : e.kind === 'unavailable'
+      : e.fakeKind === 'unavailable'
         ? LlmUnavailableError
-        : undefined;
+        : e.fakeKind === 'auth'
+          ? LlmAuthenticationError
+          : undefined;
   }
 
   private async _enter(native: FakeClient, call: string, prompt?: LlmPrompt): Promise<void> {

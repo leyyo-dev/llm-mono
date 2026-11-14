@@ -11,6 +11,7 @@ import {
   LlmRoleItems,
   LlmStepLimitError,
   LlmToolModeItems,
+  LlmTimeoutError,
   LlmUnavailableError,
 } from '@leyyo/llm';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
@@ -33,6 +34,7 @@ describe('[2.1] en texts', () => {
       LlmQuotaError,
       LlmRequestError,
       LlmStepLimitError,
+      LlmTimeoutError,
       LlmUnavailableError,
     ];
     expect(keysOf('leyyo.llm.error')).toEqual(classes.map((c) => c.name).sort());

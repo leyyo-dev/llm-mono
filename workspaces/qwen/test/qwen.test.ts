@@ -1,9 +1,7 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource } from '@leyyo/core';
 import { LlmUnavailableError, llms } from '@leyyo/llm';
-import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
 import { LLM_QWEN_CONFIG, LlmQwen } from '@leyyo/llm-qwen';
 
 // Runs against Model Studio when LLM_QWEN_API_KEY is set (with LLM_QWEN_REGION for a key of
@@ -26,42 +24,35 @@ describe.skipIf(env['apiKey'] === undefined)('[2] the shared suite on Qwen', () 
 
 describe('[3.1] Qwen', () => {
   const bodies: Record<string, unknown>[] = [];
-  let server: Server;
+  let server: FakeLlmServer;
   let url = '';
 
   beforeAll(async () => {
-    server = createServer((request, response) => {
-      let body = '';
-      request.on('data', (chunk: Buffer) => {
-        body += chunk.toString();
-      });
-      request.on('end', () => {
-        bodies.push(JSON.parse(body) as Record<string, unknown>);
-        response.setHeader('content-type', 'application/json');
-        response.end(
-          JSON.stringify({
-            id: 'x',
-            object: 'chat.completion',
-            created: 0,
-            model: 'qwen-plus',
-            choices: [
-              {
-                index: 0,
-                message: { role: 'assistant', content: '{"city":"Paris"}' },
-                finish_reason: 'stop',
-              },
-            ],
-            usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
-          }),
-        );
-      });
+    server = await fakeLlmServer((request, response) => {
+      bodies.push(request.body);
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        JSON.stringify({
+          id: 'x',
+          object: 'chat.completion',
+          created: 0,
+          model: 'qwen-plus',
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: '{"city":"Paris"}' },
+              finish_reason: 'stop',
+            },
+          ],
+          usage: { prompt_tokens: 5, completion_tokens: 3, total_tokens: 8 },
+        }),
+      );
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    url = server.url;
   });
 
   afterAll(async () => {
-    await new Promise((resolve) => server.close(resolve));
+    await server.close();
   });
 
   afterEach(() => {

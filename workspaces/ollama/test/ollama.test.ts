@@ -1,10 +1,10 @@
-import { createServer, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmCancelledError,
+  LlmOutputError,
   LlmProviderError,
   LlmQuotaError,
   LlmRequestError,
@@ -12,8 +12,9 @@ import {
   llms,
   type LlmChatResponse,
   type LlmChunk,
+  LlmTimeoutError,
 } from '@leyyo/llm';
-import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
 import { LLM_OLLAMA_CONFIG, LlmOllama, ollama } from '@leyyo/llm-ollama';
 
 // Runs against a server when LLM_OLLAMA_BASE_URL is set (`http://localhost:11434` of my-ollama);
@@ -30,16 +31,9 @@ describe.skipIf(url === undefined)('[2] the shared suite on Ollama', () => {
   });
 });
 
-/** A request the fake server received. */
-interface Received {
-  readonly path: string;
-  readonly body: Record<string, unknown>;
-}
-
 describe('[3.1] Ollama', () => {
-  const received: Received[] = [];
   const closed: string[] = [];
-  let server: Server;
+  let server: FakeLlmServer;
   let host = '';
 
   const json = (response: ServerResponse, status: number, body: unknown): void => {
@@ -59,85 +53,86 @@ describe('[3.1] Ollama', () => {
   });
 
   beforeAll(async () => {
-    server = createServer((request, response) => {
-      let text = '';
-      request.on('data', (chunk: Buffer) => {
-        text += chunk.toString();
-      });
-      request.on('end', () => {
-        const path = request.url ?? '';
-        const body = (text === '' ? {} : JSON.parse(text)) as Record<string, unknown>;
-        received.push({ path, body });
-        const name = body['model'];
-        if (path === '/api/tags') {
-          json(response, 200, { models: [] });
-        } else if (name === 'missing') {
-          json(response, 404, { error: "model 'missing' not found" });
-        } else if (name === 'broken') {
-          json(response, 500, { error: 'boom' });
-        } else if (name === 'slow') {
-          const timer = setTimeout(() => {
-            json(response, 200, chatAnswer(body));
-          }, 300);
-          response.on('close', () => {
-            if (!response.writableEnded) {
-              clearTimeout(timer);
-              closed.push(String((body['messages'] as { content: string }[])[0]?.content));
-            }
-          });
-        } else if (path === '/api/embed') {
-          json(response, 200, {
-            model: name,
-            embeddings: (body['input'] as string[]).map((_, index) => [index, 1]),
-            prompt_eval_count: 6,
-          });
-        } else if (name === 'tools') {
-          json(response, 200, {
-            ...chatAnswer(body),
-            message: {
-              role: 'assistant',
-              content: '',
-              tool_calls: [
-                { function: { name: 'get_weather', arguments: { city: 'Paris' } } },
-                { id: 'call_x', function: { name: 'get_weather', arguments: { city: 'Rome' } } },
-              ],
-            },
-          });
-        } else if (name === 'thinker' && body['stream'] === true) {
-          response.setHeader('content-type', 'application/x-ndjson');
-          const chunk = (thinking: string, content: string, done: boolean): string =>
-            JSON.stringify({
-              ...chatAnswer(body),
-              message: { role: 'assistant', content, thinking },
-              done,
-            }) + '\n';
-          response.end(chunk('Hm', '', false) + chunk('', 'Ok', false) + chunk('', '', true));
-        } else if (name === 'thinker') {
-          json(response, 200, {
-            ...chatAnswer(body),
-            message: { role: 'assistant', content: 'Ok', thinking: 'Let me think' },
-          });
-        } else if (body['stream'] === true) {
-          response.setHeader('content-type', 'application/x-ndjson');
-          const chunk = (content: string, done: boolean): string =>
-            JSON.stringify({
-              ...chatAnswer(body),
-              message: { role: 'assistant', content },
-              done,
-              ...(done ? { done_reason: 'length' } : { done_reason: '' }),
-            }) + '\n';
-          response.end(chunk('one ', false) + chunk('two', false) + chunk('', true));
-        } else {
+    server = await fakeLlmServer((request, response) => {
+      const path = request.path;
+      const body = request.body;
+      const name = body['model'];
+      if (path === '/api/tags') {
+        json(response, 200, { models: [] });
+      } else if (name === 'missing') {
+        json(response, 404, { error: "model 'missing' not found" });
+      } else if (name === 'broken') {
+        json(response, 500, { error: 'boom' });
+      } else if (name === 'slow') {
+        const timer = setTimeout(() => {
           json(response, 200, chatAnswer(body));
-        }
-      });
+        }, 300);
+        response.on('close', () => {
+          if (!response.writableEnded) {
+            clearTimeout(timer);
+            closed.push(String((body['messages'] as { content: string }[])[0]?.content));
+          }
+        });
+      } else if (path === '/api/embed') {
+        json(response, 200, {
+          model: name,
+          embeddings: (body['input'] as string[]).map((_, index) => [index, 1]),
+          prompt_eval_count: 6,
+        });
+      } else if (name === 'tools') {
+        json(response, 200, {
+          ...chatAnswer(body),
+          message: {
+            role: 'assistant',
+            content: '',
+            tool_calls: [
+              { function: { name: 'get_weather', arguments: { city: 'Paris' } } },
+              { id: 'call_x', function: { name: 'get_weather', arguments: { city: 'Rome' } } },
+            ],
+          },
+        });
+      } else if (name === 'bad-tools') {
+        json(response, 200, {
+          ...chatAnswer(body),
+          message: {
+            role: 'assistant',
+            content: '',
+            tool_calls: [{ function: { name: 'get_weather', arguments: '{"city":' } }],
+          },
+        });
+      } else if (name === 'thinker' && body['stream'] === true) {
+        response.setHeader('content-type', 'application/x-ndjson');
+        const chunk = (thinking: string, content: string, done: boolean): string =>
+          JSON.stringify({
+            ...chatAnswer(body),
+            message: { role: 'assistant', content, thinking },
+            done,
+          }) + '\n';
+        response.end(chunk('Hm', '', false) + chunk('', 'Ok', false) + chunk('', '', true));
+      } else if (name === 'thinker') {
+        json(response, 200, {
+          ...chatAnswer(body),
+          message: { role: 'assistant', content: 'Ok', thinking: 'Let me think' },
+        });
+      } else if (body['stream'] === true) {
+        response.setHeader('content-type', 'application/x-ndjson');
+        const chunk = (content: string, done: boolean): string =>
+          JSON.stringify({
+            ...chatAnswer(body),
+            message: { role: 'assistant', content },
+            done,
+            ...(done ? { done_reason: 'length' } : { done_reason: '' }),
+          }) + '\n';
+        response.end(chunk('one ', false) + chunk('two', false) + chunk('', true));
+      } else {
+        json(response, 200, chatAnswer(body));
+      }
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    host = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    host = server.url;
   });
 
   afterAll(async () => {
-    await new Promise((resolve) => server.close(resolve));
+    await server.close();
   });
 
   afterEach(() => {
@@ -177,7 +172,9 @@ describe('[3.1] Ollama', () => {
     expect(of(429)).toBeInstanceOf(LlmQuotaError);
     expect(of(400)).toBeInstanceOf(LlmRequestError);
     expect(of(404)).toBeInstanceOf(LlmRequestError);
-    expect(of(408)).toBeInstanceOf(LlmUnavailableError);
+    // A slow call is a timeout of that call (504), never an unavailable server.
+    expect(of(408)).toBeInstanceOf(LlmTimeoutError);
+    expect(of(504)).toBeInstanceOf(LlmTimeoutError);
     expect(of(503)).toBeInstanceOf(LlmUnavailableError);
     expect(of(418)).toBeInstanceOf(LlmProviderError);
     const refused = Object.assign(new Error('x'), { code: 'ECONNREFUSED' });
@@ -196,7 +193,7 @@ describe('[3.1] Ollama', () => {
   it('[3.1.3] sends the messages, options, schema and forced tools; reads the answer', async () => {
     const llm = await opened('request');
     await llm.ping();
-    expect(received.at(-1)?.path).toBe('/api/tags');
+    expect(server.requests.at(-1)?.path).toBe('/api/tags');
     const weather = { name: 'get_weather', description: 'The weather of a city' };
     const response = await llm.chat({
       system: 'Be exact.',
@@ -240,8 +237,8 @@ describe('[3.1] Ollama', () => {
     expect(response.output).toEqual({ city: 'Paris' });
     expect(response.finish).toBe('stop');
     expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 4 });
-    const body = received.at(-1)?.body;
-    expect(received.at(-1)?.path).toBe('/api/chat');
+    const body = server.requests.at(-1)?.body;
+    expect(server.requests.at(-1)?.path).toBe('/api/chat');
     expect(body).toMatchObject({
       model: 'qwen',
       stream: false,
@@ -278,15 +275,15 @@ describe('[3.1] Ollama', () => {
       { name: 'get_time', description: 'The time' },
     ];
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], tools, toolChoice: 'none' });
-    expect(received.at(-1)?.body['tools']).toBeUndefined();
-    expect(received.at(-1)?.body['options']).toBeUndefined();
+    expect(server.requests.at(-1)?.body['tools']).toBeUndefined();
+    expect(server.requests.at(-1)?.body['options']).toBeUndefined();
     const response = await llm.chat({
       model: 'tools',
       messages: [{ role: 'user', content: 'Hi' }],
       tools,
       toolChoice: { name: 'get_weather' },
     });
-    const body = received.at(-1)?.body;
+    const body = server.requests.at(-1)?.body;
     expect(
       (body?.['tools'] as { function: { name: string } }[]).map((t) => t.function.name),
     ).toEqual(['get_weather']);
@@ -316,7 +313,7 @@ describe('[3.1] Ollama', () => {
         done = chunk.response;
       }
     }
-    expect(received.at(-1)?.body['stream']).toBe(true);
+    expect(server.requests.at(-1)?.body['stream']).toBe(true);
     expect(texts).toEqual(['one ', 'two']);
     expect(done?.text).toBe('one two');
     expect(done?.finish).toBe('length');
@@ -326,7 +323,7 @@ describe('[3.1] Ollama', () => {
   it('[3.1.6] embeds the texts in one request', async () => {
     const llm = await opened('embed');
     const response = await llm.embed({ inputs: ['a', 'b'], dimensions: 2 });
-    expect(received.at(-1)).toEqual({
+    expect(server.requests.at(-1)).toMatchObject({
       path: '/api/embed',
       body: { model: 'minilm', input: ['a', 'b'], dimensions: 2 },
     });
@@ -342,33 +339,41 @@ describe('[3.1] Ollama', () => {
 
   it('[3.1.7] a cancelled call closes its own request only', async () => {
     const llm = await opened('abort', 'slow');
+    const before = server.requests.length;
     const controller = new AbortController();
     const cancelled = llm.chat({
       messages: [{ role: 'user', content: 'first' }],
       signal: controller.signal,
     });
     const other = llm.chat({ messages: [{ role: 'user', content: 'second' }] });
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await vi.waitFor(() => {
+      expect(server.requests.length - before).toBe(2);
+    });
     controller.abort();
     await expect(cancelled).rejects.toThrow(LlmCancelledError);
     await expect(other).resolves.toMatchObject({ text: '{"city":"Paris"}' });
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(closed).toEqual(['first']);
+    await vi.waitFor(() => {
+      expect(closed).toEqual(['first']);
+    });
   });
 
   it('[3.1.8] a cancelled stream closes its request; close aborts the streams', async () => {
     const llm = await opened('streams', 'slow');
+    const before = server.requests.length;
     const controller = new AbortController();
     const iterator = llm.stream({
       messages: [{ role: 'user', content: 'streamed' }],
       signal: controller.signal,
     });
     const next = iterator.next();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await vi.waitFor(() => {
+      expect(server.requests.length - before).toBe(1);
+    });
     controller.abort();
     await expect(next).rejects.toThrow(LlmCancelledError);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(closed).toContain('streamed');
+    await vi.waitFor(() => {
+      expect(closed).toContain('streamed');
+    });
     await llm.close();
     expect(llm.isConnected).toBe(false);
   });
@@ -394,7 +399,7 @@ describe('[3.1] Ollama', () => {
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
     expect(sent.at(-1)?.get('authorization')).toBe('Bearer key-own');
     expect(sent.at(-1)?.get('x-team')).toBe('ai');
-    expect(received.at(-1)?.path).toBe('/api/chat');
+    expect(server.requests.at(-1)?.path).toBe('/api/chat');
   });
 
   it('[3.1.10] reasoning is think; the thinking comes back as reasoning', async () => {
@@ -404,11 +409,11 @@ describe('[3.1] Ollama', () => {
       reasoning: { effort: 'high' },
       promptCache: true,
     });
-    expect(received.at(-1)?.body['think']).toBe('high');
+    expect(server.requests.at(-1)?.body['think']).toBe('high');
     expect(response.reasoning).toBe('Let me think');
     expect(response.text).toBe('Ok');
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: {} });
-    expect(received.at(-1)?.body['think']).toBe(true);
+    expect(server.requests.at(-1)?.body['think']).toBe(true);
     const chunks: LlmChunk[] = [];
     for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
       chunks.push(chunk);
@@ -448,7 +453,7 @@ describe('[3.1] Ollama', () => {
   it('[3.1.12] audio is refused before a call', async () => {
     const llm = await opened('audio');
     expect(llm.audioTypes).toEqual([]);
-    const count = received.length;
+    const count = server.requests.length;
     await expect(
       llm.chat({
         messages: [
@@ -456,6 +461,17 @@ describe('[3.1] Ollama', () => {
         ],
       }),
     ).rejects.toThrow(DeveloperError);
-    expect(received.length).toBe(count);
+    expect(server.requests.length).toBe(count);
+  });
+
+  it('[3.1.13] tool arguments that are not an object fail the answer', async () => {
+    const llm = await opened('bad-args');
+    await expect(
+      llm.chat({
+        model: 'bad-tools',
+        messages: [{ role: 'user', content: 'Hi' }],
+        tools: [{ name: 'get_weather', description: 'The weather' }],
+      }),
+    ).rejects.toThrow(LlmOutputError);
   });
 });

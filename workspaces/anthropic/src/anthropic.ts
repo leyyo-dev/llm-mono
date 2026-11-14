@@ -1,4 +1,10 @@
-import Anthropic, { APIConnectionError, APIError, type ClientOptions } from '@anthropic-ai/sdk';
+import type { HookSet } from '@leyyo/core';
+import Anthropic, {
+  APIConnectionError,
+  APIConnectionTimeoutError,
+  APIError,
+  type ClientOptions,
+} from '@anthropic-ai/sdk';
 import type {
   ContentBlock,
   ContentBlockParam,
@@ -10,13 +16,13 @@ import type {
   Tool,
   ToolChoice,
 } from '@anthropic-ai/sdk/resources/messages';
-import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmBase,
   LlmQuotaError,
   LlmRequestError,
   LlmSetup,
+  LlmTimeoutError,
   LlmUnavailableError,
   type LlmAssistantPart,
   type LlmDelta,
@@ -29,9 +35,23 @@ import {
   type LlmReply,
   type LlmHook,
   type LlmSettings,
-  type LlmToolCallPart,
 } from '@leyyo/llm';
 import { LlmAnthropicConfig, type LlmAnthropicOptions } from './config/anthropic.config.ts';
+
+/**
+ * The error classes of an API error without a status (an error event in a stream), by its type.
+ */
+const ERROR_TYPES: Readonly<Record<string, LlmErrorClass>> = {
+  overloaded_error: LlmUnavailableError,
+  api_error: LlmUnavailableError,
+  rate_limit_error: LlmQuotaError,
+  timeout_error: LlmTimeoutError,
+  authentication_error: LlmAuthenticationError,
+  permission_error: LlmAuthenticationError,
+  invalid_request_error: LlmRequestError,
+  not_found_error: LlmRequestError,
+  request_too_large: LlmRequestError,
+};
 
 /** The most tokens of an answer when neither the call nor the options give `maxTokens`. */
 const DEFAULT_MAX_TOKENS = 4096;
@@ -115,44 +135,32 @@ export class LlmAnthropicSetup extends LlmSetup<
 export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
   override readonly hasEmbeddings: boolean = false;
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasImageUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get fileTypes(): readonly string[] {
     return ['application/pdf', 'text/plain'];
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasFileUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoning(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoningBudget(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasPromptCache(): boolean {
     return true;
   }
@@ -301,7 +309,7 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
       } else if (block?.type === 'text' && block.text !== '') {
         content.push({ type: 'text', text: block.text });
       } else if (block?.type === 'tool-call') {
-        content.push(this._callOf(block.id, block.name, this._parsed(block.json)));
+        content.push(this.toolCallOf(block.id, block.name, block.json));
       }
     }
     yield {
@@ -311,17 +319,13 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
   }
 
   protected embedTexts(): Promise<LlmEmbedded> {
-    return Promise.reject(
-      new DeveloperError('leyyo.llm.no-embeddings', 'This LLM makes no embeddings', {
-        llm: this.name,
-        tech: this.tech,
-        hint: `The ${this.tech} driver makes no embeddings (hasEmbeddings is false), so embed cannot run on it.`,
-        fix: "Embed on a connection whose driver makes embeddings, e.g. LlmOpenai.named('embedding').configure(LLM_OPENAI_CONFIG) and llms.get('embedding').embed({ inputs }); check llm.hasEmbeddings before calling embed.",
-      }),
-    );
+    return Promise.reject(this.noEmbeddings());
   }
 
   protected errorClassOf(e: unknown): LlmErrorClass | undefined {
+    if (e instanceof APIConnectionTimeoutError) {
+      return LlmTimeoutError;
+    }
     if (e instanceof APIConnectionError) {
       return LlmUnavailableError;
     }
@@ -330,17 +334,13 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
     }
     // The SDK types the status of a caught APIError as any.
     const given: unknown = e.status;
-    const status = typeof given === 'number' ? given : 0;
-    if (status === 401 || status === 403) {
-      return LlmAuthenticationError;
+    if (typeof given !== 'number') {
+      // An error event of a stream has no status; its type tells what it is.
+      const type: unknown = e.type;
+      return typeof type === 'string' ? ERROR_TYPES[type] : undefined;
     }
-    if (status === 429) {
-      return LlmQuotaError;
-    }
-    if (status === 400 || status === 404 || status === 413 || status === 422) {
-      return LlmRequestError;
-    }
-    return status === 408 || status >= 500 ? LlmUnavailableError : undefined;
+    const status = given;
+    return this.statusClassOf(status);
   }
 
   /** The request of the Messages API. */
@@ -510,31 +510,10 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
       } else if (block.type === 'text' && block.text !== '') {
         content.push({ type: 'text', text: block.text });
       } else if (block.type === 'tool_use') {
-        content.push(this._callOf(block.id, block.name, block.input));
+        content.push(this.toolCallOf(block.id, block.name, block.input));
       }
     }
     return content;
-  }
-
-  /** A tool call; an input that is not an object becomes an empty object. */
-  private _callOf(id: string, name: string, input: unknown): LlmToolCallPart {
-    const isObject = typeof input === 'object' && input !== null && !Array.isArray(input);
-    return {
-      type: 'tool-call',
-      id,
-      name,
-      input: isObject ? (input as Record<string, unknown>) : {},
-    };
-  }
-
-  /** The JSON of streamed tool input; text that is not JSON gives `undefined`. */
-  private _parsed(json: string): unknown {
-    try {
-      return JSON.parse(json === '' ? '{}' : json) as unknown;
-    } catch {
-      // Input that is not JSON stays an empty object; the tool's own checks report it.
-      return undefined;
-    }
   }
 
   /** The usage of the answer: the input with the cache, the cache and the thinking apart. */

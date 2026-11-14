@@ -19,6 +19,7 @@ export {
   LlmQuotaError,
   LlmRequestError,
   LlmStepLimitError,
+  LlmTimeoutError,
   LlmUnavailableError,
   type LlmErrorClass,
 } from './errors.ts';

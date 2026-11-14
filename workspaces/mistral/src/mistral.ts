@@ -16,11 +16,10 @@ import {
 } from '@mistralai/mistralai/models/errors';
 import type { HookSet } from '@leyyo/core';
 import {
-  LlmAuthenticationError,
   LlmBase,
-  LlmQuotaError,
   LlmRequestError,
   LlmSetup,
+  LlmTimeoutError,
   LlmUnavailableError,
   type LlmAssistantPart,
   type LlmDelta,
@@ -102,37 +101,27 @@ const FINISHES: Readonly<Record<string, LlmFinish>> = {
  * 0.5 s, doubled up to 8 s, that stops after the time of `n` waits, so about `n` retries.
  */
 export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasImageUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get fileTypes(): readonly string[] {
     return ['application/pdf'];
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasFileUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get audioTypes(): readonly string[] {
     return AUDIO_TYPES;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoning(): boolean {
     return true;
   }
@@ -293,7 +282,10 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
   }
 
   protected errorClassOf(e: unknown): LlmErrorClass | undefined {
-    if (e instanceof ConnectionError || e instanceof RequestTimeoutError) {
+    if (e instanceof RequestTimeoutError) {
+      return LlmTimeoutError;
+    }
+    if (e instanceof ConnectionError) {
       return LlmUnavailableError;
     }
     if (e instanceof InvalidRequestError || e instanceof SDKValidationError) {
@@ -303,16 +295,7 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
       return undefined;
     }
     const status = e.statusCode;
-    if (status === 401 || status === 403) {
-      return LlmAuthenticationError;
-    }
-    if (status === 429) {
-      return LlmQuotaError;
-    }
-    if (status === 400 || status === 404 || status === 413 || status === 422) {
-      return LlmRequestError;
-    }
-    return status === 408 || status >= 500 ? LlmUnavailableError : undefined;
+    return this.statusClassOf(status);
   }
 
   /** The request of the Chat Completion API. */
@@ -459,27 +442,17 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
       .join('');
   }
 
-  /** A tool call of the answer, its arguments parsed when they came as JSON text. */
+  /**
+   * A tool call of the answer, its arguments parsed when they came as JSON text.
+   * @throws {LlmOutputError} for arguments that are not a JSON object.
+   */
   private _callOf(
     id: string | undefined,
     name: string,
     args: FunctionCall['arguments'],
   ): LlmToolCallPart {
-    let input: Record<string, unknown> = {};
-    if (typeof args !== 'string') {
-      input = args;
-    } else {
-      try {
-        const parsed: unknown = JSON.parse(args === '' ? '{}' : args);
-        if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
-          input = parsed as Record<string, unknown>;
-        }
-      } catch {
-        // Arguments that are not JSON stay an empty object; the tool's own checks report it.
-      }
-    }
     const callId = id === undefined || id === '' || id === MISSING_ID ? this._newCallId() : id;
-    return { type: 'tool-call', id: callId, name, input };
+    return this.toolCallOf(callId, name, args);
   }
 
   /** A tool call id of 9 letters and digits, the form Mistral takes back. */

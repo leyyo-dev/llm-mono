@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { DeveloperError, Injectable, ValidationError } from '@leyyo/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { DeveloperError, Injectable, logger, ValidationError } from '@leyyo/core';
 import { z } from '@leyyo/rule-zod';
 import {
   InjectLlm,
@@ -10,6 +10,7 @@ import {
   LlmQuotaError,
   LlmRequestError,
   LlmStepLimitError,
+  LlmTimeoutError,
   LlmUnavailableError,
   llms,
   type LlmChatRequest,
@@ -18,7 +19,7 @@ import {
   type LlmReply,
   type LlmToolHandler,
 } from '@leyyo/llm';
-import { FakeLibraryError, FakeLlm, OtherLlm, textReply } from './fake.ts';
+import { fakeLibraryError, FakeLlm, OtherLlm, textReply } from './fake.ts';
 
 /** A config token; the fake driver has no config. */
 const FAKE_CONFIG = 'leyyo.llm.fake.FakeConfig';
@@ -69,6 +70,7 @@ const HELLO: LlmChatRequest = { messages: [{ role: 'user', content: 'Hello' }] }
 
 afterEach(() => {
   llms.$testReset();
+  vi.restoreAllMocks();
 });
 
 describe('[3.1] pool', () => {
@@ -170,7 +172,7 @@ describe('[3.3] host', () => {
 
   it('[3.3.3] a model that cannot open stops the bootstrap with a mapped error', async () => {
     const llm = FakeLlm.create('broken').configure({}).attach();
-    llm.failOpen = new FakeLibraryError('other', 'refused');
+    llm.failOpen = fakeLibraryError('other', 'refused');
     const error = await errorOf(new LlmHost().connect());
     expect(error).toBeInstanceOf(LlmProviderError);
     expect((error as LlmProviderError).params).toMatchObject({ llm: 'broken', op: 'connect' });
@@ -187,7 +189,7 @@ describe('[3.4] calls and errors', () => {
 
   it('[3.4.2] maps the errors of the library, the original as the cause', async () => {
     const llm = await opened();
-    const original = new FakeLibraryError('quota', 'too many requests');
+    const original = fakeLibraryError('quota', 'too many requests');
     llm.native.next = original;
     const error = await errorOf(llm.chat(HELLO));
     expect(error).toBeInstanceOf(LlmQuotaError);
@@ -197,14 +199,14 @@ describe('[3.4] calls and errors', () => {
 
   it('[3.4.3] an unknown error is LlmProviderError; an error of the platform stays', () => {
     const llm = FakeLlm.create().configure({}).attach();
-    expect(llm.mapError(new FakeLibraryError('other'))).toBeInstanceOf(LlmProviderError);
+    expect(llm.mapError(fakeLibraryError('other'))).toBeInstanceOf(LlmProviderError);
     const own = new LlmRequestError({ llm: 'x', op: 'y' });
     expect(llm.mapError(own)).toBe(own);
     const developer = new DeveloperError('x.y', 'z');
     expect(llm.mapError(developer)).toBe(developer);
   });
 
-  it('[3.4.4] a call longer than timeoutMs is LlmUnavailableError, and its signal aborts', async () => {
+  it('[3.4.4] a call longer than timeoutMs is LlmTimeoutError, and its signal aborts', async () => {
     const llm = await opened('slow', 20);
     let seen: AbortSignal | undefined;
     llm.native.hold = (signal) => {
@@ -212,8 +214,8 @@ describe('[3.4] calls and errors', () => {
       return new Promise(() => undefined);
     };
     const error = await errorOf(llm.chat(HELLO));
-    expect(error).toBeInstanceOf(LlmUnavailableError);
-    expect((error as LlmUnavailableError).params).toMatchObject({ op: 'chat', timeoutMs: 20 });
+    expect(error).toBeInstanceOf(LlmTimeoutError);
+    expect((error as LlmTimeoutError).params).toMatchObject({ op: 'chat', timeoutMs: 20 });
     expect(seen?.aborted).toBe(true);
     llm.native.hold = undefined;
     expect((await llm.chat(HELLO)).text).toBe('ok');
@@ -337,10 +339,10 @@ describe('[3.5] answers', () => {
     ];
     expect(await chunksOf(llm.stream(HELLO))).toHaveLength(4);
     llm.native.hold = () => new Promise(() => undefined);
-    await expect(chunksOf(llm.stream(HELLO))).rejects.toThrow(LlmUnavailableError);
+    await expect(chunksOf(llm.stream(HELLO))).rejects.toThrow(LlmTimeoutError);
     llm.native.hold = undefined;
     llm.native.deltas = undefined;
-    llm.native.next = new FakeLibraryError('quota');
+    llm.native.next = fakeLibraryError('quota');
     await expect(chunksOf(llm.stream(HELLO))).rejects.toThrow(LlmQuotaError);
     const controller = new AbortController();
     controller.abort();
@@ -376,7 +378,7 @@ describe('[3.6] tool loop', () => {
           name: 'fail',
           description: 'Fails',
           execute: () => {
-            throw new FakeLibraryError('other', 'broken');
+            throw fakeLibraryError('other', 'broken');
           },
         },
         { name: 'json', description: 'Gives JSON', execute: () => Promise.resolve({ ok: true }) },
@@ -388,7 +390,7 @@ describe('[3.6] tool loop', () => {
     expect(result.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'tool', 'assistant']);
     expect(result.messages[2]?.content).toEqual([
       { type: 'tool-result', id: 'c0', name: 'add', output: 'added 0' },
-      { type: 'tool-result', id: 'c1', name: 'fail', output: 'broken', isError: true },
+      { type: 'tool-result', id: 'c1', name: 'fail', output: 'The tool failed.', isError: true },
       { type: 'tool-result', id: 'c2', name: 'json', output: '{"ok":true}' },
     ]);
     expect(llm.native.prompts.map((p) => p.toolChoice)).toEqual(['required', 'auto']);
@@ -908,5 +910,146 @@ describe('[3.14] audio', () => {
       ],
     } as unknown as LlmChatRequest;
     expect(await keyOf(llm.chat(audioOfModel))).toBe('leyyo.llm.invalid-request');
+  });
+});
+
+describe('[3.15] refusals, tool arguments and leaks', () => {
+  it('[3.15.1] a refusal of structured output is no output and no LlmOutputError', async () => {
+    const llm = await opened();
+    llm.native.replies.push({ ...textReply('I cannot help with that'), finish: 'content-filter' });
+    const response = await llm.chat({ ...HELLO, output: { schema: { type: 'object' } } });
+    expect(response.finish).toBe('content-filter');
+    expect(response.text).toBe('I cannot help with that');
+    expect(response.output).toBeUndefined();
+  });
+
+  it('[3.15.2] output that is not JSON keeps no parser error quoting the answer', async () => {
+    const llm = await opened();
+    llm.native.replies.push(textReply('My card is 4111 1111'));
+    const error = await errorOf(llm.chat({ ...HELLO, output: { schema: { type: 'object' } } }));
+    expect(error).toBeInstanceOf(LlmOutputError);
+    expect((error as LlmOutputError).params).toMatchObject({ reason: 'not-json' });
+    expect((error as LlmOutputError).$causes).toEqual([]);
+    expect(JSON.stringify((error as LlmOutputError).params)).not.toContain('4111');
+  });
+
+  it('[3.15.3] a zod type JSON Schema cannot hold is refused before the call', async () => {
+    const llm = await opened();
+    const calls = llm.native.calls.length;
+    for (const schema of [z.object({ at: z.date() }), z.object({ n: z.bigint() })]) {
+      expect(await keyOf(llm.chat({ ...HELLO, output: { schema } }))).toBe(
+        'leyyo.llm.invalid-request',
+      );
+      expect(
+        await keyOf(
+          llm.run({ ...HELLO, tools: [{ name: 't', description: 'T', parameters: schema }] }),
+        ),
+      ).toBe('leyyo.llm.invalid-request');
+    }
+    expect(llm.native.calls.length).toBe(calls);
+  });
+
+  it('[3.15.4] tool arguments that are not a JSON object fail the answer; no tool runs', async () => {
+    const llm = await opened();
+    let runs = 0;
+    const tools = [
+      {
+        name: 'add',
+        description: 'Adds',
+        execute: () => {
+          runs++;
+          return 'added';
+        },
+      },
+    ];
+    for (const args of ['{"n":', '[1]', '7', 'null', 3]) {
+      llm.native.rawArgs = args;
+      const error = await errorOf(llm.run({ ...HELLO, tools }));
+      expect(error).toBeInstanceOf(LlmOutputError);
+      expect((error as LlmOutputError).params).toMatchObject({
+        reason: 'tool-arguments',
+        tool: 'add',
+      });
+      expect(JSON.stringify((error as LlmOutputError).params)).not.toContain('"n"');
+    }
+    expect(runs).toBe(0);
+    llm.native.rawArgs = '';
+    llm.native.replies.push(textReply('done'));
+    expect((await llm.run({ ...HELLO, tools })).response.text).toBe('done');
+    expect(runs).toBe(1);
+  });
+
+  it("[3.15.5] a tool's error message never reaches the provider; it is logged", async () => {
+    const llm = await opened();
+    const error = vi.fn();
+    vi.spyOn(logger, 'named').mockReturnValue({ error } as unknown as ReturnType<
+      typeof logger.named
+    >);
+    const thrown = fakeLibraryError('other', 'row of user 42: alice@x.io');
+    llm.native.replies.push(
+      {
+        model: 'fake-1',
+        content: [{ type: 'tool-call', id: 'c0', name: 'find', input: {} }],
+        finish: 'tool-calls',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      },
+      textReply('done'),
+    );
+    const result = await llm.run({
+      ...HELLO,
+      tools: [
+        {
+          name: 'find',
+          description: 'Finds',
+          execute: () => {
+            throw thrown;
+          },
+        },
+      ],
+    });
+    expect(result.messages[2]?.content).toEqual([
+      { type: 'tool-result', id: 'c0', name: 'find', output: 'The tool failed.', isError: true },
+    ]);
+    expect(JSON.stringify(llm.native.prompts.at(-1)?.messages)).not.toContain('alice');
+    expect(error).toHaveBeenCalledWith('A tool of the model failed', thrown, {
+      llm: 'main',
+      tool: 'find',
+      call: 'c0',
+    });
+  });
+
+  it('[3.15.6] a quota error carries retryAfterMs from retry-after-ms or Retry-After', () => {
+    const llm = FakeLlm.create().configure({}).attach();
+    const quota = (headers: unknown): unknown =>
+      llm.mapError(Object.assign(fakeLibraryError('quota'), { headers }));
+    const paramsOf = (e: unknown): Record<string, unknown> => (e as LlmQuotaError).params;
+    expect(paramsOf(quota(new Headers({ 'retry-after-ms': '1500' })))).toMatchObject({
+      retryAfterMs: 1500,
+    });
+    expect(paramsOf(quota(new Headers({ 'retry-after': '2' })))).toMatchObject({
+      retryAfterMs: 2000,
+    });
+    expect(paramsOf(quota({ 'retry-after': '3' }))).toMatchObject({ retryAfterMs: 3000 });
+    const date = paramsOf(quota({ 'retry-after': new Date(Date.now() + 60_000).toUTCString() }));
+    expect(date['retryAfterMs']).toBeGreaterThan(50_000);
+    expect(paramsOf(quota(new Headers()))).not.toHaveProperty('retryAfterMs');
+    expect(paramsOf(quota({ 'retry-after': 'soon' }))).not.toHaveProperty('retryAfterMs');
+  });
+
+  it('[3.15.7] toolCallOf keeps a signature and takes an object or no arguments', () => {
+    const llm = FakeLlm.create().configure({}).attach();
+    expect(llm.callOf('c1', 'f', { a: 1 }, 'sig')).toEqual({
+      type: 'tool-call',
+      id: 'c1',
+      name: 'f',
+      input: { a: 1 },
+      signature: 'sig',
+    });
+    expect(llm.callOf('c2', 'f', undefined)).toEqual({
+      type: 'tool-call',
+      id: 'c2',
+      name: 'f',
+      input: {},
+    });
   });
 });

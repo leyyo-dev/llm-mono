@@ -1,9 +1,7 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, envSource } from '@leyyo/core';
 import { LlmProviderError, llms } from '@leyyo/llm';
-import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
 import { LLM_AZURE_OPENAI_CONFIG, LlmAzureOpenai } from '@leyyo/llm-azure-openai';
 import { LlmOpenai, openai } from '@leyyo/llm-openai';
 
@@ -32,38 +30,34 @@ describe.skipIf(env['endpoint'] === undefined || env['apiKey'] === undefined)(
 
 describe('[3.1] Azure OpenAI', () => {
   const requests: { url: string; apiKey: string | undefined }[] = [];
-  let server: Server;
+  let server: FakeLlmServer;
   let url = '';
 
   beforeAll(async () => {
-    server = createServer((request, response) => {
+    server = await fakeLlmServer((request, response) => {
       requests.push({
-        url: request.url ?? '',
+        url: request.path,
         apiKey: request.headers['api-key'] as string | undefined,
       });
-      request.resume();
-      request.on('end', () => {
-        response.setHeader('content-type', 'application/json');
-        response.end(
-          JSON.stringify({
-            id: 'x',
-            object: 'chat.completion',
-            created: 0,
-            model: 'gpt-5-mini',
-            choices: [
-              { index: 0, message: { role: 'assistant', content: 'pong' }, finish_reason: 'stop' },
-            ],
-            usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
-          }),
-        );
-      });
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        JSON.stringify({
+          id: 'x',
+          object: 'chat.completion',
+          created: 0,
+          model: 'gpt-5-mini',
+          choices: [
+            { index: 0, message: { role: 'assistant', content: 'pong' }, finish_reason: 'stop' },
+          ],
+          usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
+        }),
+      );
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    url = server.url;
   });
 
   afterAll(async () => {
-    await new Promise((resolve) => server.close(resolve));
+    await server.close();
   });
 
   afterEach(() => {

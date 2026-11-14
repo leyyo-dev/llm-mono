@@ -8,6 +8,7 @@ import {
   LlmProviderError,
   LlmQuotaError,
   LlmRequestError,
+  LlmTimeoutError,
   LlmUnavailableError,
   llms,
   type LlmChatRequest,
@@ -288,7 +289,8 @@ describe('[3.1] Amazon Bedrock', () => {
     expect(of('ResourceNotFoundException', 404)).toBeInstanceOf(LlmRequestError);
     expect(of('ModelNotReadyException', 429)).toBeInstanceOf(LlmUnavailableError);
     expect(of('InternalServerException', 500)).toBeInstanceOf(LlmUnavailableError);
-    expect(of('TimeoutError')).toBeInstanceOf(LlmUnavailableError);
+    expect(of('TimeoutError')).toBeInstanceOf(LlmTimeoutError);
+    expect(of('ModelTimeoutException', 408)).toBeInstanceOf(LlmTimeoutError);
     expect(of('Error', undefined, 'ECONNREFUSED')).toBeInstanceOf(LlmUnavailableError);
     expect(of('Other', 401)).toBeInstanceOf(LlmAuthenticationError);
     expect(of('Other', 429)).toBeInstanceOf(LlmQuotaError);

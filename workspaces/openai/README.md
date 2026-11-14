@@ -48,8 +48,10 @@ const local = LlmOpenai.create('local')
   .attach();
 ```
 
-It runs on the Chat Completions API. Structured output is a strict `json_schema` response
-format; the limit of the answer is `max_completion_tokens`. The API key is required by the client;
+It runs on the Chat Completions API. Structured output is a `json_schema` response format, strict
+when the schema allows it (every property required, `additionalProperties: false`; a zod
+`.optional()` field makes it non-strict, `.nullable()` keeps it strict); a refusal is the text of
+the answer with `finish: 'content-filter'`; the limit of the answer is `max_completion_tokens`. The API key is required by the client;
 a server that needs none takes any text. The client never reads an environment variable itself:
 what the options and `.native(...)` leave out is `null` for it. `LlmOpenai` is the base of the
 drivers of other providers with this API (`@leyyo/llm-qwen`, `@leyyo/llm-azure-openai`), each with

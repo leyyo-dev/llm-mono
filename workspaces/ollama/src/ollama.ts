@@ -10,10 +10,7 @@ import {
 } from 'ollama';
 import { DeveloperError, type HookSet } from '@leyyo/core';
 import {
-  LlmAuthenticationError,
   LlmBase,
-  LlmQuotaError,
-  LlmRequestError,
   LlmSetup,
   LlmUnavailableError,
   type LlmAssistantPart,
@@ -85,16 +82,12 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
   private readonly _signals = new AsyncLocalStorage<AbortSignal>();
   private _calls = 0;
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoning(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasPromptCache(): boolean {
     return true;
   }
@@ -243,16 +236,7 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
     // The library does not export ResponseError; it is known by its name and status.
     const { name, status_code: status } = e as { name?: unknown; status_code?: unknown };
     if (name === 'ResponseError' && typeof status === 'number') {
-      if (status === 401 || status === 403) {
-        return LlmAuthenticationError;
-      }
-      if (status === 429) {
-        return LlmQuotaError;
-      }
-      if (status === 400 || status === 404 || status === 413 || status === 422) {
-        return LlmRequestError;
-      }
-      return status === 408 || status >= 500 ? LlmUnavailableError : undefined;
+      return this.statusClassOf(status);
     }
     return this._isNetwork(e) ? LlmUnavailableError : undefined;
   }
@@ -375,16 +359,11 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
   /** A tool call of the answer, with the server's id or one made here. */
   private _callOf(call: ToolCall): LlmToolCallPart {
     const id = (call as { id?: unknown }).id;
-    const args: unknown = call.function.arguments;
-    return {
-      type: 'tool-call',
-      id: typeof id === 'string' && id !== '' ? id : `call_${String(++this._calls)}`,
-      name: call.function.name,
-      input:
-        typeof args === 'object' && args !== null && !Array.isArray(args)
-          ? (args as Record<string, unknown>)
-          : {},
-    };
+    return this.toolCallOf(
+      typeof id === 'string' && id !== '' ? id : `call_${String(++this._calls)}`,
+      call.function.name,
+      call.function.arguments,
+    );
   }
 
   /** The reply of the last message of a chat. */

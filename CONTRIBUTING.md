@@ -50,8 +50,11 @@ defaults)`: the defaults, then `.native(...)`, then the options, a warning where
 - The base checks every argument before a driver sees it, fills the defaults of the options, runs
   the tool loop, parses structured output and handles the timeout and the caller's signal; a
   driver implements the protected methods (`complete`, `streamReply`, `embedTexts`, `check`, ...)
-  and maps the errors of its library to the error classes of `@leyyo/llm` in `errorClassOf`.
-- A driver whose provider makes no embeddings sets `hasEmbeddings` to `false` (Anthropic). The
+  and maps the errors of its library to the error classes of `@leyyo/llm` in `errorClassOf`; an
+  HTTP status goes through `statusClassOf(status)` of the base, the same table for every driver
+  (408 and 504 are `LlmTimeoutError`).
+- A driver whose provider makes no embeddings sets `hasEmbeddings` to `false` (Anthropic) and
+  its `embedTexts` rejects with `noEmbeddings()` of the base. The
   other flags (`hasImageUrls`, `fileTypes`, `hasFileUrls`, `audioTypes`, `hasAudioUrls`,
   `hasReasoning`, `hasReasoningBudget`,
   `hasPromptCache`) are getters, `false` or empty in the base; a driver overrides what its

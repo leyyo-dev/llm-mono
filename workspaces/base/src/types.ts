@@ -124,6 +124,11 @@ export interface LlmToolCall {
 export interface LlmToolCallPart extends LlmToolCall {
   /** The kind of the part. */
   readonly type: 'tool-call';
+  /**
+   * The provider's signature of the call (Gemini's thought signature), sent back with it; it
+   * travels in the message, so a later chat on any process can give it back.
+   */
+  readonly signature?: string;
 }
 
 /** What a tool gave back, for the model. */
@@ -308,7 +313,10 @@ export interface LlmChatResponse {
   readonly finish: LlmFinish;
   /** The tokens used. */
   readonly usage: LlmUsage;
-  /** The parsed JSON of structured output, only when `output` was asked. */
+  /**
+   * The parsed JSON of structured output, only when `output` was asked and the model did not
+   * refuse; a refusal ends with `finish: 'content-filter'`, its text in `text`.
+   */
   readonly output?: unknown;
 }
 

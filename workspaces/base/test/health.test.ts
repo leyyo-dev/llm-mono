@@ -1,16 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { config, connections, Injectable } from '@leyyo/core';
+import { config, connections, Injectable, ServiceUnavailableError } from '@leyyo/core';
 import '@leyyo/app-infra';
 import { health } from '@leyyo/app-infra';
 import {
   InjectLlm,
+  LlmAuthenticationError,
   LlmHost,
+  LlmTimeoutError,
   LlmUnavailableError,
   llms,
   type LlmBase,
   type LlmChatRequest,
 } from '@leyyo/llm';
-import { FakeLibraryError, FakeLlm } from './fake.ts';
+import { fakeLibraryError, FakeLlm } from './fake.ts';
 
 const HELLO: LlmChatRequest = { messages: [{ role: 'user', content: 'Hello' }] };
 
@@ -44,7 +46,7 @@ describe('[5.1] health checks', () => {
     vi.useFakeTimers();
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
     const local = FakeLlm.create('local').configure({ model: 'fake-1' }).optional().attach();
-    local.failOpen = new FakeLibraryError('unavailable', 'refused');
+    local.failOpen = fakeLibraryError('unavailable', 'refused');
     const host = new LlmHost();
     await host.connect();
     expect((await health.check()).components['llm-local']).toMatchObject({
@@ -66,7 +68,7 @@ describe('[5.1] health checks', () => {
     const remote = FakeLlm.create('remote').configure({ model: 'fake-1' }).optional().attach();
     const host = new LlmHost();
     await host.connect();
-    remote.native.next = new FakeLibraryError('unavailable', 'refused');
+    remote.native.next = fakeLibraryError('unavailable', 'refused');
     await expect(remote.chat(HELLO)).rejects.toBeInstanceOf(LlmUnavailableError);
     expect(connections.find('llm', 'remote')?.isUp).toBe(false);
     const calls = remote.native.calls.length;
@@ -82,7 +84,7 @@ describe('[5.1] health checks', () => {
   it('[5.1.5] a required connection that cannot open stops the start', async () => {
     config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
     const main = FakeLlm.create('required').configure({}).attach();
-    main.failOpen = new FakeLibraryError('unavailable', 'refused');
+    main.failOpen = fakeLibraryError('unavailable', 'refused');
     await expect(new LlmHost().connect()).rejects.toBeInstanceOf(LlmUnavailableError);
   });
 
@@ -100,6 +102,26 @@ describe('[5.1] health checks', () => {
       required: true,
       usedBy: ['AssistantService'],
     });
+    await host.close();
+  });
+  it('[5.1.7] a timeout or refused credentials leave an optional connection up', async () => {
+    config.load({ sources: [{ name: 'test', keys: () => [], get: () => undefined }] });
+    const remote = FakeLlm.create('slow')
+      .configure({ model: 'fake-1', timeoutMs: 20 })
+      .optional()
+      .attach();
+    const host = new LlmHost();
+    await host.connect();
+    remote.native.hold = () => new Promise(() => undefined);
+    await expect(remote.chat(HELLO)).rejects.toBeInstanceOf(LlmTimeoutError);
+    expect(connections.find('llm', 'slow')?.isUp).toBe(true);
+    remote.native.hold = undefined;
+    remote.native.next = fakeLibraryError('auth', 'bad key');
+    const error = await remote.chat(HELLO).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(LlmAuthenticationError);
+    expect(error).not.toBeInstanceOf(ServiceUnavailableError);
+    expect(connections.find('llm', 'slow')?.isUp).toBe(true);
+    expect((await remote.chat(HELLO)).text).toBe('ok');
     await host.close();
   });
 });

@@ -19,6 +19,7 @@ import {
   LlmQuotaError,
   LlmRequestError,
   LlmStepLimitError,
+  LlmTimeoutError,
   LlmUnavailableError,
   type LlmErrorClass,
 } from './errors.ts';
@@ -63,6 +64,8 @@ const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_STEPS = 100;
 const DEFAULT_STEPS = 10;
+/** What the model gets for a tool that threw; the error itself is logged, never sent. */
+const TOOL_FAILED = 'The tool failed.';
 const MIN_BUDGET = 1024;
 const MEDIA_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/;
 const AUDIO_TYPE = /^audio\/[a-z0-9.+-]+$/;
@@ -71,6 +74,7 @@ const URL_SCHEMES = ['https:', 'http:', 'gs:', 's3:'];
 /** The error classes of the package; an error of them is never mapped again. */
 const OWN_ERRORS: readonly (abstract new (...args: never[]) => BaseError)[] = [
   LlmUnavailableError,
+  LlmTimeoutError,
   LlmAuthenticationError,
   LlmQuotaError,
   LlmRequestError,
@@ -512,12 +516,7 @@ export abstract class LlmBase<
   embed(request: LlmEmbedRequest): Promise<LlmEmbedResponse> {
     return this._measured('embed', async () => {
       if (!this.hasEmbeddings) {
-        throw new DeveloperError('leyyo.llm.no-embeddings', 'This LLM makes no embeddings', {
-          llm: this.name,
-          tech: this.tech,
-          hint: `The ${this.tech} driver makes no embeddings (hasEmbeddings is false), so embed cannot run on it.`,
-          fix: "Embed on a connection whose driver makes embeddings, e.g. LlmOpenai.named('embedding').configure(LLM_OPENAI_CONFIG) and llms.get('embedding').embed({ inputs }); check llm.hasEmbeddings before calling embed.",
-        });
+        throw this.noEmbeddings();
       }
       const model = request.model ?? this.resolved().embeddingModel;
       if (model === undefined || model === '') {
@@ -562,7 +561,8 @@ export abstract class LlmBase<
   /**
    * Turns an error of the library into an error class of the package, the original as its cause.
    * An error of the package and an error of the platform that the driver does not map (a
-   * `DeveloperError`) come back as they are.
+   * `DeveloperError`) come back as they are. An `LlmQuotaError` carries `retryAfterMs` when the
+   * provider's answer says when to try again (`retry-after-ms`, `Retry-After`).
    */
   mapError(e: unknown, op = 'chat'): BaseError {
     if (OWN_ERRORS.some((c) => e instanceof c)) {
@@ -570,7 +570,12 @@ export abstract class LlmBase<
     }
     const cls = this.errorClassOf(e);
     if (cls !== undefined) {
-      return cls.from(e, { llm: this.name, op });
+      const retryAfterMs = cls === LlmQuotaError ? this._retryAfterMsOf(e) : undefined;
+      return cls.from(e, {
+        llm: this.name,
+        op,
+        ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+      });
     }
     return e instanceof BaseError ? e : LlmProviderError.from(e, { llm: this.name, op });
   }
@@ -625,6 +630,46 @@ export abstract class LlmBase<
     return { ...defaults, ...library, ...given } as L;
   }
 
+  /**
+   * A tool call of an answer, its arguments parsed: a JSON text (`''` is no arguments) or an
+   * object. Arguments that are neither (a truncated or malformed text, an array, a number) fail the
+   * answer instead of becoming `{}`, so `run` never executes a tool without its arguments. The
+   * error leaves the arguments out, as they may hold personal data.
+   * @throws {LlmOutputError} `reason: 'tool-arguments'`.
+   */
+  protected toolCallOf(
+    id: string,
+    name: string,
+    args: unknown,
+    signature?: string,
+  ): LlmToolCallPart {
+    let input: unknown = args;
+    if (args === undefined || args === '') {
+      input = {};
+    } else if (typeof args === 'string') {
+      try {
+        input = JSON.parse(args) as unknown;
+      } catch {
+        input = undefined;
+      }
+    }
+    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+      throw new LlmOutputError({
+        llm: this.name,
+        op: 'tool-call',
+        reason: 'tool-arguments',
+        tool: name,
+      });
+    }
+    return {
+      type: 'tool-call',
+      id,
+      name,
+      input: input as Readonly<Record<string, unknown>>,
+      ...(signature === undefined ? {} : { signature }),
+    };
+  }
+
   /** Creates the client of the library; no call to the provider. */
   protected abstract open(): Promise<N>;
   /** Closes the client of the library. */
@@ -635,14 +680,48 @@ export abstract class LlmBase<
   protected abstract complete(native: N, prompt: LlmPrompt): Promise<LlmReply>;
   /** Sends a chat and gives text as it comes, the whole answer last. */
   protected abstract streamReply(native: N, prompt: LlmPrompt): AsyncIterable<LlmDelta>;
+  /**
+   * The error class of an HTTP status of a provider, the same for every driver: 401 and 403
+   * refuse the key, 429 is a quota, 400, 404, 413 and 422 refuse the request, 408 and 504 are a
+   * timeout, the rest of 5xx an unavailable provider; `undefined` for any other.
+   */
+  protected statusClassOf(status: number): LlmErrorClass | undefined {
+    if (status === 401 || status === 403) {
+      return LlmAuthenticationError;
+    }
+    if (status === 429) {
+      return LlmQuotaError;
+    }
+    if (status === 400 || status === 404 || status === 413 || status === 422) {
+      return LlmRequestError;
+    }
+    if (status === 408 || status === 504) {
+      return LlmTimeoutError;
+    }
+    return status >= 500 ? LlmUnavailableError : undefined;
+  }
+
   /** The error class of a library error; `undefined` for `LlmProviderError`. */
   protected abstract errorClassOf(e: unknown): LlmErrorClass | undefined;
 
   /**
    * Turns texts into vectors; never called when `hasEmbeddings` is `false`, so such a driver
-   * rejects.
+   * rejects with `noEmbeddings()`.
    */
   protected abstract embedTexts(native: N, embedding: LlmEmbedding): Promise<LlmEmbedded>;
+
+  /**
+   * The developer error `leyyo.llm.no-embeddings` of `embed` on a driver that makes no embeddings;
+   * such a driver's `embedTexts` rejects with it.
+   */
+  protected noEmbeddings(): DeveloperError {
+    return new DeveloperError('leyyo.llm.no-embeddings', 'This LLM makes no embeddings', {
+      llm: this.name,
+      tech: this.tech,
+      hint: `The ${this.tech} driver makes no embeddings (hasEmbeddings is false), so embed cannot run on it.`,
+      fix: "Embed on a connection whose driver makes embeddings, e.g. LlmOpenai.named('embedding').configure(LLM_OPENAI_CONFIG) and llms.get('embedding').embed({ inputs }); check llm.hasEmbeddings before calling embed.",
+    });
+  }
 
   /**
    * The reasoning budget of a request: its `budgetTokens`, or the budget of its effort
@@ -707,7 +786,8 @@ export abstract class LlmBase<
   /**
    * Runs a call of the driver on the open client with a signal of the caller's signal and the
    * timeout, mapping its errors.
-   * @throws {LlmUnavailableError} when the connection is not open or the call timed out.
+   * @throws {LlmUnavailableError} when the connection is not open.
+   * @throws {LlmTimeoutError} when the call timed out.
    * @throws {LlmCancelledError} when the caller's signal aborted it.
    */
   private async _call<T>(
@@ -763,11 +843,15 @@ export abstract class LlmBase<
     }
   }
 
-  /** The error of an aborted call: cancelled by the caller, or timed out. */
+  /**
+   * The error of an aborted call: cancelled by the caller, or timed out. A timeout is
+   * `LlmTimeoutError`, which does not mark an optional connection down: one slow call says nothing
+   * of the provider.
+   */
   private _abortedError(op: string, given: AbortSignal | undefined): BaseError {
     return given?.aborted === true
       ? new LlmCancelledError({ llm: this.name, op })
-      : new LlmUnavailableError({ llm: this.name, op, timeoutMs: this.resolved().timeoutMs });
+      : new LlmTimeoutError({ llm: this.name, op, timeoutMs: this.resolved().timeoutMs });
   }
 
   /** Runs an operation and measures it for `llmMetrics`: its count by result and its duration. */
@@ -791,6 +875,48 @@ export abstract class LlmBase<
     }
   }
 
+  /**
+   * When the provider's answer says to try again, in milliseconds: `retry-after-ms`, else
+   * `Retry-After` in seconds or as an HTTP date. Read from the headers of the library's error
+   * (`headers`, `rawResponse.headers`, `$response.headers`); `undefined` when none says.
+   */
+  private _retryAfterMsOf(e: unknown): number | undefined {
+    if (typeof e !== 'object' || e === null) {
+      return undefined;
+    }
+    const error = e as {
+      headers?: unknown;
+      rawResponse?: { headers?: unknown };
+      $response?: { headers?: unknown };
+    };
+    const headers = error.headers ?? error.rawResponse?.headers ?? error.$response?.headers;
+    if (typeof headers !== 'object' || headers === null) {
+      return undefined;
+    }
+    const read = (key: string): string | undefined => {
+      const value: unknown =
+        typeof (headers as { get?: unknown }).get === 'function'
+          ? (headers as { get(key: string): unknown }).get(key)
+          : ((headers as Record<string, unknown>)[key] ??
+            (headers as Record<string, unknown>)[key.toLowerCase()]);
+      return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
+    };
+    const ms = Number(read('retry-after-ms'));
+    if (Number.isFinite(ms) && ms >= 0) {
+      return Math.ceil(ms);
+    }
+    const after = read('retry-after');
+    if (after === undefined) {
+      return undefined;
+    }
+    const seconds = Number(after);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      return Math.ceil(seconds * 1000);
+    }
+    const at = Date.parse(after);
+    return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
+  }
+
   /** Whether a value is a price: input and output, numbers of at least 0. */
   private _isPrice(price: unknown): price is LlmPrice {
     if (typeof price !== 'object' || price === null) {
@@ -809,7 +935,8 @@ export abstract class LlmBase<
   /**
    * Runs one tool call, turning what it gave or threw into a result for the model. Arguments that
    * do not fit the zod schema of the tool become a failed result with the violations, so the
-   * model can call again.
+   * model can call again. A tool that throws is logged; the model gets only `TOOL_FAILED`, never
+   * the error's message, which may hold data of the application (a query, a record, a key).
    */
   private async _runTool(
     call: LlmToolCall,
@@ -835,15 +962,19 @@ export abstract class LlmBase<
         typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value);
       return { ...base, output };
     } catch (e) {
-      const output = e instanceof Error ? e.message : String(e);
-      return { ...base, output, isError: true };
+      logger.named(this).error('A tool of the model failed', e, {
+        llm: this.name,
+        tool: call.name,
+        call: call.id,
+      });
+      return { ...base, output: TOOL_FAILED, isError: true };
     }
   }
 
   /** The text of a failed validation for the model: every violation with its path. */
   private _violationsOf(e: unknown): string {
     if (!(e instanceof ValidationError)) {
-      return e instanceof Error ? e.message : String(e);
+      return 'The arguments are not valid.';
     }
     const lines = e.leaves.map((l) =>
       l instanceof RuleViolationError ? `${l.path}: ${l.message}` : l.message,
@@ -933,20 +1064,25 @@ export abstract class LlmBase<
       finish: reply.finish,
       usage,
     };
-    if (prompt.output === undefined || toolCalls.length > 0) {
+    // A refusal (`content-filter`) is no output: its text says why, `output` stays out.
+    if (prompt.output === undefined || toolCalls.length > 0 || reply.finish === 'content-filter') {
       return response;
     }
+    const params = { llm: this.name, op, model: reply.model, finish: reply.finish };
+    let parsed: unknown;
     try {
-      const parsed = JSON.parse(this._jsonOf(text)) as unknown;
-      const output = schema instanceof z.ZodType ? validator.parse(schema, parsed) : parsed;
-      return { ...response, output };
+      parsed = JSON.parse(this._jsonOf(text)) as unknown;
+    } catch {
+      // The SyntaxError quotes the answer, which may hold personal data: it is not kept.
+      throw new LlmOutputError({ ...params, reason: 'not-json' });
+    }
+    try {
+      return {
+        ...response,
+        output: schema instanceof z.ZodType ? validator.parse(schema, parsed) : parsed,
+      };
     } catch (e) {
-      throw LlmOutputError.from(e, {
-        llm: this.name,
-        op,
-        model: reply.model,
-        finish: reply.finish,
-      });
+      throw LlmOutputError.from(e, { ...params, reason: 'not-of-schema' });
     }
   }
 
@@ -1140,7 +1276,8 @@ export abstract class LlmBase<
           !isText(part['id']) ||
           !isText(part['name']) ||
           typeof part['input'] !== 'object' ||
-          part['input'] === null
+          part['input'] === null ||
+          (part['signature'] !== undefined && !isText(part['signature']))
         ) {
           throw this._invalid(`${at} has a tool call without an id, a name or an input object`);
         }
@@ -1306,7 +1443,9 @@ export abstract class LlmBase<
     let json: unknown = schema;
     if (schema instanceof z.ZodType) {
       try {
-        const converted = z.toJSONSchema(schema, { unrepresentable: 'any' });
+        // A type JSON Schema cannot hold (a date, a bigint, a transform) fails rather than turn
+        // into `{}`, which would let the model answer anything for it.
+        const converted = z.toJSONSchema(schema, { unrepresentable: 'throw' });
         json = Object.fromEntries(Object.entries(converted).filter(([key]) => key !== '$schema'));
       } catch {
         throw this._invalid(`${what} is a zod schema JSON Schema cannot hold`);

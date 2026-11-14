@@ -59,7 +59,9 @@ const vertex = LlmGoogle.create('vertex')
 
 Vertex AI is a mode of the same client and the same models, so it is a field of this driver's
 config (`isVertex`), not a driver of its own. Tool results are `functionResponse` parts; Gemini
-gives no call id on older models, so the driver makes one. The output tokens include the thinking
+gives no call id on older models, so the driver makes one (`leyyo-call-<uuid>`). The thought
+signature of a call travels in its tool call part (`signature`), so a chat goes on in any process.
+The output tokens include the thinking
 tokens; embeddings have no token count on the Gemini API. The Vertex AI flag is always given to
 the client, so it never reads `GOOGLE_GENAI_USE_VERTEXAI` itself.
 

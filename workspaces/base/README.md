@@ -90,7 +90,12 @@ area: a shared retry is `@leyyo/util-retry` of util-mono, a retry that must surv
 job of a queue.
 
 A call may name another model. Structured output (`output: { name, schema }`) is parsed into
-`output`.
+`output`; a refusal of the model ends with `finish: 'content-filter'`, its text in `text` and no
+`output`. A call that takes longer than `timeoutMs` fails with `LlmTimeoutError`; an
+`LlmQuotaError` carries `retryAfterMs` when the provider says when to try again. A tool that
+throws is logged, and the model gets `The tool failed.`, never the error's message. Tool
+arguments that are not a JSON object (truncated, malformed) fail the answer with
+`LlmOutputError`; no tool runs with `{}`.
 
 ## Messages, reasoning and caching
 
@@ -161,7 +166,8 @@ LlmOpenai.configure({
 
 The parameters of a tool and the schema of structured output take a zod schema of
 `@leyyo/rule-zod` as well as JSON Schema. The base turns it into JSON Schema for the provider
-(`z.toJSONSchema`), validates the arguments of a tool before `run` calls its `execute` (arguments
+(`z.toJSONSchema`; a type it cannot hold, such as `z.date()` or `z.bigint()`, is refused with
+`leyyo.llm.invalid-request`), validates the arguments of a tool before `run` calls its `execute` (arguments
 that do not fit go back to the model as a failed tool result with the violations, so it can call
 again), and validates `output` (a misfit is `LlmOutputError` with the `ValidationError` as its
 cause):
@@ -226,7 +232,8 @@ LlmOllama.named('local').configure(LLM_OLLAMA_CONFIG).optional();
 ```
 
 Most providers are API clients that open without a call, so an optional one usually goes down
-later: a call that fails with `LlmUnavailableError` (or `LlmAuthenticationError`) marks it down,
+later: a call that fails with `LlmUnavailableError` marks it down (a timeout, `LlmTimeoutError`,
+and refused credentials, `LlmAuthenticationError`, do not),
 logged once (`connections` of `@leyyo/core`), and a `ping` is tried in the background; its
 calls (`chat`, `stream`, `embed`) fail at once with `LlmUnavailableError` until it answers,
 logged once too. One that cannot open at bootstrap is handled the same way. Its health check
@@ -252,4 +259,7 @@ non-critical health check, `llm-<name>` (`ping()`), and `llmMetrics` measures:
 `@leyyo/llm/testing` exports `llmSuite(file, { attach, unknownModel?, gaps? })`, the shared suite
 every driver runs, and `llmEnvOf(prefix)`, the keys of a driver's tests from its own environment
 variables (`llmEnvOf('LLM_OPENAI')` gives `{ apiKey, model, ... }` of `LLM_OPENAI_API_KEY`,
-`LLM_OPENAI_MODEL`, ...). A driver's suite runs only when its keys are set.
+`LLM_OPENAI_MODEL`, ...). A driver's suite runs only when its keys are set. `fakeLlmServer(handler)`
+starts a local server in place of a provider's API for the tests without an account: it keeps
+every request (`method`, `path`, `headers`, the JSON `body`) in `requests` and hands it to the
+handler.

@@ -1,17 +1,24 @@
-import { createServer, type Server, type ServerResponse } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, DeveloperError, envSource } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
   LlmQuotaError,
+  LlmOutputError,
   LlmRequestError,
+  LlmTimeoutError,
   LlmUnavailableError,
   llms,
   type LlmChunk,
 } from '@leyyo/llm';
-import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import {
+  type FakeLlmHandler,
+  fakeLlmServer,
+  type FakeLlmServer,
+  llmEnvOf,
+  llmSuite,
+} from '@leyyo/llm/testing';
 import {
   ConnectionError,
   InvalidRequestError,
@@ -31,16 +38,6 @@ describe.skipIf(apiKey === undefined)('[2] the shared suite on Mistral', () => {
   });
 });
 
-/** A request the fake server received. */
-interface Received {
-  readonly method: string;
-  readonly path: string;
-  readonly body: Record<string, unknown>;
-}
-
-/** Answers a request of the fake server. */
-type Handler = (request: Received, response: ServerResponse) => void;
-
 /** Sends JSON with a status. */
 const json = (response: ServerResponse, value: unknown, status = 200): void => {
   response.statusCode = status;
@@ -59,35 +56,21 @@ const completion = (message: Record<string, unknown>, finishReason: string): unk
 });
 
 describe('[3.1] Mistral', () => {
-  const received: Received[] = [];
-  let handler: Handler = (_request, response) => {
+  let handler: FakeLlmHandler = (_request, response) => {
     json(response, completion({ content: 'Hello' }, 'stop'));
   };
-  let server: Server;
+  let server: FakeLlmServer;
   let url = '';
 
   beforeAll(async () => {
-    server = createServer((request, response) => {
-      let body = '';
-      request.on('data', (chunk: Buffer) => {
-        body += chunk.toString();
-      });
-      request.on('end', () => {
-        const entry: Received = {
-          method: request.method ?? '',
-          path: request.url ?? '',
-          body: body === '' ? {} : (JSON.parse(body) as Record<string, unknown>),
-        };
-        received.push(entry);
-        handler(entry, response);
-      });
+    server = await fakeLlmServer((request, response) => {
+      handler(request, response);
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    url = server.url;
   });
 
   afterAll(async () => {
-    await new Promise((resolve) => server.close(resolve));
+    await server.close();
   });
 
   afterEach(() => {
@@ -143,7 +126,7 @@ describe('[3.1] Mistral', () => {
       );
     }
     expect(llm.mapError(new ConnectionError('x'))).toBeInstanceOf(LlmUnavailableError);
-    expect(llm.mapError(new RequestTimeoutError('x'))).toBeInstanceOf(LlmUnavailableError);
+    expect(llm.mapError(new RequestTimeoutError('x'))).toBeInstanceOf(LlmTimeoutError);
     expect(llm.mapError(new InvalidRequestError('x'))).toBeInstanceOf(LlmRequestError);
   });
 
@@ -153,7 +136,7 @@ describe('[3.1] Mistral', () => {
       json(response, { object: 'list', data: [] });
     };
     await llm.ping();
-    expect(received.at(-1)).toMatchObject({ method: 'GET', path: '/v1/models' });
+    expect(server.requests.at(-1)).toMatchObject({ method: 'GET', path: '/v1/models' });
   });
 
   it('[3.1.4] maps the request: system, images, tool calls, tool results, options', async () => {
@@ -206,8 +189,8 @@ describe('[3.1] Mistral', () => {
     expect(response.output).toEqual({ city: 'Paris' });
     expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 4 });
     expect(response.model).toBe('mistral-small-2506');
-    const body = received.at(-1)?.body;
-    expect(received.at(-1)?.path).toBe('/v1/chat/completions');
+    const body = server.requests.at(-1)?.body;
+    expect(server.requests.at(-1)?.path).toBe('/v1/chat/completions');
     expect(body).toMatchObject({
       model: 'mistral-small-latest',
       max_tokens: 50,
@@ -267,20 +250,20 @@ describe('[3.1] Mistral', () => {
     const tools = [{ name: 'get_weather', description: 'The weather' }];
     const messages = [{ role: 'user' as const, content: 'Hi' }];
     await llm.chat({ messages, tools, toolChoice: { name: 'get_weather' } });
-    expect(received.at(-1)?.body['tool_choice']).toEqual({
+    expect(server.requests.at(-1)?.body['tool_choice']).toEqual({
       type: 'function',
       function: { name: 'get_weather' },
     });
     await llm.chat({ messages, tools, toolChoice: 'none' });
-    expect(received.at(-1)?.body['tool_choice']).toBe('none');
+    expect(server.requests.at(-1)?.body['tool_choice']).toBe('none');
     await llm.chat({ messages, tools });
-    expect(received.at(-1)?.body['tool_choice']).toBe('auto');
+    expect(server.requests.at(-1)?.body['tool_choice']).toBe('auto');
     await llm.chat({ messages });
-    expect(received.at(-1)?.body['tools']).toBeUndefined();
-    expect(received.at(-1)?.body['response_format']).toBeUndefined();
+    expect(server.requests.at(-1)?.body['tools']).toBeUndefined();
+    expect(server.requests.at(-1)?.body['response_format']).toBeUndefined();
   });
 
-  it('[3.1.6] maps the answer: tool calls with string or object arguments, text chunks, finishes', async () => {
+  it('[3.1.6] maps the answer: tool calls with string, object or no arguments, text chunks, finishes', async () => {
     const llm = await opened('answer');
     handler = (_request, response) => {
       json(
@@ -291,7 +274,7 @@ describe('[3.1] Mistral', () => {
             tool_calls: [
               { id: 'a1b2c3d4e', function: { name: 'get_weather', arguments: '{"city":"Paris"}' } },
               { function: { name: 'get_weather', arguments: { city: 'Rome' } } },
-              { id: 'z9y8x7w6v', function: { name: 'get_weather', arguments: 'not json' } },
+              { id: 'z9y8x7w6v', function: { name: 'get_weather', arguments: '' } },
             ],
           },
           'tool_calls',
@@ -428,7 +411,7 @@ describe('[3.1] Mistral', () => {
       [0, 1],
     ]);
     expect(response.inputTokens).toBe(6);
-    expect(received.at(-1)).toMatchObject({
+    expect(server.requests.at(-1)).toMatchObject({
       path: '/v1/embeddings',
       body: { model: 'mistral-embed', input: ['a', 'b'], output_dimension: 2 },
     });
@@ -481,7 +464,7 @@ describe('[3.1] Mistral', () => {
     });
     expect(response.reasoning).toBe('Weigh it');
     expect(response.text).toBe('Done');
-    const body = received.at(-1)?.body ?? {};
+    const body = server.requests.at(-1)?.body ?? {};
     expect(body['messages']).toEqual([
       {
         role: 'user',
@@ -515,11 +498,11 @@ describe('[3.1] Mistral', () => {
         json(response, completion({ content: 'Back' }, 'stop'));
       }
     };
-    const count = received.length;
+    const count = server.requests.length;
     expect((await retrying.chat({ messages: [{ role: 'user', content: 'Hi' }] })).text).toBe(
       'Back',
     );
-    expect(received.length - count).toBe(2);
+    expect(server.requests.length - count).toBe(2);
     const once = LlmMistral.create('once')
       .configure({ model: 'mistral-small-latest', apiKey: 'none', baseUrl: url, maxRetries: 0 })
       .native({ retryConfig: { strategy: 'backoff' } })
@@ -550,7 +533,7 @@ describe('[3.1] Mistral', () => {
       ],
     });
     expect(response.text).toBe('Heard');
-    expect(received.at(-1)?.body['messages']).toEqual([
+    expect(server.requests.at(-1)?.body['messages']).toEqual([
       {
         role: 'user',
         content: [
@@ -559,7 +542,7 @@ describe('[3.1] Mistral', () => {
         ],
       },
     ]);
-    const count = received.length;
+    const count = server.requests.length;
     for (const part of [
       { type: 'audio', mediaType: 'audio/mpeg', url: 'https://example.com/a.mp3' },
       { type: 'audio', mediaType: 'audio/aac', data: 'AAAA' },
@@ -568,6 +551,28 @@ describe('[3.1] Mistral', () => {
         DeveloperError,
       );
     }
-    expect(received.length).toBe(count);
+    expect(server.requests.length).toBe(count);
+  });
+
+  it('[3.1.13] tool arguments that are not a JSON object fail the answer', async () => {
+    const llm = await opened('bad-args');
+    handler = (_request, response) => {
+      json(
+        response,
+        completion(
+          {
+            content: null,
+            tool_calls: [
+              { id: 'z9y8x7w6v', function: { name: 'get_weather', arguments: '{"city":"Par' } },
+            ],
+          },
+          'length',
+        ),
+      );
+    };
+    const tools = [{ name: 'get_weather', description: 'The weather' }];
+    await expect(llm.chat({ messages: [{ role: 'user', content: 'Hi' }], tools })).rejects.toThrow(
+      LlmOutputError,
+    );
   });
 });

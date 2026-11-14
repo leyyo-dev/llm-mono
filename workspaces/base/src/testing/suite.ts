@@ -70,7 +70,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
     });
 
     test('1.1')(`[${n}.1.1] ping answers`, async () => {
-      await llm.ping();
+      await expect(llm.ping()).resolves.toBeUndefined();
     });
 
     test('1.2')(`[${n}.1.2] a chat gives text, the reason it stopped and the tokens`, async () => {

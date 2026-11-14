@@ -2,13 +2,14 @@ import {
   BadGatewayError,
   BaseError,
   ErrorDef,
+  GatewayTimeoutError,
   ServiceUnavailableError,
   TooManyRequestsError,
 } from '@leyyo/core';
 
 /**
- * The provider could not be reached, the connection broke, it is overloaded or the call timed
- * out; retrying later may help.
+ * The provider could not be reached, the connection broke or it is overloaded; retrying later may
+ * help. An optional connection is marked down by it.
  */
 @ErrorDef({
   message: 'LLM {{llm}} is unavailable ({{op}})',
@@ -16,14 +17,30 @@ import {
 })
 export class LlmUnavailableError extends ServiceUnavailableError {}
 
-/** The provider refused the credentials, or they have no right to the model. */
+/**
+ * One call took longer than `timeoutMs` (or the provider's own limit). It says nothing of the
+ * provider as a whole, so an optional connection is not marked down by it.
+ */
+@ErrorDef({
+  message: 'The call of LLM {{llm}} timed out ({{op}})',
+  fqn: 'leyyo.llm.LlmTimeoutError',
+})
+export class LlmTimeoutError extends GatewayTimeoutError {}
+
+/**
+ * The provider refused the credentials, or they have no right to the model. A mistake of the
+ * setup, not an outage: it has no HTTP status of its own and does not mark a connection down.
+ */
 @ErrorDef({
   message: 'LLM {{llm}} refused the credentials ({{op}})',
   fqn: 'leyyo.llm.LlmAuthenticationError',
 })
-export class LlmAuthenticationError extends ServiceUnavailableError {}
+export class LlmAuthenticationError extends BaseError {}
 
-/** A rate limit or a quota of the provider stopped the call; retrying later may help. */
+/**
+ * A rate limit or a quota of the provider stopped the call; retrying later may help. When the
+ * provider says when (`Retry-After`, `retry-after-ms`), `retryAfterMs` of its params holds it.
+ */
 @ErrorDef({
   message: 'LLM {{llm}} refused the call: a limit was reached ({{op}})',
   fqn: 'leyyo.llm.LlmQuotaError',
@@ -74,6 +91,7 @@ export class LlmProviderError extends BaseError {}
 /** One of the error classes a driver maps the errors of its library to. */
 export type LlmErrorClass =
   | typeof LlmUnavailableError
+  | typeof LlmTimeoutError
   | typeof LlmAuthenticationError
   | typeof LlmQuotaError
   | typeof LlmRequestError

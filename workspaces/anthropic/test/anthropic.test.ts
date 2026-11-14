@@ -1,18 +1,18 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { config, envSource, type DeveloperError } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
   LlmQuotaError,
+  LlmOutputError,
   LlmRequestError,
+  LlmTimeoutError,
   LlmUnavailableError,
   llms,
   type LlmChatResponse,
   type LlmChunk,
 } from '@leyyo/llm';
-import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
+import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
 import { LLM_ANTHROPIC_CONFIG, LlmAnthropic, anthropic } from '@leyyo/llm-anthropic';
 
 // Runs against Anthropic when LLM_ANTHROPIC_API_KEY is set; skipped otherwise.
@@ -49,52 +49,41 @@ describe('[3.1] Anthropic', () => {
   let reply: Record<string, unknown> = {};
   let events: Record<string, unknown>[] = [];
   let status = 200;
-  let server: Server;
+  let server: FakeLlmServer;
   let url = '';
 
   beforeAll(async () => {
-    server = createServer((request, response) => {
-      let body = '';
-      request.on('data', (chunk: Buffer) => {
-        body += chunk.toString();
-      });
-      request.on('end', () => {
-        paths.push(`${request.method ?? ''} ${request.url ?? ''}`);
-        const parsed = body === '' ? {} : (JSON.parse(body) as Record<string, unknown>);
-        bodies.push(parsed);
-        if (status !== 200) {
-          response.statusCode = status;
-          response.setHeader('content-type', 'application/json');
-          response.end(
-            JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'x' } }),
-          );
-          return;
-        }
-        if (request.url?.startsWith('/v1/models') === true) {
-          response.setHeader('content-type', 'application/json');
-          response.end(
-            JSON.stringify({ data: [], has_more: false, first_id: null, last_id: null }),
-          );
-          return;
-        }
-        if (parsed['stream'] === true) {
-          response.setHeader('content-type', 'text/event-stream');
-          for (const event of events) {
-            response.write(`event: ${String(event['type'])}\ndata: ${JSON.stringify(event)}\n\n`);
-          }
-          response.end();
-          return;
-        }
+    server = await fakeLlmServer((request, response) => {
+      paths.push(`${request.method} ${request.path}`);
+      const parsed = request.body;
+      bodies.push(parsed);
+      if (status !== 200) {
+        response.statusCode = status;
         response.setHeader('content-type', 'application/json');
-        response.end(JSON.stringify(reply));
-      });
+        response.end(JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'x' } }));
+        return;
+      }
+      if (request.path.startsWith('/v1/models')) {
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ data: [], has_more: false, first_id: null, last_id: null }));
+        return;
+      }
+      if (parsed['stream'] === true) {
+        response.setHeader('content-type', 'text/event-stream');
+        for (const event of events) {
+          response.write(`event: ${String(event['type'])}\ndata: ${JSON.stringify(event)}\n\n`);
+        }
+        response.end();
+        return;
+      }
+      response.setHeader('content-type', 'application/json');
+      response.end(JSON.stringify(reply));
     });
-    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    url = server.url;
   });
 
   afterAll(async () => {
-    await new Promise((resolve) => server.close(resolve));
+    await server.close();
   });
 
   afterEach(() => {
@@ -138,7 +127,8 @@ describe('[3.1] Anthropic', () => {
     expect(of(404)).toBeInstanceOf(LlmRequestError);
     expect(of(413)).toBeInstanceOf(LlmRequestError);
     expect(of(422)).toBeInstanceOf(LlmRequestError);
-    expect(of(408)).toBeInstanceOf(LlmUnavailableError);
+    expect(of(408)).toBeInstanceOf(LlmTimeoutError);
+    expect(of(504)).toBeInstanceOf(LlmTimeoutError);
     expect(of(500)).toBeInstanceOf(LlmUnavailableError);
     expect(of(529)).toBeInstanceOf(LlmUnavailableError);
     expect(of(409)).toBeInstanceOf(LlmProviderError);
@@ -318,10 +308,10 @@ describe('[3.1] Anthropic', () => {
     expect(response.output).toEqual({ city: 'Paris' });
   });
 
-  it('[3.1.7] maps the stop reasons and a tool input that is not an object', async () => {
+  it('[3.1.7] maps the stop reasons and a tool call without input', async () => {
     const llm = await connected('finish');
     const finishOf = async (reason: string | null): Promise<LlmChatResponse> => {
-      reply = message([{ type: 'tool_use', id: 'toolu_1', name: 'get_time', input: 'x' }], reason);
+      reply = message([{ type: 'tool_use', id: 'toolu_1', name: 'get_time', input: {} }], reason);
       return llm.chat({ messages: [{ role: 'user', content: 'x' }] });
     };
     expect((await finishOf('max_tokens')).finish).toBe('length');
@@ -368,7 +358,7 @@ describe('[3.1] Anthropic', () => {
       {
         type: 'content_block_delta',
         index: 2,
-        delta: { type: 'input_json_delta', partial_json: '{broken' },
+        delta: { type: 'input_json_delta', partial_json: '{}' },
       },
       { type: 'content_block_delta', index: 5, delta: { type: 'text_delta', text: 'lost' } },
       {
@@ -633,5 +623,68 @@ describe('[3.1] Anthropic', () => {
       );
     expect((error as DeveloperError).code).toBe('leyyo.llm.not-supported');
     expect(paths.length).toBe(count);
+  });
+
+  it('[3.1.15] errors of a stream by their type; bad tool input fails; Retry-After', async () => {
+    const llm = await connected('types');
+    const seen: unknown[] = [];
+    const streamed = async (): Promise<unknown> => {
+      try {
+        for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
+          seen.push(chunk);
+        }
+      } catch (e) {
+        return e;
+      }
+      return undefined;
+    };
+    const start = { type: 'message_start', message: message([], null) };
+    const failing = (type: string): Record<string, unknown>[] => [
+      start,
+      { type: 'error', error: { type, message: 'x' } },
+    ];
+    events = failing('overloaded_error');
+    expect(await streamed()).toBeInstanceOf(LlmUnavailableError);
+    events = failing('rate_limit_error');
+    expect(await streamed()).toBeInstanceOf(LlmQuotaError);
+    events = failing('invalid_request_error');
+    expect(await streamed()).toBeInstanceOf(LlmRequestError);
+    events = [
+      start,
+      {
+        type: 'content_block_start',
+        index: 0,
+        content_block: { type: 'tool_use', id: 'toolu_1', name: 'get_time', input: {} },
+      },
+      {
+        type: 'content_block_delta',
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: '{"zone":"Europe/Is' },
+      },
+      {
+        type: 'message_delta',
+        delta: { stop_reason: 'max_tokens', stop_sequence: null },
+        usage: { output_tokens: 1, input_tokens: null },
+      },
+      { type: 'message_stop' },
+    ];
+    const truncated = await streamed();
+    expect(truncated).toBeInstanceOf(LlmOutputError);
+    expect((truncated as LlmOutputError).params).toMatchObject({ reason: 'tool-arguments' });
+    reply = message([{ type: 'tool_use', id: 'toolu_1', name: 'get_time', input: 'x' }], null);
+    await expect(llm.chat({ messages: [{ role: 'user', content: 'x' }] })).rejects.toThrow(
+      LlmOutputError,
+    );
+    const quota = llm.mapError(
+      anthropic.APIError.generate(
+        429,
+        { error: { message: 'x' } },
+        'x',
+        new Headers({ 'retry-after': '7' }),
+      ),
+    );
+    expect(quota).toBeInstanceOf(LlmQuotaError);
+    expect(quota.params).toMatchObject({ retryAfterMs: 7000 });
+    expect(llm.mapError(new anthropic.APIConnectionTimeoutError())).toBeInstanceOf(LlmTimeoutError);
   });
 });

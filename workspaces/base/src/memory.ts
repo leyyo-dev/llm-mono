@@ -68,58 +68,42 @@ export class LlmMemorySetup extends LlmSetup<LlmMemory, LlmMemoryOptions> {}
 export class LlmMemory extends LlmBase<MemoryLlmData, LlmMemoryOptions> {
   private _callCount = 0;
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasImageUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get fileTypes(): readonly string[] {
     return ['*/*'];
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasFileUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get audioTypes(): readonly string[] {
     return ['audio/*'];
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasAudioUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoning(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoningBudget(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasPromptCache(): boolean {
     return true;
   }

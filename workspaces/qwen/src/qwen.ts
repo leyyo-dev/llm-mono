@@ -33,30 +33,22 @@ export class LlmQwenSetup extends LlmOpenaiSetup<LlmQwen, LlmQwenOptions> {}
 export class LlmQwen extends LlmOpenai<LlmQwenOptions> {
   protected override readonly maxEmbedInputs: number = 10;
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get fileTypes(): readonly string[] {
     return [];
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasFileUrls(): boolean {
     return false;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasAudioUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoningBudget(): boolean {
     return true;
   }

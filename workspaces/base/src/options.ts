@@ -12,7 +12,7 @@ export interface LlmOptions {
   /** The most tokens an answer may have when the call gives no `maxTokens`. */
   readonly maxTokens?: number | undefined;
   /**
-   * How long a call may take; it fails with `LlmUnavailableError` after that. A stream may wait
+   * How long a call may take; it fails with `LlmTimeoutError` after that. A stream may wait
    * this long for each of its chunks.
    */
   readonly timeoutMs?: number | undefined;

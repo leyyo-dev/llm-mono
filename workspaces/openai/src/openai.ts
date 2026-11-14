@@ -1,4 +1,9 @@
-import OpenAI, { APIConnectionError, APIError, type ClientOptions } from 'openai';
+import OpenAI, {
+  APIConnectionError,
+  APIConnectionTimeoutError,
+  APIError,
+  type ClientOptions,
+} from 'openai';
 import type {
   ChatCompletionContentPart,
   ChatCompletionCreateParamsNonStreaming,
@@ -23,6 +28,7 @@ import {
   LlmQuotaError,
   LlmRequestError,
   LlmSetup,
+  LlmTimeoutError,
   LlmUnavailableError,
   type LlmAssistantPart,
   type LlmAudioPart,
@@ -38,6 +44,7 @@ import {
   type LlmReasoning,
   type LlmReply,
   type LlmHook,
+  type LlmJsonSchema,
   type LlmSettings,
   type LlmToolCallPart,
   type LlmToolResultPart,
@@ -100,6 +107,25 @@ const AUDIO_FORMATS: Readonly<Record<string, 'wav' | 'mp3'>> = {
 /** An action of a computer call as the Responses API gives it. */
 type WireAction = NonNullable<ResponseComputerToolCall['action']>;
 
+/**
+ * The error classes of an API error without a status (an error event in a stream), by its `type`
+ * or `code`.
+ */
+const ERROR_TYPES: Readonly<Record<string, LlmErrorClass>> = {
+  rate_limit_exceeded: LlmQuotaError,
+  insufficient_quota: LlmQuotaError,
+  server_error: LlmUnavailableError,
+  service_unavailable: LlmUnavailableError,
+  overloaded: LlmUnavailableError,
+  timeout: LlmTimeoutError,
+  invalid_request_error: LlmRequestError,
+  context_length_exceeded: LlmRequestError,
+  model_not_found: LlmRequestError,
+  authentication_error: LlmAuthenticationError,
+  invalid_api_key: LlmAuthenticationError,
+  permission_error: LlmAuthenticationError,
+};
+
 const FINISHES: Readonly<Record<string, LlmFinish>> = {
   stop: 'stop',
   length: 'length',
@@ -135,44 +161,32 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
   /** The most texts one request of the provider embeds; longer lists are sent in parts. */
   protected readonly maxEmbedInputs: number = 2048;
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasImageUrls(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get fileTypes(): readonly string[] {
     return ['application/pdf'];
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasFileUrls(): boolean {
     return this.resolved().api === 'responses';
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get audioTypes(): readonly string[] {
     return this.resolved().api === 'responses' ? [] : Object.keys(AUDIO_FORMATS);
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasReasoning(): boolean {
     return true;
   }
 
-  /**
-   *
-   */
+  /** @inheritDoc */
   override get hasPromptCache(): boolean {
     return true;
   }
@@ -284,15 +298,21 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     if (text !== '') {
       content.push({ type: 'text', text });
     }
+    // A refusal (of structured output, mostly) comes instead of the content: its text is the
+    // answer and it finishes as `content-filter`, like a refusal of the Responses API.
+    const refusal = choice?.message.refusal ?? '';
+    if (refusal !== '') {
+      content.push({ type: 'text', text: refusal });
+    }
     for (const call of choice?.message.tool_calls ?? []) {
       if (call.type === 'function') {
-        content.push(this.callOf(call.id, call.function.name, call.function.arguments));
+        content.push(this.toolCallOf(call.id, call.function.name, call.function.arguments));
       }
     }
     return {
       model: completion.model,
       content,
-      finish: this._finishOf(choice?.finish_reason),
+      finish: refusal === '' ? this._finishOf(choice?.finish_reason) : 'content-filter',
       usage: this._chatUsageOf(completion.usage),
     };
   }
@@ -309,6 +329,7 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     let model = prompt.model;
     let text = '';
     let reasoning = '';
+    let refusal = '';
     let finish: string | null | undefined;
     let usage: LlmReply['usage'] = { inputTokens: 0, outputTokens: 0 };
     const calls: PendingCall[] = [];
@@ -332,6 +353,11 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
         text += piece;
         yield { type: 'text', text: piece };
       }
+      const refused = choice.delta.refusal ?? '';
+      if (refused !== '') {
+        refusal += refused;
+        yield { type: 'text', text: refused };
+      }
       for (const delta of choice.delta.tool_calls ?? []) {
         const call = (calls[delta.index] ??= { id: '', name: '', arguments: '' });
         call.id = delta.id ?? call.id;
@@ -342,9 +368,11 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     const content: LlmAssistantPart[] = [
       ...(reasoning === '' ? [] : [{ type: 'reasoning', text: reasoning } as const]),
       ...(text === '' ? [] : [{ type: 'text', text } as const]),
-      ...calls.filter((c) => c.name !== '').map((c) => this.callOf(c.id, c.name, c.arguments)),
+      ...(refusal === '' ? [] : [{ type: 'text', text: refusal } as const]),
+      ...calls.filter((c) => c.name !== '').map((c) => this.toolCallOf(c.id, c.name, c.arguments)),
     ];
-    yield { type: 'reply', reply: { model, content, finish: this._finishOf(finish), usage } };
+    const finished = refusal === '' ? this._finishOf(finish) : 'content-filter';
+    yield { type: 'reply', reply: { model, content, finish: finished, usage } };
   }
 
   protected async embedTexts(native: OpenAI, embedding: LlmEmbedding): Promise<LlmEmbedded> {
@@ -369,6 +397,9 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
   }
 
   protected errorClassOf(e: unknown): LlmErrorClass | undefined {
+    if (e instanceof APIConnectionTimeoutError) {
+      return LlmTimeoutError;
+    }
     if (e instanceof APIConnectionError) {
       return LlmUnavailableError;
     }
@@ -376,17 +407,17 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
       return undefined;
     }
     const given: unknown = e.status;
-    const status = typeof given === 'number' ? given : 0;
-    if (status === 401 || status === 403) {
-      return LlmAuthenticationError;
+    if (typeof given !== 'number') {
+      // An error event of a stream has no status; its type (or code) tells what it is.
+      const type: unknown = e.type;
+      const code: unknown = e.code;
+      return (
+        (typeof type === 'string' ? ERROR_TYPES[type] : undefined) ??
+        (typeof code === 'string' ? ERROR_TYPES[code] : undefined)
+      );
     }
-    if (status === 429) {
-      return LlmQuotaError;
-    }
-    if (status === 400 || status === 404 || status === 413 || status === 422) {
-      return LlmRequestError;
-    }
-    return status === 408 || status >= 500 ? LlmUnavailableError : undefined;
+    const status = given;
+    return this.statusClassOf(status);
   }
 
   /** The request of the Chat Completions API. */
@@ -428,30 +459,60 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     return { max_completion_tokens: maxTokens };
   }
 
-  /** How structured output is asked for. */
+  /**
+   * How structured output is asked for: `strict` only for a schema strict mode takes (see
+   * `isStrictSchema`), else OpenAI answers a strict request with 400.
+   */
   protected outputOf(
     output: NonNullable<LlmPrompt['output']>,
   ): Partial<ChatCompletionCreateParamsNonStreaming> {
     return {
       response_format: {
         type: 'json_schema',
-        json_schema: { name: output.name, schema: output.schema, strict: true },
+        json_schema: {
+          name: output.name,
+          schema: output.schema,
+          strict: this.isStrictSchema(output.schema),
+        },
       },
     };
   }
 
-  /** A tool call of the answer, its arguments parsed. */
-  protected callOf(id: string, name: string, args: string): LlmToolCallPart {
-    let input: Record<string, unknown> = {};
-    try {
-      const parsed: unknown = JSON.parse(args === '' ? '{}' : args);
-      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
-        input = parsed as Record<string, unknown>;
+  /**
+   * Whether OpenAI's strict mode takes a schema: every object in it lists all its properties in
+   * `required` and has `additionalProperties: false`. A zod `.optional()` field is left out of
+   * `required`, so such a schema goes without `strict` (`.nullable()` keeps a field required).
+   */
+  protected isStrictSchema(schema: LlmJsonSchema): boolean {
+    const isNode = (v: unknown): v is Readonly<Record<string, unknown>> =>
+      typeof v === 'object' && v !== null && !Array.isArray(v);
+    const fits = (node: unknown): boolean => {
+      if (Array.isArray(node)) {
+        return node.every(fits);
       }
-    } catch {
-      // Arguments that are not JSON stay an empty object; the tool's own checks report it.
-    }
-    return { type: 'tool-call', id, name, input };
+      if (!isNode(node)) {
+        return true;
+      }
+      const properties = node['properties'];
+      const type = node['type'];
+      const isObject =
+        type === 'object' || (Array.isArray(type) && type.includes('object')) || isNode(properties);
+      if (isObject) {
+        const keys = isNode(properties) ? Object.keys(properties) : [];
+        const required = Array.isArray(node['required']) ? (node['required'] as unknown[]) : [];
+        if (node['additionalProperties'] !== false || !keys.every((k) => required.includes(k))) {
+          return false;
+        }
+      }
+      return Object.entries(node).every(([key, value]) =>
+        key === 'properties' || key === '$defs' || key === 'definitions'
+          ? !isNode(value) || Object.values(value).every(fits)
+          : key === 'items' || key === 'anyOf' || key === 'allOf' || key === 'prefixItems'
+            ? fits(value)
+            : true,
+      );
+    };
+    return fits(schema);
   }
 
   /** The messages of the API for a message: a tool message is one message per result. */
@@ -617,7 +678,7 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
                 type: 'json_schema',
                 name: prompt.output.name,
                 schema: { ...prompt.output.schema },
-                strict: true,
+                strict: this.isStrictSchema(prompt.output.schema),
               },
             },
           }),
@@ -923,7 +984,7 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
           }
         }
       } else if (item.type === 'function_call') {
-        content.push(this.callOf(item.call_id, item.name, item.arguments));
+        content.push(this.toolCallOf(item.call_id, item.name, item.arguments));
       } else if (item.type === 'computer_call') {
         content.push(this._computerPartOf(item));
       }
@@ -969,7 +1030,8 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
    * A streamed response of the Responses API: the reasoning summary and the text as they come,
    * the reply of the whole response at its end.
    * @yields {LlmDelta} The reasoning and the text as they come, then the reply.
-   * @throws {LlmProviderError} when the response failed.
+   * @throws {LlmProviderError} when the response failed, or the class of its error code
+   * (`rate_limit_exceeded` is `LlmQuotaError`, `server_error` `LlmUnavailableError`, ...).
    */
   private async *_streamResponse(native: OpenAI, prompt: LlmPrompt): AsyncIterable<LlmDelta> {
     const stream = await native.responses.create(
@@ -980,16 +1042,17 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     for await (const event of stream) {
       if (event.type === 'response.reasoning_summary_text.delta') {
         yield { type: 'reasoning', text: event.delta };
-      } else if (event.type === 'response.output_text.delta') {
+      } else if (
+        event.type === 'response.output_text.delta' ||
+        event.type === 'response.refusal.delta'
+      ) {
         yield { type: 'text', text: event.delta };
       } else if (event.type === 'response.completed' || event.type === 'response.incomplete') {
         yield { type: 'reply', reply: this._replyOfResponse(event.response, prompt.model) };
       } else if (event.type === 'response.failed') {
-        throw new LlmProviderError({
-          llm: this.name,
-          op: 'stream',
-          reason: event.response.error?.code ?? 'failed',
-        });
+        const code = event.response.error?.code ?? 'failed';
+        const Failed = ERROR_TYPES[code] ?? LlmProviderError;
+        throw new Failed({ llm: this.name, op: 'stream', reason: code });
       }
     }
   }

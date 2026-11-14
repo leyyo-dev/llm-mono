@@ -162,25 +162,36 @@ const { vectors } = await chat.embed({ inputs: ['a text', 'another'] });
 - **The tool loop.** `run` sends the chat, runs every called tool that has `execute`, sends the
   results back, and stops when the model answers without tools, when it calls a tool without code
   (for the application to answer), or with `LlmStepLimitError` after `maxSteps` (10). A tool that
-  throws becomes a failed result with its message, and the loop goes on. Arguments that do not
+  throws is logged and becomes a failed result with a generic text (`The tool failed.`; its
+  message may hold data of the application, so it never reaches the provider), and the loop goes
+  on. Arguments a driver cannot read as a JSON object (truncated or malformed) fail the answer
+  with `LlmOutputError` (`reason: 'tool-arguments'`, `toolCallOf` of the base), so no tool runs
+  with `{}`. Arguments that do not
   fit the zod schema of a tool never reach `execute`: they become a failed result with every
   violation and its path, so the model can call again. A forced tool choice is
   forced in the first step only.
 - **Embeddings.** `embed({ inputs, dimensions? })` gives one vector per input; drivers split long
   lists into the provider's batch size. `hasEmbeddings` is `false` for Anthropic.
 - **Timeout and cancel.** `timeoutMs` of the options aborts a call after that (a stream: after that long
-  without a chunk) with `LlmUnavailableError`; the caller's `signal` cancels it with
-  `LlmCancelledError`. Both reach the provider's request.
+  without a chunk) with `LlmTimeoutError`; the caller's `signal` cancels it with
+  `LlmCancelledError`. Both reach the provider's request. A timeout never marks an optional
+  connection down (one slow call says nothing of the provider), nor do refused credentials.
+- **Refusals and output.** A refusal of the model (OpenAI's `refusal`) is the text of the answer
+  with `finish: 'content-filter'`; structured output is not parsed then (`output` stays out). An
+  answer that is not JSON is `LlmOutputError` (`reason: 'not-json'`) without the parser's error,
+  which quotes the answer. A zod type JSON Schema cannot hold (a date, a bigint, a transform) is
+  refused with `leyyo.llm.invalid-request` before the call.
 
 ## 5. Errors
 
 | Class                    | Base                      | When                                                     |
 | ------------------------ | ------------------------- | -------------------------------------------------------- |
-| `LlmUnavailableError`    | `ServiceUnavailableError` | not reachable, overloaded, 5xx, timed out                |
-| `LlmAuthenticationError` | `ServiceUnavailableError` | credentials refused or no right to the model             |
-| `LlmQuotaError`          | `TooManyRequestsError`    | rate limit, quota                                        |
+| `LlmUnavailableError`    | `ServiceUnavailableError` | not reachable, overloaded, 5xx                           |
+| `LlmTimeoutError`        | `GatewayTimeoutError`     | one call timed out (408, 504, `timeoutMs`)               |
+| `LlmAuthenticationError` | `BaseError`               | credentials refused or no right to the model             |
+| `LlmQuotaError`          | `TooManyRequestsError`    | rate limit, quota; `retryAfterMs` when the answer says   |
 | `LlmRequestError`        | `BaseError`               | unknown model, prompt too long, a tool or schema refused |
-| `LlmOutputError`         | `BadGatewayError`         | structured output not JSON (of the zod schema)           |
+| `LlmOutputError`         | `BadGatewayError`         | structured output or tool arguments not JSON (of schema) |
 | `LlmStepLimitError`      | `BaseError`               | the tool loop reached `maxSteps`                         |
 | `LlmCancelledError`      | `BaseError`               | the caller's signal aborted the call                     |
 | `LlmProviderError`       | `BaseError`               | anything else                                            |
