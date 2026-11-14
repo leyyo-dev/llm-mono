@@ -26,8 +26,8 @@ of the leyyo `dsr` rule. A model is named, set up the same way for every provide
 with options or the driver's `LLM_{DRIVER}_*` config), opens at bootstrap and closes at shutdown, and is
 injected into services. It chats, streams, calls tools, gives structured output, runs a tool
 loop and makes embeddings; everything else goes through the library's own client (`native`).
-Errors of every library come out as the same error classes, answers in the same shape. All
-workspaces share one version.
+Errors of every library come out as the same error classes, answers in the same shape. Each
+workspace versions on its own.
 
 | Workspace    | Folder                    | Package                   | What it is                                                                                                                                                                                              |
 | ------------ | ------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
