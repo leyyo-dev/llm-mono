@@ -1,5 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource, logger, type SourceOpened } from '@leyyo/core';
+import {
+  config,
+  DeveloperError,
+  envSource,
+  logger,
+  registry,
+  Sealed,
+  type SourceOpened,
+} from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmOutputError,
@@ -15,10 +23,11 @@ import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/ll
 import {
   LLM_OPENAI_CONFIG,
   LlmOpenai,
-  OpenaiApiItems,
-  OpenaiComputerEnvironmentItems,
+  LlmOpenaiConfig,
   openai,
+  OpenaiApiItems,
   openaiComputer,
+  OpenaiComputerEnvironmentItems,
 } from '@leyyo/llm-openai';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
@@ -1162,5 +1171,15 @@ describe('[3.4] refusals, strict schemas and errors', () => {
     );
     expect(quota.params).toMatchObject({ retryAfterMs: 250 });
     expect(llm.mapError(new openai.APIConnectionTimeoutError())).toBeInstanceOf(LlmTimeoutError);
+  });
+});
+
+describe('[3.5] sealed fields', () => {
+  it('[3.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(LlmOpenaiConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['api', 'apiKey', 'baseUrl', 'organization', 'project']);
   });
 });

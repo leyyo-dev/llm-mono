@@ -1,4 +1,4 @@
-import { Alias, Config, Field, Secret } from '@leyyo/core';
+import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
 
 /** The FQN of `LlmGoogleConfig`, its token in `.configure(...)`. */
@@ -32,13 +32,14 @@ export interface LlmGoogleOptions extends LlmOptions {
 @Config(LLM_GOOGLE_CONFIG, { prefix: 'LLM_GOOGLE', onDemand: true })
 export class LlmGoogleConfig extends LlmConfig implements LlmGoogleOptions {
   /** `LLM_GOOGLE_API_KEY`: the API key. */
-  @Field('text | undefined') @Secret() apiKey: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() apiKey: string | undefined;
   /** `LLM_GOOGLE_IS_VERTEX`, or `GOOGLE_GENAI_USE_VERTEXAI`: the calls go to Vertex AI. */
-  @Field('boolean | undefined') @Alias('GOOGLE_GENAI_USE_VERTEXAI') isVertex: boolean | undefined;
+  @Field('boolean | undefined') @Alias('GOOGLE_GENAI_USE_VERTEXAI') @Sealed() isVertex:
+    boolean | undefined;
   /** `LLM_GOOGLE_PROJECT`, or `GOOGLE_CLOUD_PROJECT`: the project of Vertex AI. */
-  @Field('text | undefined') @Alias('GOOGLE_CLOUD_PROJECT') project: string | undefined;
+  @Field('text | undefined') @Alias('GOOGLE_CLOUD_PROJECT') @Sealed() project: string | undefined;
   /** `LLM_GOOGLE_LOCATION`, or `GOOGLE_CLOUD_LOCATION`: the location of Vertex AI. */
-  @Field('text | undefined') @Alias('GOOGLE_CLOUD_LOCATION') location: string | undefined;
+  @Field('text | undefined') @Alias('GOOGLE_CLOUD_LOCATION') @Sealed() location: string | undefined;
   /** `LLM_GOOGLE_BASE_URL`: another address of the API. */
-  @Field('text | undefined') baseUrl: string | undefined;
+  @Field('text | undefined') @Sealed() baseUrl: string | undefined;
 }

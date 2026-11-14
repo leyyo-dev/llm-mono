@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, envSource, type DeveloperError } from '@leyyo/core';
+import { config, type DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -13,7 +13,12 @@ import {
   type LlmChunk,
 } from '@leyyo/llm';
 import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
-import { LLM_ANTHROPIC_CONFIG, LlmAnthropic, anthropic } from '@leyyo/llm-anthropic';
+import {
+  anthropic,
+  LLM_ANTHROPIC_CONFIG,
+  LlmAnthropic,
+  LlmAnthropicConfig,
+} from '@leyyo/llm-anthropic';
 
 // Runs against Anthropic when LLM_ANTHROPIC_API_KEY is set; skipped otherwise.
 const env = llmEnvOf('LLM_ANTHROPIC');
@@ -686,5 +691,15 @@ describe('[3.1] Anthropic', () => {
     expect(quota).toBeInstanceOf(LlmQuotaError);
     expect(quota.params).toMatchObject({ retryAfterMs: 7000 });
     expect(llm.mapError(new anthropic.APIConnectionTimeoutError())).toBeInstanceOf(LlmTimeoutError);
+  });
+});
+
+describe('[3.2] sealed fields', () => {
+  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(LlmAnthropicConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['apiKey', 'baseUrl']);
   });
 });

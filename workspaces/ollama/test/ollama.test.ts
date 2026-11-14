@@ -1,6 +1,6 @@
 import type { ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmCancelledError,
@@ -15,7 +15,7 @@ import {
   LlmTimeoutError,
 } from '@leyyo/llm';
 import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
-import { LLM_OLLAMA_CONFIG, LlmOllama, ollama } from '@leyyo/llm-ollama';
+import { LLM_OLLAMA_CONFIG, LlmOllama, LlmOllamaConfig, ollama } from '@leyyo/llm-ollama';
 
 // Runs against a server when LLM_OLLAMA_BASE_URL is set (`http://localhost:11434` of my-ollama);
 // skipped otherwise.
@@ -473,5 +473,15 @@ describe('[3.1] Ollama', () => {
         tools: [{ name: 'get_weather', description: 'The weather' }],
       }),
     ).rejects.toThrow(LlmOutputError);
+  });
+});
+
+describe('[3.2] sealed fields', () => {
+  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(LlmOllamaConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['apiKey', 'baseUrl']);
   });
 });

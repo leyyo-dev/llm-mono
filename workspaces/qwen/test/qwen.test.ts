@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import { LlmUnavailableError, llms } from '@leyyo/llm';
 import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
-import { LLM_QWEN_CONFIG, LlmQwen } from '@leyyo/llm-qwen';
+import { LLM_QWEN_CONFIG, LlmQwen, LlmQwenConfig } from '@leyyo/llm-qwen';
 
 // Runs against Model Studio when LLM_QWEN_API_KEY is set (with LLM_QWEN_REGION for a key of
 // mainland China); skipped otherwise.
@@ -180,5 +180,15 @@ describe('[3.1] Qwen', () => {
       })
       .attach();
     await expect(computer.connect()).rejects.toThrow(DeveloperError);
+  });
+});
+
+describe('[3.2] sealed fields', () => {
+  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(LlmQwenConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['apiKey', 'baseUrl', 'region']);
   });
 });

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-bedrock",
-  "version": "4.1.12",
+  "version": "4.1.13",
   "description": "The Amazon Bedrock driver of the Leyyo LLM base, on @aws-sdk/client-bedrock-runtime (the Converse API)",
   "keywords": [
     "leyyo",

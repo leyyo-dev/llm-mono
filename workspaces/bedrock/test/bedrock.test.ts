@@ -2,7 +2,7 @@ import { createServer, type IncomingHttpHeaders, type ServerHttp2Stream } from '
 import type { AddressInfo } from 'node:net';
 import { crc32 } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -18,9 +18,10 @@ import {
 } from '@leyyo/llm';
 import { llmEnvOf, llmSuite } from '@leyyo/llm/testing';
 import {
+  bedrock,
   LLM_BEDROCK_CONFIG,
   LlmBedrock,
-  bedrock,
+  LlmBedrockConfig,
   type LlmBedrockOptions,
 } from '@leyyo/llm-bedrock';
 
@@ -726,5 +727,22 @@ describe('[3.1] Amazon Bedrock', () => {
     expect(await refused({ type: 'audio', mediaType: 'audio/aiff', data: 'AAAA' })).toBeInstanceOf(
       DeveloperError,
     );
+  });
+});
+
+describe('[3.2] sealed fields', () => {
+  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(LlmBedrockConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual([
+      'accessKeyId',
+      'apiKey',
+      'endpoint',
+      'region',
+      'secretAccessKey',
+      'sessionToken',
+    ]);
   });
 });

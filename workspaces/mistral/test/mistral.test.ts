@@ -1,6 +1,6 @@
 import type { ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -24,7 +24,7 @@ import {
   InvalidRequestError,
   RequestTimeoutError,
 } from '@mistralai/mistralai/models/errors';
-import { LLM_MISTRAL_CONFIG, LlmMistral, mistral } from '@leyyo/llm-mistral';
+import { LLM_MISTRAL_CONFIG, LlmMistral, LlmMistralConfig, mistral } from '@leyyo/llm-mistral';
 
 // Runs against Mistral when LLM_MISTRAL_API_KEY is set; skipped otherwise.
 const env = llmEnvOf('LLM_MISTRAL');
@@ -574,5 +574,15 @@ describe('[3.1] Mistral', () => {
     await expect(llm.chat({ messages: [{ role: 'user', content: 'Hi' }], tools })).rejects.toThrow(
       LlmOutputError,
     );
+  });
+});
+
+describe('[3.2] sealed fields', () => {
+  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(LlmMistralConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['apiKey', 'baseUrl']);
   });
 });

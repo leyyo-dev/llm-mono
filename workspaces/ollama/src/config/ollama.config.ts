@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
 
 /** The FQN of `LlmOllamaConfig`, its token in `.configure(...)`. */
@@ -21,7 +21,7 @@ export interface LlmOllamaOptions extends LlmOptions {
 @Config(LLM_OLLAMA_CONFIG, { prefix: 'LLM_OLLAMA', onDemand: true })
 export class LlmOllamaConfig extends LlmConfig implements LlmOllamaOptions {
   /** `LLM_OLLAMA_BASE_URL`: the address of the server. */
-  @Field('text | undefined') baseUrl: string | undefined;
+  @Field('text | undefined') @Sealed() baseUrl: string | undefined;
   /** `LLM_OLLAMA_API_KEY`: an API key. */
-  @Field('text | undefined') @Secret() apiKey: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() apiKey: string | undefined;
 }

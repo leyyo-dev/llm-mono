@@ -1,8 +1,12 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, envSource } from '@leyyo/core';
+import { config, envSource, registry, Sealed } from '@leyyo/core';
 import { LlmProviderError, llms } from '@leyyo/llm';
 import { fakeLlmServer, type FakeLlmServer, llmEnvOf, llmSuite } from '@leyyo/llm/testing';
-import { LLM_AZURE_OPENAI_CONFIG, LlmAzureOpenai } from '@leyyo/llm-azure-openai';
+import {
+  LLM_AZURE_OPENAI_CONFIG,
+  LlmAzureOpenai,
+  LlmAzureOpenaiConfig,
+} from '@leyyo/llm-azure-openai';
 import { LlmOpenai, openai } from '@leyyo/llm-openai';
 
 // Runs against an Azure OpenAI resource when LLM_AZURE_OPENAI_ENDPOINT and _API_KEY are set, with
@@ -149,5 +153,15 @@ describe('[3.1] Azure OpenAI', () => {
     await llm.connect();
     expect(llm.native.maxRetries).toBe(1);
     expect(llm.hasFileUrls).toBe(true);
+  });
+});
+
+describe('[3.2] sealed fields', () => {
+  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(LlmAzureOpenaiConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['api', 'apiKey', 'apiVersion', 'baseUrl', 'deployment', 'endpoint']);
   });
 });

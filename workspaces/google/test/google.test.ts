@@ -1,6 +1,6 @@
 import type { ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { config, DeveloperError, envSource } from '@leyyo/core';
+import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -18,7 +18,7 @@ import {
   llmEnvOf,
   llmSuite,
 } from '@leyyo/llm/testing';
-import { LLM_GOOGLE_CONFIG, LlmGoogle, genai } from '@leyyo/llm-google';
+import { genai, LLM_GOOGLE_CONFIG, LlmGoogle, LlmGoogleConfig } from '@leyyo/llm-google';
 
 // Runs against the Gemini API when LLM_GOOGLE_API_KEY is set; skipped otherwise.
 const env = llmEnvOf('LLM_GOOGLE');
@@ -652,5 +652,15 @@ describe('[3.1] Google Gemini', () => {
       { thoughtSignature: 's1' },
       { thoughtSignature: 's2' },
     ]);
+  });
+});
+
+describe('[3.2] sealed fields', () => {
+  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+    const sealed = registry
+      .decoratorsOf(LlmGoogleConfig, { def: registry.get(Sealed) })
+      .map((e) => e.member)
+      .sort();
+    expect(sealed).toEqual(['apiKey', 'baseUrl', 'isVertex', 'location', 'project']);
   });
 });

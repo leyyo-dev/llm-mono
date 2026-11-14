@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
 
 /** The FQN of `LlmMistralConfig`, its token in `.configure(...)`. */
@@ -21,7 +21,7 @@ export interface LlmMistralOptions extends LlmOptions {
 @Config(LLM_MISTRAL_CONFIG, { prefix: 'LLM_MISTRAL', onDemand: true })
 export class LlmMistralConfig extends LlmConfig implements LlmMistralOptions {
   /** `LLM_MISTRAL_API_KEY`: the API key. */
-  @Field('text | undefined') @Secret() apiKey: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() apiKey: string | undefined;
   /** `LLM_MISTRAL_BASE_URL`: another address of the API. */
-  @Field('text | undefined') baseUrl: string | undefined;
+  @Field('text | undefined') @Sealed() baseUrl: string | undefined;
 }

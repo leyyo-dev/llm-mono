@@ -24,6 +24,11 @@ The developer tools (version, commit, publish, banner) come from the global leyy
 - No package reads `process.env` itself; a driver's config class (`LLM_{DRIVER}_*`, on demand) is
   read by the config engine when a connection uses it, and the options of code need none. A
   driver gives its library every value explicitly, so the library reads no variable of its own.
+- The fields of a config class that say where and as whom a driver calls its provider (API keys
+  and other credentials, base URLs, endpoints, regions, projects, organizations, deployments, the
+  API) are `@Sealed()` (`dsr.9.1`): they never change while running. The models, the token limit,
+  timeouts, retries and the tools of a call (`webSearch`, `fileSearchStores`) stay open. Each
+  driver's test lists its sealed fields.
 - The adapters `@leyyo/llm-langchain` and `@leyyo/llm-ai-sdk` take `@leyyo/llm` and the
   framework (`@langchain/core`, `@ai-sdk/provider`) as peer dependencies; they wrap any `LlmBase`
   and refuse with a `DeveloperError` what they cannot map.

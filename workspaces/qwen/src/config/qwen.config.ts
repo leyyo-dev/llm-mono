@@ -1,4 +1,4 @@
-import { Config, Field, Secret } from '@leyyo/core';
+import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig } from '@leyyo/llm';
 import type { LlmOpenaiOptions } from '@leyyo/llm-openai';
 import type { QwenRegion } from '../qwen-region.ts';
@@ -22,9 +22,9 @@ export interface LlmQwenOptions extends LlmOpenaiOptions {
 @Config(LLM_QWEN_CONFIG, { prefix: 'LLM_QWEN', onDemand: true })
 export class LlmQwenConfig extends LlmConfig implements LlmQwenOptions {
   /** `LLM_QWEN_API_KEY`: the DashScope API key. */
-  @Field('text | undefined') @Secret() apiKey: string | undefined;
+  @Field('text | undefined') @Secret() @Sealed() apiKey: string | undefined;
   /** `LLM_QWEN_REGION`: `international` or `china`. */
-  @Field('leyyo.llm.qwen.QwenRegion | undefined') region: QwenRegion | undefined;
+  @Field('leyyo.llm.qwen.QwenRegion | undefined') @Sealed() region: QwenRegion | undefined;
   /** `LLM_QWEN_BASE_URL`: another address of the compatible API; it wins over the region. */
-  @Field('text | undefined') baseUrl: string | undefined;
+  @Field('text | undefined') @Sealed() baseUrl: string | undefined;
 }
