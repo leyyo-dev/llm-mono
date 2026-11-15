@@ -700,6 +700,7 @@ export abstract class LlmBase<
    * answer instead of becoming `{}`, so `run` never executes a tool without its arguments. The
    * error leaves the arguments out, as they may hold personal data.
    * @throws {LlmOutputError} `reason: 'tool-arguments'`.
+   * @see GDPR
    */
   protected toolCallOf(
     id: string,
