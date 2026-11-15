@@ -1,11 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import type {
   LanguageModelV4Message,
   LanguageModelV4StreamPart,
   LanguageModelV4ToolResultOutput,
 } from '@ai-sdk/provider';
 import { DeveloperError } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import {
@@ -96,7 +97,7 @@ afterEach(async () => {
 });
 
 describe('[2.1] language model', () => {
-  it('[2.1.1] generates text with the system prompt, the finish reason and the usage', async () => {
+  test('[2.1.1] generates text with the system prompt, the finish reason and the usage', async () => {
     const result = await generateText({
       model: new LeyyoLanguageModel({ llm: 'mem' }),
       instructions: 'Be short.',
@@ -105,19 +106,19 @@ describe('[2.1] language model', () => {
       temperature: 0.5,
       topP: 0.9,
     });
-    expect(result.text).toBe('hello there');
-    expect(result.finishReason).toBe('stop');
-    expect(result.usage.inputTokens).toBe(4);
-    expect(result.usage.outputTokens).toBe(2);
-    expect(result.finalStep.response.modelId).toBe('memory');
+    assert.equal(result.text, 'hello there');
+    assert.equal(result.finishReason, 'stop');
+    assert.equal(result.usage.inputTokens, 4);
+    assert.equal(result.usage.outputTokens, 2);
+    assert.equal(result.finalStep.response.modelId, 'memory');
     const prompt = llm.native.prompts[0];
-    expect(prompt?.system).toBe('Be short.');
-    expect(prompt?.maxTokens).toBe(5);
-    expect(prompt?.temperature).toBe(0.5);
-    expect(prompt?.topP).toBe(0.9);
+    assert.equal(prompt?.system, 'Be short.');
+    assert.equal(prompt.maxTokens, 5);
+    assert.equal(prompt.temperature, 0.5);
+    assert.equal(prompt.topP, 0.9);
   });
 
-  it('[2.1.2] streams the text as it comes, then the finish reason and the usage', async () => {
+  test('[2.1.2] streams the text as it comes, then the finish reason and the usage', async () => {
     const result = streamText({
       model: new LeyyoLanguageModel({ llm, model: 'memory' }),
       prompt: 'one two three',
@@ -127,13 +128,13 @@ describe('[2.1] language model', () => {
     for await (const piece of result.textStream) {
       pieces.push(piece);
     }
-    expect(pieces).toEqual(['one ', 'two ']);
-    expect(await result.finishReason).toBe('stop');
-    expect((await result.usage).outputTokens).toBe(2);
-    expect(llm.native.prompts[0]?.stop).toEqual(['three']);
+    testMatch.same(pieces, ['one ', 'two ']);
+    assert.equal(await result.finishReason, 'stop');
+    assert.equal((await result.usage).outputTokens, 2);
+    testMatch.same(llm.native.prompts[0]?.stop, ['three']);
   });
 
-  it('[2.1.3] runs the tools of the AI SDK and sends their results back', async () => {
+  test('[2.1.3] runs the tools of the AI SDK and sends their results back', async () => {
     const result = await generateText({
       model: new LeyyoLanguageModel({ llm: 'mem' }),
       prompt: 'call lookup please',
@@ -149,18 +150,18 @@ describe('[2.1] language model', () => {
       },
       stopWhen: stepCountIs(3),
     });
-    expect(result.steps).toHaveLength(2);
-    expect(result.steps[0]?.finishReason).toBe('tool-calls');
-    expect(result.steps[0]?.toolCalls[0]?.input).toEqual({ word: 'text' });
-    expect(result.text).toBe('{"found":"text"}');
+    assert.equal(result.steps.length, 2);
+    assert.equal(result.steps[0]?.finishReason, 'tool-calls');
+    testMatch.same(result.steps[0].toolCalls[0]?.input, { word: 'text' });
+    assert.equal(result.text, '{"found":"text"}');
     const second = llm.native.prompts[1];
-    expect(second?.messages[1]?.role).toBe('assistant');
-    expect(second?.messages[2]).toEqual({
+    assert.equal(second?.messages[1]?.role, 'assistant');
+    testMatch.same(second.messages[2], {
       role: 'tool',
       content: [
         {
           type: 'tool-result',
-          id: result.steps[0]?.toolCalls[0]?.toolCallId,
+          id: result.steps[0].toolCalls[0]?.toolCallId,
           name: 'lookup',
           output: '{"found":"text"}',
         },
@@ -168,7 +169,7 @@ describe('[2.1] language model', () => {
     });
   });
 
-  it('[2.1.4] forces a tool by its name and streams the call', async () => {
+  test('[2.1.4] forces a tool by its name and streams the call', async () => {
     const tools = {
       first: tool({
         description: 'First',
@@ -191,12 +192,15 @@ describe('[2.1] language model', () => {
       toolChoice: { type: 'tool', toolName: 'second' },
     });
     const calls = await result.toolCalls;
-    expect(calls.map((c) => [c.toolName, c.input])).toEqual([['second', { n: 0 }]]);
-    expect(await result.finishReason).toBe('tool-calls');
-    expect(llm.native.prompts[0]?.toolChoice).toEqual({ name: 'second' });
+    testMatch.same(
+      calls.map((c) => [c.toolName, c.input]),
+      [['second', { n: 0 }]],
+    );
+    assert.equal(await result.finishReason, 'tool-calls');
+    testMatch.same(llm.native.prompts[0]?.toolChoice, { name: 'second' });
   });
 
-  it('[2.1.5] gives structured output through the JSON response format', async () => {
+  test('[2.1.5] gives structured output through the JSON response format', async () => {
     const result = await generateText({
       model: new LeyyoLanguageModel({ llm: 'mem' }),
       prompt: 'a city',
@@ -209,11 +213,11 @@ describe('[2.1] language model', () => {
         name: 'city',
       }),
     });
-    expect(result.output).toEqual({ name: 'text', size: 3 });
-    expect(llm.native.prompts[0]?.output?.name).toBe('city');
+    testMatch.same(result.output, { name: 'text', size: 3 });
+    assert.equal(llm.native.prompts[0]?.output?.name, 'city');
   });
 
-  it('[2.1.6] sends images inline and the messages of a chat', async () => {
+  test('[2.1.6] sends images inline and the messages of a chat', async () => {
     await generateText({
       model: new LeyyoLanguageModel({ llm: 'mem' }),
       messages: [
@@ -228,7 +232,7 @@ describe('[2.1] language model', () => {
         },
       ],
     });
-    expect(llm.native.prompts[0]?.messages).toEqual([
+    testMatch.same(llm.native.prompts[0]?.messages, [
       { role: 'user', content: [{ type: 'text', text: 'first' }] },
       { role: 'assistant', content: [{ type: 'text', text: 'answer' }] },
       {
@@ -241,7 +245,7 @@ describe('[2.1] language model', () => {
     ]);
   });
 
-  it('[2.1.7] lets the errors of the LLM through unchanged', async () => {
+  test('[2.1.7] lets the errors of the LLM through unchanged', async () => {
     const error = await testTool.rejectionOf(
       generateText({
         model: new LeyyoLanguageModel({ llm: 'mem', model: 'unknown' }),
@@ -249,7 +253,7 @@ describe('[2.1] language model', () => {
         maxRetries: 0,
       }),
     );
-    expect(error).toBeInstanceOf(LlmRequestError);
+    assert.ok(error instanceof LlmRequestError);
     const controller = new AbortController();
     controller.abort();
     const model = new LeyyoLanguageModel({ llm: 'mem' });
@@ -259,31 +263,34 @@ describe('[2.1] language model', () => {
         abortSignal: controller.signal,
       }),
     );
-    expect(cancelled).toBeInstanceOf(LlmCancelledError);
+    assert.ok(cancelled instanceof LlmCancelledError);
   });
 
-  it('[2.1.8] refuses what a Leyyo request has no place for', async () => {
+  test('[2.1.8] refuses what a Leyyo request has no place for', async () => {
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
     const refused = async (call: Promise<unknown>): Promise<string> => {
       const e = await call.catch((x: unknown) => x);
-      expect(e).toBeInstanceOf(DeveloperError);
-      expect((e as DeveloperError).code).toBe('leyyo.llm.ai-sdk.unsupported');
-      return String((e as DeveloperError).params['feature']);
+      assert.ok(e instanceof DeveloperError);
+      assert.equal(e.code, 'leyyo.llm.ai-sdk.unsupported');
+      return String(e.params['feature']);
     };
-    expect(await refused(model.doGenerate({ prompt: [user], topK: 3 }))).toBe('the setting topK');
-    expect(await refused(model.doGenerate({ prompt: [user], reasoning: 'max' }))).toBe(
+    assert.equal(await refused(model.doGenerate({ prompt: [user], topK: 3 })), 'the setting topK');
+    assert.equal(
+      await refused(model.doGenerate({ prompt: [user], reasoning: 'max' })),
       'the reasoning effort max',
     );
-    expect(await refused(model.doGenerate({ prompt: [user], headers: { 'X-Trace': '1' } }))).toBe(
+    assert.equal(
+      await refused(model.doGenerate({ prompt: [user], headers: { 'X-Trace': '1' } })),
       'headers',
     );
-    expect(
+    assert.equal(
       await refused(
         model.doGenerate({ prompt: [user, { role: 'system', content: 'late' }, user] }),
       ),
-    ).toBe('a system message after the first message');
-    expect(
+      'a system message after the first message',
+    );
+    assert.equal(
       await refused(
         model.doGenerate({
           prompt: [
@@ -300,16 +307,18 @@ describe('[2.1] language model', () => {
           ],
         }),
       ),
-    ).toBe('a file by a provider reference');
-    expect(
+      'a file by a provider reference',
+    );
+    assert.equal(
       await refused(
         model.doGenerate({
           prompt: [user],
           tools: [{ type: 'provider', id: 'openai.web_search', name: 'search', args: {} }],
         }),
       ),
-    ).toBe('the provider tool openai.web_search');
-    expect(
+      'the provider tool openai.web_search',
+    );
+    assert.equal(
       await refused(
         model.doGenerate({
           prompt: [
@@ -328,25 +337,22 @@ describe('[2.1] language model', () => {
           ],
         }),
       ),
-    ).toBe('a reasoning-file part of an assistant message');
+      'a reasoning-file part of an assistant message',
+    );
   });
 
-  it('[2.1.9] fails the stream call before the first piece, and later as an error part', async () => {
+  test('[2.1.9] fails the stream call before the first piece, and later as an error part', async () => {
     const model = new LeyyoLanguageModel({ llm: 'mem', model: 'unknown' });
     const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
     const error = await testTool.rejectionOf(model.doStream({ prompt: [user] }));
-    expect(error).toBeInstanceOf(LlmRequestError);
+    assert.ok(error instanceof LlmRequestError);
     const ok = new LeyyoLanguageModel({ llm: 'mem' });
     const { stream } = await ok.doStream({ prompt: [user] });
     const parts = await partsOf(stream);
-    expect(parts.map((p) => p.type)).toEqual([
-      'stream-start',
-      'text-start',
-      'text-delta',
-      'text-end',
-      'response-metadata',
-      'finish',
-    ]);
+    testMatch.same(
+      parts.map((p) => p.type),
+      ['stream-start', 'text-start', 'text-delta', 'text-end', 'response-metadata', 'finish'],
+    );
     const controller = new AbortController();
     const cancelled = await ok.doStream({
       prompt: [{ role: 'user', content: [{ type: 'text', text: 'one two three four' }] }],
@@ -365,17 +371,17 @@ describe('[2.1] language model', () => {
       rest.push(next.value);
     }
     const last = rest.at(-1);
-    expect(last?.type).toBe('error');
-    expect(last?.type === 'error' ? last.error : undefined).toBeInstanceOf(LlmCancelledError);
+    assert.equal(last?.type, 'error');
+    assert.ok(last.error instanceof LlmCancelledError);
   });
 
-  it('[2.1.10] takes the model of the LLM, and the LLM main when none is given', () => {
-    expect(new LeyyoLanguageModel({ llm: 'mem' }).modelId).toBe('memory');
-    expect(new LeyyoLanguageModel({ llm, model: 'other' }).modelId).toBe('other');
-    expect(() => new LeyyoLanguageModel().llm).toThrow(DeveloperError);
+  test('[2.1.10] takes the model of the LLM, and the LLM main when none is given', () => {
+    assert.equal(new LeyyoLanguageModel({ llm: 'mem' }).modelId, 'memory');
+    assert.equal(new LeyyoLanguageModel({ llm, model: 'other' }).modelId, 'other');
+    assert.throws(() => new LeyyoLanguageModel().llm, DeveloperError);
   });
 
-  it('[2.1.11] cancelling a stream aborts its request at once, also while a piece is pending', async () => {
+  test('[2.1.11] cancelling a stream aborts its request at once, also while a piece is pending', async () => {
     const stalling = StallingLlm.stalling('stalling').configure({ model: 'memory' }).attach();
     await stalling.connect();
     const model = new LeyyoLanguageModel({ llm: 'stalling' });
@@ -387,21 +393,21 @@ describe('[2.1] language model', () => {
       const next = await reader.read();
       types.push(next.value?.type ?? 'done');
     }
-    expect(types).toEqual(['stream-start', 'text-start', 'text-delta']);
+    testMatch.same(types, ['stream-start', 'text-start', 'text-delta']);
     // The next read waits for a piece the provider never sends.
     void reader.read().catch(() => undefined);
     const signals = (stalling as StallingLlm).signals;
-    expect(signals.at(-1)?.aborted).toBe(false);
+    assert.equal(signals.at(-1)?.aborted, false);
     const cancelled = await Promise.race([
       reader.cancel().then(() => 'cancelled'),
       new Promise((resolve) => setTimeout(resolve, 1000, 'hung')),
     ]);
-    expect(cancelled).toBe('cancelled');
-    expect(signals.at(-1)?.aborted).toBe(true);
+    assert.equal(cancelled, 'cancelled');
+    assert.equal(signals.at(-1)?.aborted, true);
     await stalling.close();
   });
 
-  it('[2.1.12] a stream dropped unread aborts its request once it is collected', async () => {
+  test('[2.1.12] a stream dropped unread aborts its request once it is collected', async () => {
     const gc = gcOf();
     const stalling = StallingLlm.stalling('dropped').configure({ model: 'memory' }).attach();
     await stalling.connect();
@@ -411,12 +417,12 @@ describe('[2.1] language model', () => {
       await model.doStream({ prompt: [user] });
     })();
     const signals = (stalling as StallingLlm).signals;
-    expect(signals).toHaveLength(1);
+    assert.equal(signals.length, 1);
     await vi.waitFor(
       async () => {
         gc();
         await new Promise((resolve) => setTimeout(resolve, 10));
-        expect(signals[0]?.aborted).toBe(true);
+        assert.equal(signals[0]?.aborted, true);
       },
       { timeout: 3000, interval: 20 },
     );
@@ -425,7 +431,7 @@ describe('[2.1] language model', () => {
 });
 
 describe('[2.4] files and reasoning', () => {
-  it('[2.4.1] sends files inline and by URL, and texts as files', async () => {
+  test('[2.4.1] sends files inline and by URL, and texts as files', async () => {
     const chat = vi.spyOn(llm, 'chat');
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     await model
@@ -453,7 +459,7 @@ describe('[2.4] files and reasoning', () => {
       })
       .catch(() => undefined);
     const sent = chat.mock.calls[0]?.[0].messages[0]?.content;
-    expect(sent).toEqual([
+    testMatch.same(sent, [
       { type: 'text', text: 'read' },
       { type: 'file', mediaType: 'application/pdf', name: 'a.pdf', data: 'AQID' },
       { type: 'file', mediaType: 'text/plain', data: 'aGk=' },
@@ -461,7 +467,7 @@ describe('[2.4] files and reasoning', () => {
     ]);
   });
 
-  it('[2.4.2] sends reasoning back with its signature', async () => {
+  test('[2.4.2] sends reasoning back with its signature', async () => {
     const chat = vi.spyOn(llm, 'chat');
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     await model
@@ -484,13 +490,13 @@ describe('[2.4] files and reasoning', () => {
       })
       .catch(() => undefined);
     const sent = chat.mock.calls[0]?.[0].messages[1]?.content;
-    expect(typeof sent === 'string' ? undefined : sent?.[0]).toEqual({
+    testMatch.same(typeof sent === 'string' ? undefined : sent?.[0], {
       type: 'reasoning',
       text: 'hm',
       signature: 'sig',
     });
   });
-  it('[2.4.3] gives reasoning with its signature, the usage of the cache and the effort', async () => {
+  test('[2.4.3] gives reasoning with its signature, the usage of the cache and the effort', async () => {
     const response: LlmChatResponse = {
       model: 'memory',
       message: {
@@ -515,20 +521,20 @@ describe('[2.4] files and reasoning', () => {
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
     const result = await model.doGenerate({ prompt: [user], reasoning: 'high' });
-    expect(chat.mock.calls[0]?.[0].reasoning).toEqual({ effort: 'high' });
-    expect(result.content).toEqual([
+    testMatch.same(chat.mock.calls[0]?.[0].reasoning, { effort: 'high' });
+    testMatch.same(result.content, [
       { type: 'reasoning', text: 'hm', providerMetadata: { leyyo: { signature: 'sig' } } },
       { type: 'text', text: 'yes' },
     ]);
-    expect(result.usage).toEqual({
+    testMatch.same(result.usage, {
       inputTokens: { total: 10, noCache: 5, cacheRead: 4, cacheWrite: 1 },
       outputTokens: { total: 6, text: 4, reasoning: 2 },
     });
     await model.doGenerate({ prompt: [user], reasoning: 'none' });
-    expect(chat.mock.calls[1]?.[0].reasoning).toBeUndefined();
+    assert.equal(chat.mock.calls[1]?.[0].reasoning, undefined);
   });
 
-  it('[2.4.4] streams reasoning, then the text, and ends the reasoning with its signature', async () => {
+  test('[2.4.4] streams reasoning, then the text, and ends the reasoning with its signature', async () => {
     const response: LlmChatResponse = {
       model: 'memory',
       message: {
@@ -554,20 +560,20 @@ describe('[2.4] files and reasoning', () => {
       prompt: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }],
     });
     const parts = await partsOf(stream);
-    expect(parts.slice(1, 6)).toEqual([
+    testMatch.same(parts.slice(1, 6), [
       { type: 'reasoning-start', id: 'reasoning-0' },
       { type: 'reasoning-delta', id: 'reasoning-0', delta: 'hm' },
       { type: 'text-start', id: 'text-0' },
       { type: 'text-delta', id: 'text-0', delta: 'yes' },
       { type: 'text-end', id: 'text-0' },
     ]);
-    expect(parts[6]).toEqual({
+    testMatch.same(parts[6], {
       type: 'reasoning-end',
       id: 'reasoning-0',
       providerMetadata: { leyyo: { signature: 'sig' } },
     });
   });
-  it('[2.4.5] sends file parts of an audio type as recordings; a driver without them refuses', async () => {
+  test('[2.4.5] sends file parts of an audio type as recordings; a driver without them refuses', async () => {
     const chat = vi.spyOn(llm, 'chat');
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     const prompt: LanguageModelV4Message[] = [
@@ -589,7 +595,7 @@ describe('[2.4] files and reasoning', () => {
       },
     ];
     await model.doGenerate({ prompt });
-    expect(chat.mock.calls[0]?.[0].messages[0]?.content).toEqual([
+    testMatch.same(chat.mock.calls[0]?.[0].messages[0]?.content, [
       { type: 'text', text: 'hear' },
       { type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' },
       { type: 'audio', mediaType: 'audio/mpeg', url: 'https://example.com/a.mp3' },
@@ -600,14 +606,14 @@ describe('[2.4] files and reasoning', () => {
     const e = await new LeyyoLanguageModel({ llm: deaf })
       .doGenerate({ prompt })
       .catch((x: unknown) => x);
-    expect(e).toBeInstanceOf(DeveloperError);
-    expect((e as DeveloperError).code).toBe('leyyo.llm.not-supported');
+    assert.ok(e instanceof DeveloperError);
+    assert.equal(e.code, 'leyyo.llm.not-supported');
     await deaf.close();
   });
 });
 
 describe('[2.5] tool results and settings', () => {
-  it('[2.5.1] sends every kind of tool result as text', async () => {
+  test('[2.5.1] sends every kind of tool result as text', async () => {
     const chat = vi.spyOn(llm, 'chat');
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     const result = (id: string, output: LanguageModelV4ToolResultOutput) => ({
@@ -644,13 +650,13 @@ describe('[2.5] tool results and settings', () => {
       })
       .catch(() => undefined);
     const request = chat.mock.calls[0]?.[0];
-    expect(request?.system).toBe('a\n\nb');
-    expect(request?.output).toEqual({ schema: { type: 'object' } });
-    expect(request?.messages[1]?.content).toEqual([
+    assert.equal(request?.system, 'a\n\nb');
+    testMatch.same(request.output, { schema: { type: 'object' } });
+    testMatch.same(request.messages[1]?.content, [
       { type: 'tool-call', id: '1', name: 'f', input: { a: 1 } },
       { type: 'tool-call', id: '2', name: 'f', input: {} },
     ]);
-    expect(request?.messages[2]?.content).toEqual([
+    testMatch.same(request.messages[2]?.content, [
       { type: 'tool-result', id: '1', name: 'f', output: '{"a":1}' },
       { type: 'tool-result', id: '2', name: 'f', output: 'bad', isError: true },
       { type: 'tool-result', id: '3', name: 'f', output: '{"e":1}', isError: true },
@@ -665,35 +671,39 @@ describe('[2.5] tool results and settings', () => {
     ]);
   });
 
-  it('[2.5.2] refuses tools, outputs and parts it cannot send', async () => {
+  test('[2.5.2] refuses tools, outputs and parts it cannot send', async () => {
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
     const refused = async (call: Promise<unknown>): Promise<string> => {
       const e = await call.catch((x: unknown) => x);
-      expect((e as DeveloperError).code).toBe('leyyo.llm.ai-sdk.unsupported');
+      assert.equal((e as DeveloperError).code, 'leyyo.llm.ai-sdk.unsupported');
       return String((e as DeveloperError).params['feature']);
     };
     const fn = { type: 'function', name: 'f', inputSchema: { type: 'object' } } as const;
-    expect(
+    assert.equal(
       await refused(
         model.doGenerate({ prompt: [user], tools: [{ ...fn, inputExamples: [{ input: {} }] }] }),
       ),
-    ).toBe('the input examples of the tool f');
-    expect(
+      'the input examples of the tool f',
+    );
+    assert.equal(
       await refused(model.doGenerate({ prompt: [user], tools: [{ ...fn, strict: true }] })),
-    ).toBe('the strict mode of the tool f');
-    expect(
+      'the strict mode of the tool f',
+    );
+    assert.equal(
       await refused(
         model.doGenerate({
           prompt: [user],
           responseFormat: { type: 'json', schema: { type: 'object' }, description: 'd' },
         }),
       ),
-    ).toBe('a description of the output');
-    expect(
+      'a description of the output',
+    );
+    assert.equal(
       await refused(model.doGenerate({ prompt: [user], providerOptions: { leyyo: { x: 1 } } })),
-    ).toBe('providerOptions.leyyo');
-    expect(
+      'providerOptions.leyyo',
+    );
+    assert.equal(
       await refused(
         model.doGenerate({
           prompt: [
@@ -713,8 +723,9 @@ describe('[2.5] tool results and settings', () => {
           ],
         }),
       ),
-    ).toBe('a tool-call part of an assistant message');
-    expect(
+      'a tool-call part of an assistant message',
+    );
+    assert.equal(
       await refused(
         model.doGenerate({
           prompt: [
@@ -726,8 +737,9 @@ describe('[2.5] tool results and settings', () => {
           ],
         }),
       ),
-    ).toBe('an input of the tool f that is not an object');
-    expect(
+      'an input of the tool f that is not an object',
+    );
+    assert.equal(
       await refused(
         model.doGenerate({
           prompt: [
@@ -739,8 +751,9 @@ describe('[2.5] tool results and settings', () => {
           ],
         }),
       ),
-    ).toBe('a tool approval');
-    expect(
+      'a tool approval',
+    );
+    assert.equal(
       await refused(
         model.doGenerate({
           prompt: [
@@ -764,45 +777,46 @@ describe('[2.5] tool results and settings', () => {
           ],
         }),
       ),
-    ).toBe('a file in the result of the tool f');
+      'a file in the result of the tool f',
+    );
   });
 });
 
 describe('[2.2] embedding model', () => {
-  it('[2.2.1] embeds one value and many, with the tokens', async () => {
+  test('[2.2.1] embeds one value and many, with the tokens', async () => {
     const model = new LeyyoEmbeddingModel({ llm: 'mem' });
     const one = await embed({ model, value: 'red apple' });
-    expect(one.embedding).toHaveLength(8);
-    expect(one.usage.tokens).toBe(2);
+    assert.equal(one.embedding.length, 8);
+    assert.equal(one.usage.tokens, 2);
     const many = await embedMany({ model, values: ['red apple', 'green apple', 'car'] });
-    expect(many.embeddings).toHaveLength(3);
-    expect(many.embeddings[0]).toEqual(one.embedding);
-    expect(model.modelId).toBe('memory-embed');
+    assert.equal(many.embeddings.length, 3);
+    testMatch.same(many.embeddings[0], one.embedding);
+    assert.equal(model.modelId, 'memory-embed');
   });
 
-  it('[2.2.2] passes the dimensions and the errors of the LLM', async () => {
+  test('[2.2.2] passes the dimensions and the errors of the LLM', async () => {
     const model = new LeyyoEmbeddingModel({ llm, model: 'memory-embed' });
     const result = await model.doEmbed({ values: ['a b'], dimensions: 4 });
-    expect(result.embeddings[0]).toHaveLength(4);
+    assert.equal(result.embeddings[0]?.length, 4);
     const unknown = new LeyyoEmbeddingModel({ llm: 'mem', model: 'unknown' });
     const error = await testTool.rejectionOf(embed({ model: unknown, value: 'x', maxRetries: 0 }));
-    expect(error).toBeInstanceOf(LlmRequestError);
+    assert.ok(error instanceof LlmRequestError);
     const refused = await testTool.rejectionOf(
       model.doEmbed({ values: ['a'], providerOptions: { leyyo: { x: 1 } } }),
     );
-    expect((refused as DeveloperError).code).toBe('leyyo.llm.ai-sdk.unsupported');
+    assert.equal((refused as DeveloperError).code, 'leyyo.llm.ai-sdk.unsupported');
   });
 });
 
 describe('[2.3] provider', () => {
-  it('[2.3.1] gives the language and embedding models of the LLM, and no image models', async () => {
-    expect(() => new LeyyoProvider().languageModel('').modelId).toThrow(DeveloperError);
-    expect(new LeyyoProvider().embeddingModel('x').modelId).toBe('x');
+  test('[2.3.1] gives the language and embedding models of the LLM, and no image models', async () => {
+    assert.throws(() => new LeyyoProvider().languageModel('').modelId, DeveloperError);
+    assert.equal(new LeyyoProvider().embeddingModel('x').modelId, 'x');
     const provider = new LeyyoProvider({ llm: 'mem' });
     const result = await generateText({ model: provider.languageModel(''), prompt: 'hi' });
-    expect(result.text).toBe('hi');
-    expect(provider.languageModel('memory').modelId).toBe('memory');
-    expect(provider.embeddingModel('').modelId).toBe('memory-embed');
-    expect(() => provider.imageModel('dall-e')).toThrow(DeveloperError);
+    assert.equal(result.text, 'hi');
+    assert.equal(provider.languageModel('memory').modelId, 'memory');
+    assert.equal(provider.embeddingModel('').modelId, 'memory-embed');
+    assert.throws(() => provider.imageModel('dall-e'), DeveloperError);
   });
 });

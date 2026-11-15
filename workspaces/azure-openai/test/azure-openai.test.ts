@@ -1,8 +1,9 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, envSource, registry, Sealed } from '@leyyo/core';
 import { LlmProviderError, llms } from '@leyyo/llm';
 import { llmSuite } from '@leyyo/llm/testing';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit, type TestHttpServer } from '@leyyo/test';
 import {
   LLM_AZURE_OPENAI_CONFIG,
@@ -72,7 +73,7 @@ describe('[3.1] Azure OpenAI', () => {
     vi.unstubAllEnvs();
   });
 
-  it('[3.1.1] a model runs on the AzureOpenAI client of the OpenAI driver', async () => {
+  test('[3.1.1] a model runs on the AzureOpenAI client of the OpenAI driver', async () => {
     const llm = LlmAzureOpenai.create('azure')
       .configure({
         model: 'gpt-5-mini',
@@ -82,13 +83,13 @@ describe('[3.1] Azure OpenAI', () => {
       })
       .attach();
     await llm.connect();
-    expect(llm.native).toBeInstanceOf(openai.AzureOpenAI);
-    expect(llm).toBeInstanceOf(LlmOpenai);
-    expect(llm.tech).toBe('azure-openai');
-    expect(llms.get(LlmAzureOpenai, 'azure')).toBe(llm);
+    assert.ok(llm.native instanceof openai.AzureOpenAI);
+    assert.ok(llm instanceof LlmOpenai);
+    assert.equal(llm.tech, 'azure-openai');
+    assert.equal(llms.get(LlmAzureOpenai, 'azure'), llm);
   });
 
-  it('[3.1.2] sends the API version, the key and the deployment of the model', async () => {
+  test('[3.1.2] sends the API version, the key and the deployment of the model', async () => {
     const llm = LlmAzureOpenai.create()
       .configure({
         model: 'chat-deployment',
@@ -100,14 +101,14 @@ describe('[3.1] Azure OpenAI', () => {
       .attach();
     await llm.connect();
     const response = await llm.chat({ messages: [{ role: 'user', content: 'ping' }] });
-    expect(response.text).toBe('pong');
-    expect(requests.at(-1)).toEqual({
+    assert.equal(response.text, 'pong');
+    testMatch.same(requests.at(-1), {
       url: '/openai/deployments/chat-deployment/chat/completions?api-version=2025-01-01',
       apiKey: 'key',
     });
   });
 
-  it('[3.1.3] reads LLM_AZURE_OPENAI_* and the keys of the AzureOpenAI client', async () => {
+  test('[3.1.3] reads LLM_AZURE_OPENAI_* and the keys of the AzureOpenAI client', async () => {
     vi.stubEnv('AZURE_OPENAI_ENDPOINT', url);
     vi.stubEnv('OPENAI_API_VERSION', '2025-04-01-preview');
     vi.stubEnv('LLM_AZURE_OPENAI_API_KEY', 'key-azure');
@@ -115,35 +116,36 @@ describe('[3.1] Azure OpenAI', () => {
     vi.stubEnv('LLM_OPENAI_API_KEY', 'key-openai');
     const llm = LlmAzureOpenai.create().configure(LLM_AZURE_OPENAI_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(llm.$leyyo.options()).toMatchObject({
+    testMatch.like(llm.$leyyo.options(), {
       endpoint: url,
       apiVersion: '2025-04-01-preview',
       apiKey: 'key-azure',
       deployment: 'gpt-deployment',
     });
     await llm.connect();
-    expect(llm.native.apiKey).toBe('key-azure');
-    expect(llm.native.baseURL).toBe(`${url}/openai`);
+    assert.equal(llm.native.apiKey, 'key-azure');
+    assert.equal(llm.native.baseURL, `${url}/openai`);
     await llm.chat({ model: 'other', messages: [{ role: 'user', content: 'ping' }] });
-    expect(requests.at(-1)?.url).toBe(
+    assert.equal(
+      requests.at(-1)?.url,
       '/openai/deployments/gpt-deployment/chat/completions?api-version=2025-04-01-preview',
     );
   });
 
-  it('[3.1.4] the client never reads the API version or the key itself', async () => {
+  test('[3.1.4] the client never reads the API version or the key itself', async () => {
     vi.stubEnv('OPENAI_API_VERSION', '2025-04-01-preview');
     vi.stubEnv('AZURE_OPENAI_API_KEY', 'key-env');
     const noVersion = LlmAzureOpenai.create('no-version')
       .configure({ model: 'm', endpoint: url, apiKey: 'key' })
       .attach();
-    await expect(noVersion.connect()).rejects.toThrow(LlmProviderError);
+    await assert.rejects(noVersion.connect(), LlmProviderError);
     const noKey = LlmAzureOpenai.create('no-key')
       .configure({ model: 'm', endpoint: url, apiVersion: '2025-01-01' })
       .attach();
-    await expect(noKey.connect()).rejects.toThrow(LlmProviderError);
+    await assert.rejects(noKey.connect(), LlmProviderError);
   });
 
-  it('[3.1.5] reads LLM_AZURE_OPENAI_API and _MAX_RETRIES; maxRetries reaches the client', async () => {
+  test('[3.1.5] reads LLM_AZURE_OPENAI_API and _MAX_RETRIES; maxRetries reaches the client', async () => {
     vi.stubEnv('LLM_AZURE_OPENAI_ENDPOINT', url);
     vi.stubEnv('LLM_AZURE_OPENAI_API_VERSION', '2025-04-01-preview');
     vi.stubEnv('LLM_AZURE_OPENAI_API_KEY', 'key-azure');
@@ -151,19 +153,19 @@ describe('[3.1] Azure OpenAI', () => {
     vi.stubEnv('LLM_AZURE_OPENAI_MAX_RETRIES', '1');
     const llm = LlmAzureOpenai.create().configure(LLM_AZURE_OPENAI_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(llm.$leyyo.options()).toMatchObject({ api: 'responses', maxRetries: 1 });
+    testMatch.like(llm.$leyyo.options(), { api: 'responses', maxRetries: 1 });
     await llm.connect();
-    expect(llm.native.maxRetries).toBe(1);
-    expect(llm.hasFileUrls).toBe(true);
+    assert.equal(llm.native.maxRetries, 1);
+    assert.equal(llm.hasFileUrls, true);
   });
 });
 
 describe('[3.2] sealed fields', () => {
-  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmAzureOpenaiConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['api', 'apiKey', 'apiVersion', 'baseUrl', 'deployment', 'endpoint']);
+    testMatch.same(sealed, ['api', 'apiKey', 'apiVersion', 'baseUrl', 'deployment', 'endpoint']);
   });
 });

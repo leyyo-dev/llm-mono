@@ -1,5 +1,6 @@
 import type { ServerResponse } from 'node:http';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
@@ -15,7 +16,7 @@ import {
   LlmTimeoutError,
 } from '@leyyo/llm';
 import { llmSuite } from '@leyyo/llm/testing';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
 import { LLM_OLLAMA_CONFIG, LlmOllama, LlmOllamaConfig, ollama } from '@leyyo/llm-ollama';
 
@@ -156,50 +157,53 @@ describe('[3.1] Ollama', () => {
     return llm;
   };
 
-  it('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+  test('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
     const llm = LlmOllama.create('down')
       .configure({ model: 'qwen', baseUrl: 'http://127.0.0.1:1' })
       .attach();
     await llm.connect();
-    expect(llm.native).toBeInstanceOf(ollama.Ollama);
-    expect(llm.tech).toBe('ollama');
-    await expect(llm.ping()).rejects.toThrow(LlmUnavailableError);
-    await expect(llm.chat({ messages: [{ role: 'user', content: 'Hi' }] })).rejects.toThrow(
+    assert.ok(llm.native instanceof ollama.Ollama);
+    assert.equal(llm.tech, 'ollama');
+    await assert.rejects(llm.ping(), LlmUnavailableError);
+    await assert.rejects(
+      llm.chat({ messages: [{ role: 'user', content: 'Hi' }] }),
       LlmUnavailableError,
     );
   });
 
-  it('[3.1.2] maps the response errors by their status, and network errors', async () => {
+  test('[3.1.2] maps the response errors by their status, and network errors', async () => {
     const llm = await opened('errors');
     const of = (status: number): unknown =>
       llm.mapError(Object.assign(new Error('x'), { name: 'ResponseError', status_code: status }));
-    expect(of(401)).toBeInstanceOf(LlmAuthenticationError);
-    expect(of(403)).toBeInstanceOf(LlmAuthenticationError);
-    expect(of(429)).toBeInstanceOf(LlmQuotaError);
-    expect(of(400)).toBeInstanceOf(LlmRequestError);
-    expect(of(404)).toBeInstanceOf(LlmRequestError);
+    assert.ok(of(401) instanceof LlmAuthenticationError);
+    assert.ok(of(403) instanceof LlmAuthenticationError);
+    assert.ok(of(429) instanceof LlmQuotaError);
+    assert.ok(of(400) instanceof LlmRequestError);
+    assert.ok(of(404) instanceof LlmRequestError);
     // A slow call is a timeout of that call (504), never an unavailable server.
-    expect(of(408)).toBeInstanceOf(LlmTimeoutError);
-    expect(of(504)).toBeInstanceOf(LlmTimeoutError);
-    expect(of(503)).toBeInstanceOf(LlmUnavailableError);
-    expect(of(418)).toBeInstanceOf(LlmProviderError);
+    assert.ok(of(408) instanceof LlmTimeoutError);
+    assert.ok(of(504) instanceof LlmTimeoutError);
+    assert.ok(of(503) instanceof LlmUnavailableError);
+    assert.ok(of(418) instanceof LlmProviderError);
     const refused = Object.assign(new Error('x'), { code: 'ECONNREFUSED' });
-    expect(llm.mapError(new TypeError('fetch failed'))).toBeInstanceOf(LlmUnavailableError);
-    expect(llm.mapError(new Error('x', { cause: refused }))).toBeInstanceOf(LlmUnavailableError);
-    expect(llm.mapError(new Error('other'))).toBeInstanceOf(LlmProviderError);
-    expect(llm.mapError('text')).toBeInstanceOf(LlmProviderError);
-    await expect(
+    assert.ok(llm.mapError(new TypeError('fetch failed')) instanceof LlmUnavailableError);
+    assert.ok(llm.mapError(new Error('x', { cause: refused })) instanceof LlmUnavailableError);
+    assert.ok(llm.mapError(new Error('other')) instanceof LlmProviderError);
+    assert.ok(llm.mapError('text') instanceof LlmProviderError);
+    await assert.rejects(
       llm.chat({ model: 'missing', messages: [{ role: 'user', content: 'Hi' }] }),
-    ).rejects.toThrow(LlmRequestError);
-    await expect(
+      LlmRequestError,
+    );
+    await assert.rejects(
       llm.chat({ model: 'broken', messages: [{ role: 'user', content: 'Hi' }] }),
-    ).rejects.toThrow(LlmUnavailableError);
+      LlmUnavailableError,
+    );
   });
 
-  it('[3.1.3] sends the messages, options, schema and forced tools; reads the answer', async () => {
+  test('[3.1.3] sends the messages, options, schema and forced tools; reads the answer', async () => {
     const llm = await opened('request');
     await llm.ping();
-    expect(server.requests.at(-1)?.url).toBe('/api/tags');
+    assert.equal(server.requests.at(-1)?.url, '/api/tags');
     const weather = { name: 'get_weather', description: 'The weather of a city' };
     const response = await llm.chat({
       system: 'Be exact.',
@@ -240,18 +244,18 @@ describe('[3.1] Ollama', () => {
       stop: ['END'],
       output: { schema: { type: 'object', properties: { city: { type: 'string' } } } },
     });
-    expect(response.output).toEqual({ city: 'Paris' });
-    expect(response.finish).toBe('stop');
-    expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 4 });
+    testMatch.same(response.output, { city: 'Paris' });
+    assert.equal(response.finish, 'stop');
+    testMatch.same(response.usage, { inputTokens: 7, outputTokens: 4 });
     const body = bodyOf(server.requests.at(-1));
-    expect(server.requests.at(-1)?.url).toBe('/api/chat');
-    expect(body).toMatchObject({
+    assert.equal(server.requests.at(-1)?.url, '/api/chat');
+    testMatch.like(body, {
       model: 'qwen',
       stream: false,
       format: { type: 'object', properties: { city: { type: 'string' } } },
       options: { num_predict: 20, temperature: 0.5, top_p: 0.9, stop: ['END'] },
     });
-    expect(body['messages']).toEqual([
+    testMatch.same(body['messages'], [
       { role: 'system', content: 'Be exact.\n\nYou must answer by calling one of the tools.' },
       { role: 'user', content: 'Look', images: ['aGk='] },
       {
@@ -262,7 +266,7 @@ describe('[3.1] Ollama', () => {
       { role: 'tool', tool_name: 'get_weather', content: 'Sunny' },
       { role: 'tool', tool_name: 'get_weather', content: 'Error: down' },
     ]);
-    expect(body['tools']).toEqual([
+    testMatch.same(body['tools'], [
       {
         type: 'function',
         function: {
@@ -274,15 +278,15 @@ describe('[3.1] Ollama', () => {
     ]);
   });
 
-  it('[3.1.4] none sends no tools, a named tool only that one; calls get ids', async () => {
+  test('[3.1.4] none sends no tools, a named tool only that one; calls get ids', async () => {
     const llm = await opened('choice');
     const tools = [
       { name: 'get_weather', description: 'The weather' },
       { name: 'get_time', description: 'The time' },
     ];
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], tools, toolChoice: 'none' });
-    expect(bodyOf(server.requests.at(-1))['tools']).toBeUndefined();
-    expect(bodyOf(server.requests.at(-1))['options']).toBeUndefined();
+    assert.equal(bodyOf(server.requests.at(-1))['tools'], undefined);
+    assert.equal(bodyOf(server.requests.at(-1))['options'], undefined);
     const response = await llm.chat({
       model: 'tools',
       messages: [{ role: 'user', content: 'Hi' }],
@@ -290,17 +294,19 @@ describe('[3.1] Ollama', () => {
       toolChoice: { name: 'get_weather' },
     });
     const body = bodyOf(server.requests.at(-1));
-    expect((body['tools'] as { function: { name: string } }[]).map((t) => t.function.name)).toEqual(
+    testMatch.same(
+      (body['tools'] as { function: { name: string } }[]).map((t) => t.function.name),
       ['get_weather'],
     );
-    expect((body['messages'] as { content: string }[])[0]?.content).toBe(
+    assert.equal(
+      (body['messages'] as { content: string }[])[0]?.content,
       'You must answer by calling the tool get_weather.',
     );
-    expect(response.finish).toBe('tool-calls');
-    expect(response.text).toBe('');
-    expect(response.toolCalls).toEqual([
+    assert.equal(response.finish, 'tool-calls');
+    assert.equal(response.text, '');
+    testMatch.same(response.toolCalls, [
       {
-        id: expect.stringMatching(/^call_\d+$/) as unknown,
+        id: testMatch.text(/^call_\d+$/),
         name: 'get_weather',
         input: { city: 'Paris' },
       },
@@ -308,7 +314,7 @@ describe('[3.1] Ollama', () => {
     ]);
   });
 
-  it('[3.1.5] a stream gives the text pieces, then the answer', async () => {
+  test('[3.1.5] a stream gives the text pieces, then the answer', async () => {
     const llm = await opened('stream');
     const texts: string[] = [];
     let done: LlmChatResponse | undefined;
@@ -319,21 +325,21 @@ describe('[3.1] Ollama', () => {
         done = chunk.response;
       }
     }
-    expect(bodyOf(server.requests.at(-1))['stream']).toBe(true);
-    expect(texts).toEqual(['one ', 'two']);
-    expect(done?.text).toBe('one two');
-    expect(done?.finish).toBe('length');
-    expect(done?.usage).toEqual({ inputTokens: 7, outputTokens: 4 });
+    assert.equal(bodyOf(server.requests.at(-1))['stream'], true);
+    testMatch.same(texts, ['one ', 'two']);
+    assert.equal(done?.text, 'one two');
+    assert.equal(done.finish, 'length');
+    testMatch.same(done.usage, { inputTokens: 7, outputTokens: 4 });
   });
 
-  it('[3.1.6] embeds the texts in one request', async () => {
+  test('[3.1.6] embeds the texts in one request', async () => {
     const llm = await opened('embed');
     const response = await llm.embed({ inputs: ['a', 'b'], dimensions: 2 });
-    expect(server.requests.at(-1)).toMatchObject({
+    testMatch.like(server.requests.at(-1), {
       path: '/api/embed',
       body: { model: 'minilm', input: ['a', 'b'], dimensions: 2 },
     });
-    expect(response).toEqual({
+    testMatch.same(response, {
       model: 'minilm',
       vectors: [
         [0, 1],
@@ -343,7 +349,7 @@ describe('[3.1] Ollama', () => {
     });
   });
 
-  it('[3.1.7] a cancelled call closes its own request only', async () => {
+  test('[3.1.7] a cancelled call closes its own request only', async () => {
     const llm = await opened('abort', 'slow');
     const before = server.requests.length;
     const controller = new AbortController();
@@ -353,17 +359,17 @@ describe('[3.1] Ollama', () => {
     });
     const other = llm.chat({ messages: [{ role: 'user', content: 'second' }] });
     await vi.waitFor(() => {
-      expect(server.requests.length - before).toBe(2);
+      assert.equal(server.requests.length - before, 2);
     });
     controller.abort();
-    await expect(cancelled).rejects.toThrow(LlmCancelledError);
-    await expect(other).resolves.toMatchObject({ text: '{"city":"Paris"}' });
+    await assert.rejects(cancelled, LlmCancelledError);
+    testMatch.like(await other, { text: '{"city":"Paris"}' });
     await vi.waitFor(() => {
-      expect(closed).toEqual(['first']);
+      testMatch.same(closed, ['first']);
     });
   });
 
-  it('[3.1.8] a cancelled stream closes its request; close aborts the streams', async () => {
+  test('[3.1.8] a cancelled stream closes its request; close aborts the streams', async () => {
     const llm = await opened('streams', 'slow');
     const before = server.requests.length;
     const controller = new AbortController();
@@ -373,18 +379,18 @@ describe('[3.1] Ollama', () => {
     });
     const next = iterator.next();
     await vi.waitFor(() => {
-      expect(server.requests.length - before).toBe(1);
+      assert.equal(server.requests.length - before, 1);
     });
     controller.abort();
-    await expect(next).rejects.toThrow(LlmCancelledError);
+    await assert.rejects(next, LlmCancelledError);
     await vi.waitFor(() => {
-      expect(closed).toContain('streamed');
+      assert.ok(closed.includes('streamed'));
     });
     await llm.close();
-    expect(llm.isConnected).toBe(false);
+    assert.equal(llm.isConnected, false);
   });
 
-  it('[3.1.9] reads LLM_OLLAMA_*; the API key joins the headers of .native()', async () => {
+  test('[3.1.9] reads LLM_OLLAMA_*; the API key joins the headers of .native()', async () => {
     vi.stubEnv('LLM_OLLAMA_BASE_URL', host);
     vi.stubEnv('LLM_OLLAMA_API_KEY', 'key-own');
     vi.stubEnv('LLM_OLLAMA_MODEL', 'qwen');
@@ -400,88 +406,92 @@ describe('[3.1] Ollama', () => {
       })
       .attach();
     config.load({ sources: [envSource()] });
-    expect(llm.$leyyo.options()).toMatchObject({ baseUrl: host, apiKey: 'key-own', model: 'qwen' });
+    testMatch.like(llm.$leyyo.options(), { baseUrl: host, apiKey: 'key-own', model: 'qwen' });
     await llm.connect();
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
-    expect(sent.at(-1)?.get('authorization')).toBe('Bearer key-own');
-    expect(sent.at(-1)?.get('x-team')).toBe('ai');
-    expect(server.requests.at(-1)?.url).toBe('/api/chat');
+    assert.equal(sent.at(-1)?.get('authorization'), 'Bearer key-own');
+    assert.equal(sent.at(-1)?.get('x-team'), 'ai');
+    assert.equal(server.requests.at(-1)?.url, '/api/chat');
   });
 
-  it('[3.1.10] reasoning is think; the thinking comes back as reasoning', async () => {
+  test('[3.1.10] reasoning is think; the thinking comes back as reasoning', async () => {
     const llm = await opened('thinking', 'thinker');
     const response = await llm.chat({
       messages: [{ role: 'user', content: 'Hi' }],
       reasoning: { effort: 'high' },
       promptCache: true,
     });
-    expect(bodyOf(server.requests.at(-1))['think']).toBe('high');
-    expect(response.reasoning).toBe('Let me think');
-    expect(response.text).toBe('Ok');
+    assert.equal(bodyOf(server.requests.at(-1))['think'], 'high');
+    assert.equal(response.reasoning, 'Let me think');
+    assert.equal(response.text, 'Ok');
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: {} });
-    expect(bodyOf(server.requests.at(-1))['think']).toBe(true);
+    assert.equal(bodyOf(server.requests.at(-1))['think'], true);
     const chunks: LlmChunk[] = [];
     for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
       chunks.push(chunk);
     }
-    expect(chunks.slice(0, 2)).toEqual([
+    testMatch.same(chunks.slice(0, 2), [
       { type: 'reasoning', text: 'Hm' },
       { type: 'text', text: 'Ok' },
     ]);
-    expect(chunks.at(-1)).toMatchObject({
+    testMatch.like(chunks.at(-1), {
       type: 'done',
       response: { reasoning: 'Hm', text: 'Ok' },
     });
-    await expect(
+    await assert.rejects(
       llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: { budgetTokens: 2048 } }),
-    ).rejects.toThrow(DeveloperError);
-    await expect(
+      DeveloperError,
+    );
+    await assert.rejects(
       llm.chat({
         messages: [
           { role: 'user', content: [{ type: 'image', url: 'https://example.com/a.png' }] },
         ],
       }),
-    ).rejects.toThrow(DeveloperError);
+      DeveloperError,
+    );
   });
 
-  it('[3.1.11] the library has no retries: maxRetries above 0 stops connect', async () => {
+  test('[3.1.11] the library has no retries: maxRetries above 0 stops connect', async () => {
     const llm = LlmOllama.create('retries')
       .configure({ model: 'qwen', baseUrl: host, maxRetries: 2 })
       .attach();
-    await expect(llm.connect()).rejects.toThrow(DeveloperError);
+    await assert.rejects(llm.connect(), DeveloperError);
     const none = LlmOllama.create('no-retries')
       .configure({ model: 'qwen', baseUrl: host, maxRetries: 0 })
       .attach();
     await none.connect();
-    expect(none.isConnected).toBe(true);
+    assert.equal(none.isConnected, true);
   });
 
-  it('[3.1.12] audio is refused before a call', async () => {
+  test('[3.1.12] audio is refused before a call', async () => {
     const llm = await opened('audio');
-    expect(llm.audioTypes).toEqual([]);
+    testMatch.same(llm.audioTypes, []);
     const count = server.requests.length;
-    await expect(
+    await assert.rejects(
       llm.chat({
         messages: [
           { role: 'user', content: [{ type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' }] },
         ],
       }),
-    ).rejects.toThrow(DeveloperError);
-    expect(server.requests.length).toBe(count);
+      DeveloperError,
+    );
+    assert.equal(server.requests.length, count);
   });
 
-  it('[3.1.13] tool arguments that are not an object fail the answer', async () => {
+  test('[3.1.13] tool arguments that are not an object fail the answer', async () => {
     const llm = await opened('bad-args');
-    await expect(
+    await assert.rejects(
       llm.chat({
         model: 'bad-tools',
         messages: [{ role: 'user', content: 'Hi' }],
         tools: [{ name: 'get_weather', description: 'The weather' }],
       }),
-    ).rejects.toThrow(LlmOutputError);
+      LlmOutputError,
+    );
   });
 
-  it('[3.1.14] a stream cut before its done message fails; a stalling server times out and sees its requests closed', async () => {
+  test('[3.1.14] a stream cut before its done message fails; a stalling server times out and sees its requests closed', async () => {
     const ended: string[] = [];
     const piece = (content: string): string =>
       JSON.stringify({
@@ -531,19 +541,19 @@ describe('[3.1] Ollama', () => {
               ...ask,
               ...(model === undefined ? {} : { model }),
             })) {
-              expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+              testMatch.same(chunk, { type: 'text', text: 'Hel' });
             }
           })(),
         );
       const cut = await read('cut');
       // The library itself refuses a stream without its done message; never a finished answer.
-      expect(cut).toBeInstanceOf(LlmProviderError);
-      expect((cut as LlmProviderError).params).toMatchObject({ op: 'stream' });
-      expect(await testTool.rejectionOf(llm.chat(ask))).toBeInstanceOf(LlmTimeoutError);
-      expect(await testTool.rejectionOf(llm.ping())).toBeInstanceOf(LlmTimeoutError);
-      expect(await read()).toBeInstanceOf(LlmTimeoutError);
+      assert.ok(cut instanceof LlmProviderError);
+      testMatch.like(cut.params, { op: 'stream' });
+      assert.ok((await testTool.rejectionOf(llm.chat(ask))) instanceof LlmTimeoutError);
+      assert.ok((await testTool.rejectionOf(llm.ping())) instanceof LlmTimeoutError);
+      assert.ok((await read()) instanceof LlmTimeoutError);
       await vi.waitFor(() => {
-        expect(ended).toEqual(expect.arrayContaining(['chat', 'tags', 'stream']));
+        testMatch.same(ended, testMatch.someOf(['chat', 'tags', 'stream']));
       });
     } finally {
       await stalling.close();
@@ -552,11 +562,11 @@ describe('[3.1] Ollama', () => {
 });
 
 describe('[3.2] sealed fields', () => {
-  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmOllamaConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['apiKey', 'baseUrl']);
+    testMatch.same(sealed, ['apiKey', 'baseUrl']);
   });
 });

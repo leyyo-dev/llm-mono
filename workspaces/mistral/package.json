@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-mistral",
-  "version": "4.1.15",
+  "version": "4.1.16",
   "description": "The Mistral driver of the Leyyo LLM base, on @mistralai/mistralai",
   "keywords": [
     "leyyo",
@@ -59,7 +59,7 @@
     "@leyyo/llm": "^4.1.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.221",
+    "@leyyo/core": "^4.1.223",
     "@leyyo/llm": "*"
   },
   "dependencies": {

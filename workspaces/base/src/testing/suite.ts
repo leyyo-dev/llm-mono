@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, describe, expect, it, type TestContext } from 'vitest';
+import { afterAll, beforeAll, describe, test as vitestTest, type TestContext } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { z } from '@leyyo/rule-zod';
 import {
   LlmCancelledError,
@@ -56,7 +58,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
   const test =
     (id: string) =>
     (title: string, run: (context: TestContext) => Promise<void>): void => {
-      (target.gaps?.[id] === undefined ? it : it.skip)(title, run, TIMEOUT_MS);
+      (target.gaps?.[id] === undefined ? vitestTest : vitestTest.skip)(title, run, TIMEOUT_MS);
     };
 
   describe(`[${n}.1] chats`, () => {
@@ -70,7 +72,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
     });
 
     test('1.1')(`[${n}.1.1] ping answers`, async () => {
-      await expect(llm.ping()).resolves.toBeUndefined();
+      await assert.doesNotReject(llm.ping());
     });
 
     test('1.2')(`[${n}.1.2] a chat gives text, the reason it stopped and the tokens`, async () => {
@@ -78,14 +80,14 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
         system: 'You answer with one word, in lowercase, without punctuation.',
         messages: [{ role: 'user', content: 'Reply with exactly this word: pong' }],
       });
-      expect(response.text.toLowerCase()).toContain('pong');
-      expect(response.finish).toBe('stop');
-      expect(response.toolCalls).toEqual([]);
-      expect(response.message.role).toBe('assistant');
-      expect(response.message.content[0]).toMatchObject({ type: 'text' });
-      expect(response.usage.inputTokens).toBeGreaterThan(0);
-      expect(response.usage.outputTokens).toBeGreaterThan(0);
-      expect(typeof response.model).toBe('string');
+      assert.ok(response.text.toLowerCase().includes('pong'));
+      assert.equal(response.finish, 'stop');
+      testMatch.same(response.toolCalls, []);
+      assert.equal(response.message.role, 'assistant');
+      testMatch.like(response.message.content[0], { type: 'text' });
+      assert.ok(response.usage.inputTokens > 0);
+      assert.ok(response.usage.outputTokens > 0);
+      assert.equal(typeof response.model, 'string');
     });
 
     test('1.3')(`[${n}.1.3] maxTokens cuts the answer with length`, async () => {
@@ -98,7 +100,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
         ],
         maxTokens: 5,
       });
-      expect(response.finish).toBe('length');
+      assert.equal(response.finish, 'length');
     });
 
     test('1.4')(`[${n}.1.4] a stream gives text chunks, then the whole answer`, async () => {
@@ -113,10 +115,10 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
           done = chunk.response;
         }
       }
-      expect(texts.length).toBeGreaterThan(0);
-      expect(done?.text).toBe(texts.join(''));
-      expect(done?.text.toLowerCase()).toContain('three');
-      expect(done?.finish).toBe('stop');
+      assert.ok(texts.length > 0);
+      assert.equal(done?.text, texts.join(''));
+      assert.ok(done.text.toLowerCase().includes('three'));
+      assert.equal(done.finish, 'stop');
     });
 
     test('1.5')(`[${n}.1.5] the model calls a tool`, async () => {
@@ -124,11 +126,11 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
         messages: [{ role: 'user', content: ASK_WEATHER }],
         tools: [WEATHER],
       });
-      expect(response.finish).toBe('tool-calls');
-      expect(response.toolCalls).toHaveLength(1);
-      expect(response.toolCalls[0]).toMatchObject({ name: 'get_weather' });
-      expect(typeof response.toolCalls[0]?.id).toBe('string');
-      expect(typeof response.toolCalls[0]?.input).toBe('object');
+      assert.equal(response.finish, 'tool-calls');
+      assert.equal(response.toolCalls.length, 1);
+      testMatch.like(response.toolCalls[0], { name: 'get_weather' });
+      assert.equal(typeof response.toolCalls[0]?.id, 'string');
+      assert.equal(typeof response.toolCalls[0]?.input, 'object');
     });
 
     test('1.6')(`[${n}.1.6] run gives the tool result back and the model answers`, async () => {
@@ -136,13 +138,14 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
         messages: [{ role: 'user', content: ASK_WEATHER }],
         tools: [{ ...WEATHER, execute: () => 'Sunny, 21 degrees Celsius' }],
       });
-      expect(result.steps.length).toBeGreaterThanOrEqual(2);
-      expect(result.response.toolCalls).toEqual([]);
-      expect(result.response.text).toContain('21');
-      expect(result.messages.map((m) => m.role)).toEqual(
-        expect.arrayContaining(['user', 'assistant', 'tool']),
+      assert.ok(result.steps.length >= 2);
+      testMatch.same(result.response.toolCalls, []);
+      assert.ok(result.response.text.includes('21'));
+      testMatch.same(
+        result.messages.map((m) => m.role),
+        testMatch.someOf(['user', 'assistant', 'tool']),
       );
-      expect(result.usage.inputTokens).toBeGreaterThan(0);
+      assert.ok(result.usage.inputTokens > 0);
     });
 
     test('1.7')(`[${n}.1.7] structured output is parsed JSON of the schema`, async () => {
@@ -164,8 +167,8 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
         },
       });
       const output = response.output as { city?: unknown; temperature?: unknown };
-      expect(typeof output.city).toBe('string');
-      expect(typeof output.temperature).toBe('number');
+      assert.equal(typeof output.city, 'string');
+      assert.equal(typeof output.temperature, 'number');
     });
 
     test('1.8')(`[${n}.1.8] embeddings give one vector per input`, async (context) => {
@@ -175,31 +178,33 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       const response = await llm.embed({
         inputs: ['The cat sits on the mat', 'The cat sits on the mat', 'Stock prices fell'],
       });
-      expect(response.vectors).toHaveLength(3);
+      assert.equal(response.vectors.length, 3);
       const [a, b] = response.vectors;
-      expect(a?.length).toBeGreaterThan(0);
-      expect(b).toHaveLength(a?.length ?? 0);
-      const cosine = (a ?? []).reduce((sum, v, index) => sum + v * (b?.[index] ?? 0), 0);
+      assert.ok((a?.length ?? NaN) > 0);
+      assert.equal(b?.length, a?.length ?? 0);
+      const cosine = (a ?? []).reduce((sum, v, index) => sum + v * (b[index] ?? 0), 0);
       const norm = (v: readonly number[] | undefined): number =>
         Math.sqrt((v ?? []).reduce((sum, x) => sum + x * x, 0));
-      expect(cosine / (norm(a) * norm(b))).toBeGreaterThan(0.99);
+      assert.ok(cosine / (norm(a) * norm(b)) > 0.99);
     });
 
     test('1.9')(`[${n}.1.9] an unknown model is LlmRequestError`, async () => {
-      await expect(
+      await assert.rejects(
         llm.chat({
           model: target.unknownModel ?? 'leyyo-no-such-model',
           messages: [{ role: 'user', content: 'Hello' }],
         }),
-      ).rejects.toThrow(LlmRequestError);
+        LlmRequestError,
+      );
     });
 
     test('1.10')(`[${n}.1.10] an aborted signal is LlmCancelledError`, async () => {
       const controller = new AbortController();
       controller.abort();
-      await expect(
+      await assert.rejects(
         llm.chat({ messages: [{ role: 'user', content: 'Hello' }], signal: controller.signal }),
-      ).rejects.toThrow(LlmCancelledError);
+        LlmCancelledError,
+      );
     });
   });
 
@@ -208,8 +213,9 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       const closed = target.attach(`closed-${suffix}`);
       await closed.connect();
       await closed.close();
-      expect(closed.isConnected).toBe(false);
-      await expect(closed.chat({ messages: [{ role: 'user', content: 'Hello' }] })).rejects.toThrow(
+      assert.equal(closed.isConnected, false);
+      await assert.rejects(
+        closed.chat({ messages: [{ role: 'user', content: 'Hello' }] }),
         LlmUnavailableError,
       );
     });
@@ -243,8 +249,8 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
         messages: [{ role: 'user', content: ASK_WEATHER }],
         tools: [tool],
       });
-      expect(cities.length).toBeGreaterThan(0);
-      expect(result.response.toolCalls).toEqual([]);
+      assert.ok(cities.length > 0);
+      testMatch.same(result.response.toolCalls, []);
     });
 
     test('3.2')(`[${n}.3.2] structured output of a zod schema is validated`, async () => {
@@ -259,8 +265,8 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
         output: { name: 'weather', schema: Weather },
       });
       const output = response.output as z.output<typeof Weather>;
-      expect(typeof output.city).toBe('string');
-      expect(typeof output.temperature).toBe('number');
+      assert.equal(typeof output.city, 'string');
+      assert.equal(typeof output.temperature, 'number');
     });
   });
 }

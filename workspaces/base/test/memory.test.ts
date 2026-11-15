@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
+import { testMatch } from '@leyyo/core/testing';
 import { LlmRequestError, LlmMemory, llms } from '@leyyo/llm';
 import { llmSuite } from '@leyyo/llm/testing';
 
@@ -27,31 +29,31 @@ describe('[6.3] memory model', () => {
     return llm;
   };
 
-  it('[6.3.1] gives the pushed replies first, and keeps every prompt', async () => {
+  test('[6.3.1] gives the pushed replies first, and keeps every prompt', async () => {
     const llm = await opened();
     llm.native.replies.push('first', {
       text: 'calling',
       toolCalls: [{ name: 'find', input: { q: 'x' }, id: 'c9' }, { name: 'list' }],
     });
     const hello = { messages: [{ role: 'user', content: 'Hello' }] } as const;
-    expect((await llm.chat(hello)).text).toBe('first');
+    assert.equal((await llm.chat(hello)).text, 'first');
     const second = await llm.chat(hello);
-    expect(second.finish).toBe('tool-calls');
-    expect(second.toolCalls).toEqual([
+    assert.equal(second.finish, 'tool-calls');
+    testMatch.same(second.toolCalls, [
       { id: 'c9', name: 'find', input: { q: 'x' } },
       { id: 'call_1', name: 'list', input: {} },
     ]);
-    expect((await llm.chat(hello)).text).toBe('Hello');
-    expect(llm.native.prompts).toHaveLength(3);
+    assert.equal((await llm.chat(hello)).text, 'Hello');
+    assert.equal(llm.native.prompts.length, 3);
   });
 
-  it('[6.3.2] stops at a stop text; a forced tool is called with a sample input', async () => {
+  test('[6.3.2] stops at a stop text; a forced tool is called with a sample input', async () => {
     const llm = await opened();
     const stopped = await llm.chat({
       messages: [{ role: 'user', content: 'one two. three' }],
       stop: ['.'],
     });
-    expect(stopped.text).toBe('one two');
+    assert.equal(stopped.text, 'one two');
     const forced = await llm.chat({
       messages: [{ role: 'user', content: 'Hi' }],
       tools: [
@@ -75,7 +77,7 @@ describe('[6.3] memory model', () => {
       ],
       toolChoice: { name: 'b' },
     });
-    expect(forced.toolCalls[0]?.input).toEqual({
+    testMatch.same(forced.toolCalls[0]?.input, {
       kind: 'x',
       fixed: 7,
       tags: ['text'],
@@ -89,24 +91,27 @@ describe('[6.3] memory model', () => {
       tools: [{ name: 'a', description: 'A' }],
       toolChoice: 'required',
     });
-    expect(required.toolCalls[0]?.name).toBe('a');
+    assert.equal(required.toolCalls[0]?.name, 'a');
   });
 
-  it('[6.3.3] refuses a model it does not answer as', async () => {
+  test('[6.3.3] refuses a model it does not answer as', async () => {
     const llm = LlmMemory.create('strict')
       .configure({ model: 'm', models: ['m'] })
       .attach();
     await llm.connect();
-    await expect(llm.embed({ model: 'other', inputs: ['a'] })).rejects.toThrow(LlmRequestError);
+    await assert.rejects(llm.embed({ model: 'other', inputs: ['a'] }), LlmRequestError);
     const vectors = (await llm.embed({ model: 'm', inputs: ['a b', '!!!'], dimensions: 4 }))
       .vectors;
-    expect(vectors.map((v) => v.length)).toEqual([4, 4]);
-    expect(vectors[1]).toEqual([1, 0, 0, 0]);
+    testMatch.same(
+      vectors.map((v) => v.length),
+      [4, 4],
+    );
+    testMatch.same(vectors[1], [1, 0, 0, 0]);
     await llm.close();
     await llm.close();
   });
 
-  it('[6.3.4] takes images and files by URL, reasons and caches on request', async () => {
+  test('[6.3.4] takes images and files by URL, reasons and caches on request', async () => {
     const llm = await opened();
     const response = await llm.chat({
       messages: [
@@ -123,9 +128,9 @@ describe('[6.3] memory model', () => {
       reasoning: { budgetTokens: 2048 },
       promptCache: true,
     });
-    expect(response.reasoning).toBe('Thinking: Read this');
-    expect(response.text).toBe('Read this');
-    expect(response.usage).toEqual({ inputTokens: 2, outputTokens: 5, reasoningTokens: 3 });
+    assert.equal(response.reasoning, 'Thinking: Read this');
+    assert.equal(response.text, 'Read this');
+    testMatch.same(response.usage, { inputTokens: 2, outputTokens: 5, reasoningTokens: 3 });
     llm.native.replies.push({ reasoning: 'Hmm', text: 'Yes' });
     const chunks: unknown[] = [];
     for await (const chunk of llm.stream({
@@ -134,19 +139,20 @@ describe('[6.3] memory model', () => {
     })) {
       chunks.push(chunk);
     }
-    expect(chunks.slice(0, 2)).toEqual([
+    testMatch.same(chunks.slice(0, 2), [
       { type: 'reasoning', text: 'Hmm' },
       { type: 'text', text: 'Yes' },
     ]);
-    expect((await llm.chat({ messages: [{ role: 'user', content: 'Plain' }] })).reasoning).toBe(
+    assert.equal(
+      (await llm.chat({ messages: [{ role: 'user', content: 'Plain' }] })).reasoning,
       undefined,
     );
   });
 
-  it('[6.3.5] takes recordings of every audio type, inline and by URL', async () => {
+  test('[6.3.5] takes recordings of every audio type, inline and by URL', async () => {
     const llm = await opened();
-    expect(llm.audioTypes).toEqual(['audio/*']);
-    expect(llm.hasAudioUrls).toBe(true);
+    testMatch.same(llm.audioTypes, ['audio/*']);
+    assert.equal(llm.hasAudioUrls, true);
     const response = await llm.chat({
       messages: [
         {
@@ -159,7 +165,7 @@ describe('[6.3] memory model', () => {
         },
       ],
     });
-    expect(response.text).toBe('Transcribe');
-    expect(llm.native.prompts.at(-1)?.messages[0]?.content).toHaveLength(3);
+    assert.equal(response.text, 'Transcribe');
+    assert.equal(llm.native.prompts.at(-1)?.messages[0]?.content.length, 3);
   });
 });

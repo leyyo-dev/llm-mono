@@ -1,5 +1,6 @@
 import type { ServerResponse } from 'node:http';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
@@ -12,7 +13,7 @@ import {
   LlmTimeoutError,
 } from '@leyyo/llm';
 import { llmSuite } from '@leyyo/llm/testing';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   testKit,
   type TestHttpRequest,
@@ -89,19 +90,20 @@ describe('[3.1] Google Gemini', () => {
     return llm;
   };
 
-  it('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+  test('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
     const llm = await opened('missing', 'http://127.0.0.1:1');
-    expect(llm.native).toBeInstanceOf(genai.GoogleGenAI);
-    expect(llm.tech).toBe('google');
-    await expect(llm.ping()).rejects.toThrow(LlmUnavailableError);
-    await expect(llm.chat({ messages: [{ role: 'user', content: 'Hello' }] })).rejects.toThrow(
+    assert.ok(llm.native instanceof genai.GoogleGenAI);
+    assert.equal(llm.tech, 'google');
+    await assert.rejects(llm.ping(), LlmUnavailableError);
+    await assert.rejects(
+      llm.chat({ messages: [{ role: 'user', content: 'Hello' }] }),
       LlmUnavailableError,
     );
   });
 
-  it('[3.1.2] maps the errors by their status and message', async () => {
+  test('[3.1.2] maps the errors by their status and message', async () => {
     const llm = await opened('errors');
-    const statuses: [number, string, unknown][] = [
+    const statuses: [number, string, abstract new (...args: never[]) => object][] = [
       [401, 'no', LlmAuthenticationError],
       [403, 'no', LlmAuthenticationError],
       [400, 'API key not valid. Please pass a valid API key.', LlmAuthenticationError],
@@ -116,33 +118,31 @@ describe('[3.1] Google Gemini', () => {
       handler = (_request, response) => {
         json(response, { error: { code: status, message, status: 'X' } }, status);
       };
-      await expect(llm.chat({ messages: [{ role: 'user', content: 'Hi' }] })).rejects.toThrow(
-        errorClass,
-      );
+      await assert.rejects(llm.chat({ messages: [{ role: 'user', content: 'Hi' }] }), errorClass);
     }
     // A slow call is a timeout of that call (504), never an unavailable provider.
-    expect(llm.mapError(new genai.ApiError({ message: 'x', status: 408 }))).toBeInstanceOf(
-      LlmTimeoutError,
+    assert.ok(
+      llm.mapError(new genai.ApiError({ message: 'x', status: 408 })) instanceof LlmTimeoutError,
     );
-    expect(llm.mapError(new genai.ApiError({ message: 'x', status: 504 }))).toBeInstanceOf(
-      LlmTimeoutError,
+    assert.ok(
+      llm.mapError(new genai.ApiError({ message: 'x', status: 504 })) instanceof LlmTimeoutError,
     );
     const reset = Object.assign(new Error('x'), { cause: { code: 'ECONNRESET' } });
-    expect(llm.mapError(reset)).toBeInstanceOf(LlmUnavailableError);
-    expect(llm.mapError('plain')).toBeInstanceOf(LlmProviderError);
+    assert.ok(llm.mapError(reset) instanceof LlmUnavailableError);
+    assert.ok(llm.mapError('plain') instanceof LlmProviderError);
   });
 
-  it('[3.1.3] ping lists the models', async () => {
+  test('[3.1.3] ping lists the models', async () => {
     const llm = await opened('ping');
     handler = (_request, response) => {
       json(response, { models: [] });
     };
     await llm.ping();
-    expect(server.requests.at(-1)?.method).toBe('GET');
-    expect(server.requests.at(-1)?.url).toMatch(/\/models\?pageSize=1$/);
+    assert.equal(server.requests.at(-1)?.method, 'GET');
+    assert.match(server.requests.at(-1)?.url ?? '', /\/models\?pageSize=1$/);
   });
 
-  it('[3.1.4] maps the request: system, images, tool calls, tool results, options', async () => {
+  test('[3.1.4] maps the request: system, images, tool calls, tool results, options', async () => {
     const llm = await opened('request');
     handler = (_request, response) => {
       json(response, answerOf([{ text: '{"city":"Paris"}' }], 'STOP'));
@@ -196,12 +196,12 @@ describe('[3.1] Google Gemini', () => {
         schema: { type: 'object', properties: { city: { type: 'string' } } },
       },
     });
-    expect(response.output).toEqual({ city: 'Paris' });
-    expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 6, reasoningTokens: 2 });
-    expect(response.model).toBe('gemini-2.5-flash-001');
+    testMatch.same(response.output, { city: 'Paris' });
+    testMatch.same(response.usage, { inputTokens: 7, outputTokens: 6, reasoningTokens: 2 });
+    assert.equal(response.model, 'gemini-2.5-flash-001');
     const request = server.requests.at(-1);
-    expect(request?.url).toMatch(/\/models\/gemini-2\.5-flash:generateContent$/);
-    expect(bodyOf(request)).toMatchObject({
+    assert.match(request?.url ?? '', /\/models\/gemini-2\.5-flash:generateContent$/);
+    testMatch.like(bodyOf(request), {
       systemInstruction: { parts: [{ text: 'Be exact.' }] },
       generationConfig: {
         maxOutputTokens: 50,
@@ -224,7 +224,7 @@ describe('[3.1] Google Gemini', () => {
         },
       ],
     });
-    expect(bodyOf(request)['contents']).toEqual([
+    testMatch.same(bodyOf(request)['contents'], [
       {
         role: 'user',
         parts: [{ text: 'Look' }, { inlineData: { mimeType: 'image/png', data: 'AAAA' } }],
@@ -252,7 +252,7 @@ describe('[3.1] Google Gemini', () => {
     ]);
   });
 
-  it('[3.1.5] the tool choice of a name, auto and none', async () => {
+  test('[3.1.5] the tool choice of a name, auto and none', async () => {
     const llm = await opened('choice');
     handler = (_request, response) => {
       json(response, answerOf([{ text: 'ok' }], 'STOP'));
@@ -260,23 +260,23 @@ describe('[3.1] Google Gemini', () => {
     const tools = [{ name: 'get_weather', description: 'The weather' }];
     const messages = [{ role: 'user' as const, content: 'Hi' }];
     await llm.chat({ messages, tools, toolChoice: { name: 'get_weather' } });
-    expect(bodyOf(server.requests.at(-1))['toolConfig']).toEqual({
+    testMatch.same(bodyOf(server.requests.at(-1))['toolConfig'], {
       functionCallingConfig: { mode: 'ANY', allowedFunctionNames: ['get_weather'] },
     });
     await llm.chat({ messages, tools, toolChoice: 'none' });
-    expect(bodyOf(server.requests.at(-1))['toolConfig']).toEqual({
+    testMatch.same(bodyOf(server.requests.at(-1))['toolConfig'], {
       functionCallingConfig: { mode: 'NONE' },
     });
     await llm.chat({ messages, tools });
-    expect(bodyOf(server.requests.at(-1))['toolConfig']).toEqual({
+    testMatch.same(bodyOf(server.requests.at(-1))['toolConfig'], {
       functionCallingConfig: { mode: 'AUTO' },
     });
     await llm.chat({ messages });
-    expect(bodyOf(server.requests.at(-1))['tools']).toBeUndefined();
-    expect(bodyOf(server.requests.at(-1))['toolConfig']).toBeUndefined();
+    assert.equal(bodyOf(server.requests.at(-1))['tools'], undefined);
+    assert.equal(bodyOf(server.requests.at(-1))['toolConfig'], undefined);
   });
 
-  it('[3.1.6] maps the answer: calls with and without ids, signatures, thoughts, finishes', async () => {
+  test('[3.1.6] maps the answer: calls with and without ids, signatures, thoughts, finishes', async () => {
     const llm = await opened('answer');
     handler = (_request, response) => {
       json(
@@ -296,12 +296,15 @@ describe('[3.1] Google Gemini', () => {
     };
     const tools = [{ name: 'get_weather', description: 'The weather' }];
     const response = await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], tools });
-    expect(response.finish).toBe('tool-calls');
-    expect(response.text).toBe('');
-    expect(response.toolCalls.map((c) => [c.id, c.input])).toEqual([
-      ['g-1', { city: 'Paris' }],
-      [expect.stringMatching(/^leyyo-call-[0-9a-f-]{36}$/), { city: 'Rome' }],
-    ]);
+    assert.equal(response.finish, 'tool-calls');
+    assert.equal(response.text, '');
+    testMatch.same(
+      response.toolCalls.map((c) => [c.id, c.input]),
+      [
+        ['g-1', { city: 'Paris' }],
+        [testMatch.text(/^leyyo-call-[0-9a-f-]{36}$/), { city: 'Rome' }],
+      ],
+    );
 
     // The signature of the call goes back with it.
     handler = (_request, res) => {
@@ -324,7 +327,7 @@ describe('[3.1] Google Gemini', () => {
       tools,
     });
     const contents = bodyOf(server.requests.at(-1))['contents'] as { parts: unknown[] }[];
-    expect(contents[1]?.parts[0]).toMatchObject({ thoughtSignature: 'sig-1' });
+    testMatch.like(contents[1]?.parts[0], { thoughtSignature: 'sig-1' });
 
     const finishes: [string | undefined, string][] = [
       ['MAX_TOKENS', 'length'],
@@ -338,27 +341,27 @@ describe('[3.1] Google Gemini', () => {
         json(res, answerOf([{ text: 'Hel' }, { text: 'lo' }], reason));
       };
       const answer = await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
-      expect(answer.finish).toBe(finish);
-      expect(answer.text).toBe('Hello');
+      assert.equal(answer.finish, finish);
+      assert.equal(answer.text, 'Hello');
     }
 
     handler = (_request, res) => {
       json(res, { promptFeedback: { blockReason: 'SAFETY' }, usageMetadata: {} });
     };
     const blocked = await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
-    expect(blocked.finish).toBe('content-filter');
-    expect(blocked.usage).toEqual({ inputTokens: 0, outputTokens: 0 });
+    assert.equal(blocked.finish, 'content-filter');
+    testMatch.same(blocked.usage, { inputTokens: 0, outputTokens: 0 });
 
     handler = (_request, res) => {
       json(res, { candidates: [] });
     };
-    expect((await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] })).finish).toBe('other');
+    assert.equal((await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] })).finish, 'other');
   });
 
-  it('[3.1.7] streams text, tool calls and the usage', async () => {
+  test('[3.1.7] streams text, tool calls and the usage', async () => {
     const llm = await opened('stream');
     handler = (request, response) => {
-      expect(request.url).toMatch(/:streamGenerateContent\?alt=sse$/);
+      assert.match(request.url, /:streamGenerateContent\?alt=sse$/);
       response.setHeader('content-type', 'text/event-stream');
       const chunk = (value: unknown): string => `data: ${JSON.stringify(value)}\n\n`;
       response.write(
@@ -390,60 +393,60 @@ describe('[3.1] Google Gemini', () => {
       chunks.push(chunk);
     }
     const texts = chunks.filter((c) => c.type === 'text').map((c) => c.text);
-    expect(texts).toEqual(['Hel', 'lo']);
+    testMatch.same(texts, ['Hel', 'lo']);
     const last = chunks.at(-1);
-    expect(last?.type).toBe('done');
-    if (last?.type !== 'done') {
-      return;
-    }
-    expect(last.response.text).toBe('Hello');
-    expect(last.response.finish).toBe('tool-calls');
-    expect(last.response.usage).toEqual({ inputTokens: 9, outputTokens: 5 });
-    expect(last.response.model).toBe('gemini-2.5-flash-001');
-    expect(last.response.toolCalls.map((c) => c.input)).toEqual([{ city: 'Paris' }]);
+    assert.equal(last?.type, 'done');
+    assert.equal(last.response.text, 'Hello');
+    assert.equal(last.response.finish, 'tool-calls');
+    testMatch.same(last.response.usage, { inputTokens: 9, outputTokens: 5 });
+    assert.equal(last.response.model, 'gemini-2.5-flash-001');
+    testMatch.same(
+      last.response.toolCalls.map((c) => c.input),
+      [{ city: 'Paris' }],
+    );
   });
 
-  it('[3.1.8] embeds texts in one batch request', async () => {
+  test('[3.1.8] embeds texts in one batch request', async () => {
     const llm = await opened('embed');
     handler = (_request, response) => {
       json(response, { embeddings: [{ values: [1, 0] }, { values: [0, 1] }] });
     };
     const response = await llm.embed({ inputs: ['a', 'b'], dimensions: 2 });
-    expect(response.vectors).toEqual([
+    testMatch.same(response.vectors, [
       [1, 0],
       [0, 1],
     ]);
-    expect(response.inputTokens).toBe(0);
+    assert.equal(response.inputTokens, 0);
     const request = server.requests.at(-1);
-    expect(request?.url).toMatch(/\/models\/gemini-embedding-001:batchEmbedContents$/);
+    assert.match(request?.url ?? '', /\/models\/gemini-embedding-001:batchEmbedContents$/);
     const requests = bodyOf(request)['requests'] as Record<string, unknown>[];
-    expect(requests).toHaveLength(2);
-    expect(requests[0]).toMatchObject({ content: { parts: [{ text: 'a' }] } });
-    expect(JSON.stringify(requests[0])).toContain('"outputDimensionality":2');
+    assert.equal(requests.length, 2);
+    testMatch.like(requests[0], { content: { parts: [{ text: 'a' }] } });
+    assert.ok(JSON.stringify(requests[0]).includes('"outputDimensionality":2'));
   });
 
-  it('[3.1.9] reads LLM_GOOGLE_* with the keys of Vertex AI; the flag is always given', async () => {
+  test('[3.1.9] reads LLM_GOOGLE_* with the keys of Vertex AI; the flag is always given', async () => {
     vi.stubEnv('LLM_GOOGLE_IS_VERTEX', 'true');
     vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'my-project');
     vi.stubEnv('LLM_GOOGLE_LOCATION', 'europe-west4');
     vi.stubEnv('LLM_GOOGLE_MODEL', 'gemini-2.5-pro');
     const vertex = LlmGoogle.create().configure(LLM_GOOGLE_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(vertex.$leyyo.options()).toMatchObject({
+    testMatch.like(vertex.$leyyo.options(), {
       isVertex: true,
       project: 'my-project',
       location: 'europe-west4',
       model: 'gemini-2.5-pro',
     });
     await vertex.connect();
-    expect(vertex.native.vertexai).toBe(true);
+    assert.equal(vertex.native.vertexai, true);
     const gemini = LlmGoogle.create('gemini').configure({ apiKey: 'key', model: 'm' }).attach();
     vi.stubEnv('GOOGLE_GENAI_USE_VERTEXAI', 'true');
     await gemini.connect();
-    expect(gemini.native.vertexai).toBe(false);
+    assert.equal(gemini.native.vertexai, false);
   });
 
-  it('[3.1.10] images and files inline or by address; thinking with its thoughts', async () => {
+  test('[3.1.10] images and files inline or by address; thinking with its thoughts', async () => {
     const llm = await opened('media');
     handler = (_request, response) => {
       json(response, {
@@ -478,16 +481,16 @@ describe('[3.1] Google Gemini', () => {
       reasoning: { budgetTokens: 2048 },
       promptCache: true,
     });
-    expect(response.reasoning).toBe('Plan');
-    expect(response.text).toBe('Done');
-    expect(response.usage).toEqual({
+    assert.equal(response.reasoning, 'Plan');
+    assert.equal(response.text, 'Done');
+    testMatch.same(response.usage, {
       inputTokens: 9,
       outputTokens: 4,
       cachedInputTokens: 4,
       reasoningTokens: 3,
     });
     const body = bodyOf(server.requests.at(-1));
-    expect((body['contents'] as unknown[]).slice(0, 2)).toEqual([
+    testMatch.same((body['contents'] as unknown[]).slice(0, 2), [
       {
         role: 'user',
         parts: [
@@ -500,21 +503,22 @@ describe('[3.1] Google Gemini', () => {
       },
       { role: 'model', parts: [{ text: 'Hm' }] },
     ]);
-    expect(body['generationConfig']).toMatchObject({
+    testMatch.like(body['generationConfig'], {
       thinkingConfig: { includeThoughts: true, thinkingBudget: 2048 },
     });
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: { effort: 'low' } });
-    expect(bodyOf(server.requests.at(-1))['generationConfig']).toMatchObject({
+    testMatch.like(bodyOf(server.requests.at(-1))['generationConfig'], {
       thinkingConfig: { includeThoughts: true, thinkingLevel: 'LOW' },
     });
-    await expect(
+    await assert.rejects(
       llm.chat({
         messages: [{ role: 'user', content: [{ type: 'image', url: 'https://example.com/a' }] }],
       }),
-    ).rejects.toThrow(DeveloperError);
+      DeveloperError,
+    );
   });
 
-  it('[3.1.11] streams the thoughts as reasoning; maxRetries sets the attempts', async () => {
+  test('[3.1.11] streams the thoughts as reasoning; maxRetries sets the attempts', async () => {
     const llm = await opened('thoughts');
     handler = (_request, response) => {
       response.setHeader('content-type', 'text/event-stream');
@@ -534,12 +538,12 @@ describe('[3.1] Google Gemini', () => {
     })) {
       chunks.push(chunk);
     }
-    expect(chunks.slice(0, 3)).toEqual([
+    testMatch.same(chunks.slice(0, 3), [
       { type: 'reasoning', text: 'Pl' },
       { type: 'reasoning', text: 'an' },
       { type: 'text', text: 'Ok' },
     ]);
-    expect(chunks.at(-1)).toMatchObject({
+    testMatch.like(chunks.at(-1), {
       type: 'done',
       response: { reasoning: 'Plan', text: 'Ok' },
     });
@@ -557,18 +561,19 @@ describe('[3.1] Google Gemini', () => {
       }
     };
     const count = server.requests.length;
-    expect((await retrying.chat({ messages: [{ role: 'user', content: 'Hi' }] })).text).toBe(
+    assert.equal(
+      (await retrying.chat({ messages: [{ role: 'user', content: 'Hi' }] })).text,
       'Back',
     );
-    expect(server.requests.length - count).toBe(3);
+    assert.equal(server.requests.length - count, 3);
   });
 
-  it('[3.1.12] recordings inline or by address; another audio type is refused', async () => {
+  test('[3.1.12] recordings inline or by address; another audio type is refused', async () => {
     const llm = await opened('audio');
     handler = (_request, response) => {
       json(response, answerOf([{ text: 'Heard' }], 'STOP'));
     };
-    expect(llm.hasAudioUrls).toBe(true);
+    assert.equal(llm.hasAudioUrls, true);
     const response = await llm.chat({
       messages: [
         {
@@ -581,8 +586,8 @@ describe('[3.1] Google Gemini', () => {
         },
       ],
     });
-    expect(response.text).toBe('Heard');
-    expect((bodyOf(server.requests.at(-1))['contents'] as unknown[])[0]).toEqual({
+    assert.equal(response.text, 'Heard');
+    testMatch.same((bodyOf(server.requests.at(-1))['contents'] as unknown[])[0], {
       role: 'user',
       parts: [
         { text: 'Transcribe' },
@@ -591,17 +596,18 @@ describe('[3.1] Google Gemini', () => {
       ],
     });
     const count = server.requests.length;
-    await expect(
+    await assert.rejects(
       llm.chat({
         messages: [
           { role: 'user', content: [{ type: 'audio', mediaType: 'audio/webm', data: 'GkXf' }] },
         ],
       }),
-    ).rejects.toThrow(DeveloperError);
-    expect(server.requests.length).toBe(count);
+      DeveloperError,
+    );
+    assert.equal(server.requests.length, count);
   });
 
-  it('[3.1.13] the thought signature travels in the message, so another process sends it back', async () => {
+  test('[3.1.13] the thought signature travels in the message, so another process sends it back', async () => {
     const first = await opened('first');
     handler = (_request, response) => {
       json(
@@ -623,12 +629,12 @@ describe('[3.1] Google Gemini', () => {
     };
     const tools = [{ name: 'get_weather', description: 'The weather' }];
     const response = await first.chat({ messages: [{ role: 'user', content: 'Hi' }], tools });
-    expect(response.message.content).toMatchObject([
+    testMatch.like(response.message.content, [
       { type: 'tool-call', signature: 's1' },
       { type: 'tool-call', signature: 's2' },
     ]);
     const [a, b] = response.toolCalls;
-    expect(a?.id).not.toBe(b?.id);
+    assert.notEqual(a?.id, b?.id);
     // A connection of its own stands for another process: it has seen none of these calls.
     const second = await opened('second');
     handler = (_request, res) => {
@@ -651,13 +657,10 @@ describe('[3.1] Google Gemini', () => {
       tools,
     });
     const contents = bodyOf(server.requests.at(-1))['contents'] as { parts: unknown[] }[];
-    expect(contents[1]?.parts).toMatchObject([
-      { thoughtSignature: 's1' },
-      { thoughtSignature: 's2' },
-    ]);
+    testMatch.like(contents[1]?.parts, [{ thoughtSignature: 's1' }, { thoughtSignature: 's2' }]);
   });
 
-  it('[3.1.14] a stream that ends without a finish reason is cut, never STOP', async () => {
+  test('[3.1.14] a stream that ends without a finish reason is cut, never STOP', async () => {
     const llm = await opened('cut');
     handler = (_request, response) => {
       response.setHeader('content-type', 'text/event-stream');
@@ -667,21 +670,21 @@ describe('[3.1] Google Gemini', () => {
     const cut = await testTool.rejectionOf(
       (async () => {
         for await (const chunk of llm.stream(ask)) {
-          expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+          testMatch.same(chunk, { type: 'text', text: 'Hel' });
         }
       })(),
     );
-    expect(cut).toBeInstanceOf(LlmProviderError);
-    expect((cut as LlmProviderError).params).toMatchObject({ op: 'stream', reason: 'truncated' });
+    assert.ok(cut instanceof LlmProviderError);
+    testMatch.like(cut.params, { op: 'stream', reason: 'truncated' });
     handler = (_request, response) => {
       response.setHeader('content-type', 'text/event-stream');
       response.end();
     };
     const empty = await testTool.rejectionOf(llm.stream(ask).next());
-    expect((empty as LlmProviderError).params).toMatchObject({ reason: 'truncated' });
+    testMatch.like((empty as LlmProviderError).params, { reason: 'truncated' });
   });
 
-  it('[3.1.15] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
+  test('[3.1.15] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
     const closed: string[] = [];
     handler = (request, response) => {
       const isStream = request.url.includes(':streamGenerateContent');
@@ -711,37 +714,37 @@ describe('[3.1] Google Gemini', () => {
     await llm.connect();
     const ask = { messages: [{ role: 'user' as const, content: 'Hi' }] };
     const chat = await testTool.rejectionOf(llm.chat(ask));
-    expect(chat).toBeInstanceOf(LlmTimeoutError);
-    expect((chat as LlmTimeoutError).params).toMatchObject({ op: 'chat', timeoutMs: 300 });
-    expect(await testTool.rejectionOf(llm.ping())).toBeInstanceOf(LlmTimeoutError);
+    assert.ok(chat instanceof LlmTimeoutError);
+    testMatch.like(chat.params, { op: 'chat', timeoutMs: 300 });
+    assert.ok((await testTool.rejectionOf(llm.ping())) instanceof LlmTimeoutError);
     const stream = await testTool.rejectionOf(
       (async () => {
         for await (const chunk of llm.stream(ask)) {
-          expect(chunk.type).toBe('text');
+          assert.equal(chunk.type, 'text');
         }
       })(),
     );
-    expect((stream as LlmTimeoutError).params).toMatchObject({ op: 'stream', timeoutMs: 300 });
+    testMatch.like((stream as LlmTimeoutError).params, { op: 'stream', timeoutMs: 300 });
     await vi.waitFor(() => {
-      expect(closed).toEqual(expect.arrayContaining(['generateContent', 'models', 'stream']));
+      testMatch.same(closed, testMatch.someOf(['generateContent', 'models', 'stream']));
     });
     closed.length = 0;
     for await (const chunk of llm.stream(ask)) {
-      expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+      testMatch.same(chunk, { type: 'text', text: 'Hel' });
       break;
     }
     await vi.waitFor(() => {
-      expect(closed).toEqual(['stream']);
+      testMatch.same(closed, ['stream']);
     });
   });
 });
 
 describe('[3.2] sealed fields', () => {
-  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmGoogleConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['apiKey', 'baseUrl', 'isVertex', 'location', 'project']);
+    testMatch.same(sealed, ['apiKey', 'baseUrl', 'isVertex', 'location', 'project']);
   });
 });

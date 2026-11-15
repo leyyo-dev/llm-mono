@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
 import { MetricsService } from '@leyyo/app-infra';
@@ -12,7 +13,7 @@ afterEach(() => {
 });
 
 describe('[7.1] metrics', () => {
-  it('[7.1.1] operations are counted by result and timed, tokens counted by model', async () => {
+  test('[7.1.1] operations are counted by result and timed, tokens counted by model', async () => {
     config.load({ sources: [testTool.source()] });
     const service = new MetricsService();
     llmMetrics.attach(service);
@@ -24,28 +25,28 @@ describe('[7.1] metrics', () => {
     await llm.ping();
     await llm.chat({ messages: [{ role: 'user', content: 'secret prompt' }] });
     llm.native.next = fakeLibraryError('quota', 'too many');
-    await expect(llm.chat({ messages: [{ role: 'user', content: 'Hi' }] })).rejects.toThrow();
+    await assert.rejects(llm.chat({ messages: [{ role: 'user', content: 'Hi' }] }));
     const chunks: unknown[] = [];
     for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
       chunks.push(chunk);
     }
-    expect(chunks).toHaveLength(2);
+    assert.equal(chunks.length, 2);
     await llm.embed({ inputs: ['a', 'b'] });
     const text = await service.render();
     for (const op of ['connect', 'ping', 'chat', 'stream', 'embed']) {
-      expect(text).toContain(`llm_operations_total{connection="main",op="${op}",result="ok"} 1`);
+      assert.ok(text.includes(`llm_operations_total{connection="main",op="${op}",result="ok"} 1`));
     }
-    expect(text).toContain('llm_operations_total{connection="main",op="chat",result="error"} 1');
-    expect(text).toContain('llm_operation_duration_seconds_count{connection="main",op="chat"} 2');
-    expect(text).toContain('llm_tokens_total{connection="main",model="fake-1",kind="input"} 6');
-    expect(text).toContain('llm_tokens_total{connection="main",model="fake-1",kind="output"} 2');
-    expect(text).toContain('llm_tokens_total{connection="main",model="fake-e",kind="input"} 2');
+    assert.ok(text.includes('llm_operations_total{connection="main",op="chat",result="error"} 1'));
+    assert.ok(text.includes('llm_operation_duration_seconds_count{connection="main",op="chat"} 2'));
+    assert.ok(text.includes('llm_tokens_total{connection="main",model="fake-1",kind="input"} 6'));
+    assert.ok(text.includes('llm_tokens_total{connection="main",model="fake-1",kind="output"} 2'));
+    assert.ok(text.includes('llm_tokens_total{connection="main",model="fake-e",kind="input"} 2'));
     // Never a prompt or an answer (inf.4.3).
-    expect(text).not.toContain('secret');
+    assert.ok(!text.includes('secret'));
     await llm.close();
   });
 
-  it('[7.1.3] the cost of a priced model is counted by the model that answered', async () => {
+  test('[7.1.3] the cost of a priced model is counted by the model that answered', async () => {
     config.load({ sources: [testTool.source()] });
     const service = new MetricsService();
     llmMetrics.attach(service);
@@ -56,8 +57,8 @@ describe('[7.1] metrics', () => {
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
     await llm.chat({ model: 'free', messages: [{ role: 'user', content: 'Hi' }] });
     const text = await service.render();
-    expect(text).toContain('llm_cost_total{connection="priced",model="fake-1"} 5');
-    expect(text).not.toContain('model="free"} ');
+    assert.ok(text.includes('llm_cost_total{connection="priced",model="fake-1"} 5'));
+    assert.ok(!text.includes('model="free"} '));
     await llm.close();
   });
 });

@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { sourceHooks, type SourceOpened } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { LlmMemory, llms } from '@leyyo/llm';
 
 // The hooks of the area and of one connection are in the contract suite (contract.test.ts, [9.7]
@@ -12,13 +13,13 @@ afterEach(() => {
 });
 
 describe('[8.1] hooks of the LLM connections', () => {
-  it('[8.1.1] a hook object gets opened and closed with the fields of the connection', async () => {
+  test('[8.1.1] a hook object gets opened and closed with the fields of the connection', async () => {
     const opened: SourceOpened[] = [];
     llms.hook({ opened: (e) => void opened.push(e) });
     const db = LlmMemory.create('social').configure({ model: 'memory' }).attach();
     await db.connect();
     await testTool.flush();
-    expect(opened[0]).toMatchObject({
+    testMatch.like(opened[0], {
       area: 'llm',
       tech: 'memory',
       name: 'social',
@@ -27,7 +28,7 @@ describe('[8.1] hooks of the LLM connections', () => {
       omitted: [],
       hasNative: false,
     });
-    expect(opened[0]?.driver).toMatch(/LlmMemory$/);
+    assert.match(opened[0]?.driver ?? '', /LlmMemory$/);
     await db.close();
   });
 });

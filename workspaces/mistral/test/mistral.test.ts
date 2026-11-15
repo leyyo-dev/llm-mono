@@ -1,5 +1,6 @@
 import type { ServerResponse } from 'node:http';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
@@ -13,7 +14,7 @@ import {
   type LlmChunk,
 } from '@leyyo/llm';
 import { llmSuite } from '@leyyo/llm/testing';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   testKit,
   type TestHttpRequest,
@@ -97,19 +98,20 @@ describe('[3.1] Mistral', () => {
     return llm;
   };
 
-  it('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+  test('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
     const llm = await opened('missing', 'http://127.0.0.1:1');
-    expect(llm.native).toBeInstanceOf(mistral.Mistral);
-    expect(llm.tech).toBe('mistral');
-    await expect(llm.ping()).rejects.toThrow(LlmUnavailableError);
-    await expect(llm.chat({ messages: [{ role: 'user', content: 'Hello' }] })).rejects.toThrow(
+    assert.ok(llm.native instanceof mistral.Mistral);
+    assert.equal(llm.tech, 'mistral');
+    await assert.rejects(llm.ping(), LlmUnavailableError);
+    await assert.rejects(
+      llm.chat({ messages: [{ role: 'user', content: 'Hello' }] }),
       LlmUnavailableError,
     );
   });
 
-  it('[3.1.2] maps the errors by their status and class', async () => {
+  test('[3.1.2] maps the errors by their status and class', async () => {
     const llm = await opened('errors');
-    const statuses: [number, unknown][] = [
+    const statuses: [number, abstract new (...args: never[]) => object][] = [
       [401, LlmAuthenticationError],
       [403, LlmAuthenticationError],
       [429, LlmQuotaError],
@@ -124,25 +126,23 @@ describe('[3.1] Mistral', () => {
       handler = (_request, response) => {
         json(response, { message: 'no', detail: [] }, status);
       };
-      await expect(llm.chat({ messages: [{ role: 'user', content: 'Hi' }] })).rejects.toThrow(
-        errorClass,
-      );
+      await assert.rejects(llm.chat({ messages: [{ role: 'user', content: 'Hi' }] }), errorClass);
     }
-    expect(llm.mapError(new ConnectionError('x'))).toBeInstanceOf(LlmUnavailableError);
-    expect(llm.mapError(new RequestTimeoutError('x'))).toBeInstanceOf(LlmTimeoutError);
-    expect(llm.mapError(new InvalidRequestError('x'))).toBeInstanceOf(LlmRequestError);
+    assert.ok(llm.mapError(new ConnectionError('x')) instanceof LlmUnavailableError);
+    assert.ok(llm.mapError(new RequestTimeoutError('x')) instanceof LlmTimeoutError);
+    assert.ok(llm.mapError(new InvalidRequestError('x')) instanceof LlmRequestError);
   });
 
-  it('[3.1.3] ping lists the models', async () => {
+  test('[3.1.3] ping lists the models', async () => {
     const llm = await opened('ping');
     handler = (_request, response) => {
       json(response, { object: 'list', data: [] });
     };
     await llm.ping();
-    expect(server.requests.at(-1)).toMatchObject({ method: 'GET', path: '/v1/models' });
+    testMatch.like(server.requests.at(-1), { method: 'GET', path: '/v1/models' });
   });
 
-  it('[3.1.4] maps the request: system, images, tool calls, tool results, options', async () => {
+  test('[3.1.4] maps the request: system, images, tool calls, tool results, options', async () => {
     const llm = await opened('request');
     handler = (_request, response) => {
       json(response, completion({ content: '{"city":"Paris"}' }, 'stop'));
@@ -189,12 +189,12 @@ describe('[3.1] Mistral', () => {
         schema: { type: 'object', properties: { city: { type: 'string' } } },
       },
     });
-    expect(response.output).toEqual({ city: 'Paris' });
-    expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 4 });
-    expect(response.model).toBe('mistral-small-2506');
+    testMatch.same(response.output, { city: 'Paris' });
+    testMatch.same(response.usage, { inputTokens: 7, outputTokens: 4 });
+    assert.equal(response.model, 'mistral-small-2506');
     const body = bodyOf(server.requests.at(-1));
-    expect(server.requests.at(-1)?.url).toBe('/v1/chat/completions');
-    expect(body).toMatchObject({
+    assert.equal(server.requests.at(-1)?.url, '/v1/chat/completions');
+    testMatch.like(body, {
       model: 'mistral-small-latest',
       max_tokens: 50,
       temperature: 0.2,
@@ -220,7 +220,7 @@ describe('[3.1] Mistral', () => {
         },
       ],
     });
-    expect(body['messages']).toMatchObject([
+    testMatch.like(body['messages'], [
       { role: 'system', content: 'Be exact.' },
       {
         role: 'user',
@@ -245,7 +245,7 @@ describe('[3.1] Mistral', () => {
     ]);
   });
 
-  it('[3.1.5] the tool choice of a name, auto and none', async () => {
+  test('[3.1.5] the tool choice of a name, auto and none', async () => {
     const llm = await opened('choice');
     handler = (_request, response) => {
       json(response, completion({ content: 'ok' }, 'stop'));
@@ -253,20 +253,20 @@ describe('[3.1] Mistral', () => {
     const tools = [{ name: 'get_weather', description: 'The weather' }];
     const messages = [{ role: 'user' as const, content: 'Hi' }];
     await llm.chat({ messages, tools, toolChoice: { name: 'get_weather' } });
-    expect(bodyOf(server.requests.at(-1))['tool_choice']).toEqual({
+    testMatch.same(bodyOf(server.requests.at(-1))['tool_choice'], {
       type: 'function',
       function: { name: 'get_weather' },
     });
     await llm.chat({ messages, tools, toolChoice: 'none' });
-    expect(bodyOf(server.requests.at(-1))['tool_choice']).toBe('none');
+    assert.equal(bodyOf(server.requests.at(-1))['tool_choice'], 'none');
     await llm.chat({ messages, tools });
-    expect(bodyOf(server.requests.at(-1))['tool_choice']).toBe('auto');
+    assert.equal(bodyOf(server.requests.at(-1))['tool_choice'], 'auto');
     await llm.chat({ messages });
-    expect(bodyOf(server.requests.at(-1))['tools']).toBeUndefined();
-    expect(bodyOf(server.requests.at(-1))['response_format']).toBeUndefined();
+    assert.equal(bodyOf(server.requests.at(-1))['tools'], undefined);
+    assert.equal(bodyOf(server.requests.at(-1))['response_format'], undefined);
   });
 
-  it('[3.1.6] maps the answer: tool calls with string, object or no arguments, text chunks, finishes', async () => {
+  test('[3.1.6] maps the answer: tool calls with string, object or no arguments, text chunks, finishes', async () => {
     const llm = await opened('answer');
     handler = (_request, response) => {
       json(
@@ -286,15 +286,14 @@ describe('[3.1] Mistral', () => {
     };
     const tools = [{ name: 'get_weather', description: 'The weather' }];
     const response = await llm.chat({ messages: [{ role: 'user', content: 'Hi' }], tools });
-    expect(response.finish).toBe('tool-calls');
-    expect(response.text).toBe('');
-    expect(response.toolCalls.map((c) => c.input)).toEqual([
-      { city: 'Paris' },
-      { city: 'Rome' },
-      {},
-    ]);
-    expect(response.toolCalls[0]?.id).toBe('a1b2c3d4e');
-    expect(response.toolCalls[1]?.id).toMatch(/^[a-z0-9]{9}$/);
+    assert.equal(response.finish, 'tool-calls');
+    assert.equal(response.text, '');
+    testMatch.same(
+      response.toolCalls.map((c) => c.input),
+      [{ city: 'Paris' }, { city: 'Rome' }, {}],
+    );
+    assert.equal(response.toolCalls[0]?.id, 'a1b2c3d4e');
+    assert.match(response.toolCalls[1]?.id ?? '', /^[a-z0-9]{9}$/);
 
     const finishes: [string, string][] = [
       ['length', 'length'],
@@ -319,15 +318,15 @@ describe('[3.1] Mistral', () => {
         );
       };
       const answer = await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
-      expect(answer.finish).toBe(finish);
-      expect(answer.text).toBe('Hello');
+      assert.equal(answer.finish, finish);
+      assert.equal(answer.text, 'Hello');
     }
   });
 
-  it('[3.1.7] streams text, tool calls and the usage', async () => {
+  test('[3.1.7] streams text, tool calls and the usage', async () => {
     const llm = await opened('stream');
     handler = (request, response) => {
-      expect(bodyOf(request)['stream']).toBe(true);
+      assert.equal(bodyOf(request)['stream'], true);
       response.setHeader('content-type', 'text/event-stream');
       const chunk = (
         delta: Record<string, unknown>,
@@ -378,23 +377,23 @@ describe('[3.1] Mistral', () => {
       chunks.push(chunk);
     }
     const texts = chunks.filter((c) => c.type === 'text').map((c) => c.text);
-    expect(texts).toEqual(['Hel', 'lo']);
+    testMatch.same(texts, ['Hel', 'lo']);
     const last = chunks.at(-1);
-    expect(last?.type).toBe('done');
-    if (last?.type !== 'done') {
-      return;
-    }
-    expect(last.response.text).toBe('Hello');
-    expect(last.response.finish).toBe('tool-calls');
-    expect(last.response.usage).toEqual({ inputTokens: 9, outputTokens: 5 });
-    expect(last.response.model).toBe('mistral-small-2506');
-    expect(last.response.toolCalls.map((c) => [c.id, c.input])).toEqual([
-      ['a1b2c3d4e', { city: 'Paris' }],
-      [expect.stringMatching(/^[a-z0-9]{9}$/), { city: 'Rome' }],
-    ]);
+    assert.equal(last?.type, 'done');
+    assert.equal(last.response.text, 'Hello');
+    assert.equal(last.response.finish, 'tool-calls');
+    testMatch.same(last.response.usage, { inputTokens: 9, outputTokens: 5 });
+    assert.equal(last.response.model, 'mistral-small-2506');
+    testMatch.same(
+      last.response.toolCalls.map((c) => [c.id, c.input]),
+      [
+        ['a1b2c3d4e', { city: 'Paris' }],
+        [testMatch.text(/^[a-z0-9]{9}$/), { city: 'Rome' }],
+      ],
+    );
   });
 
-  it('[3.1.8] embeds texts in the order of the inputs', async () => {
+  test('[3.1.8] embeds texts in the order of the inputs', async () => {
     const llm = await opened('embed');
     handler = (_request, response) => {
       json(response, {
@@ -409,18 +408,18 @@ describe('[3.1] Mistral', () => {
       });
     };
     const response = await llm.embed({ inputs: ['a', 'b'], dimensions: 2 });
-    expect(response.vectors).toEqual([
+    testMatch.same(response.vectors, [
       [1, 0],
       [0, 1],
     ]);
-    expect(response.inputTokens).toBe(6);
-    expect(server.requests.at(-1)).toMatchObject({
+    assert.equal(response.inputTokens, 6);
+    testMatch.like(server.requests.at(-1), {
       path: '/v1/embeddings',
       body: { model: 'mistral-embed', input: ['a', 'b'], output_dimension: 2 },
     });
   });
 
-  it('[3.1.9] reads LLM_MISTRAL_*, another name its own keys', () => {
+  test('[3.1.9] reads LLM_MISTRAL_*, another name its own keys', () => {
     vi.stubEnv('LLM_MISTRAL_API_KEY', 'key-main');
     vi.stubEnv('LLM_MISTRAL_MODEL', 'mistral-large-latest');
     vi.stubEnv('LLM_MISTRAL_CODE_API_KEY', 'key-code');
@@ -428,15 +427,15 @@ describe('[3.1] Mistral', () => {
     const main = LlmMistral.create().configure(LLM_MISTRAL_CONFIG).attach();
     const code = LlmMistral.create('code').configure(LLM_MISTRAL_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       apiKey: 'key-main',
       model: 'mistral-large-latest',
     });
-    expect(code.$leyyo.options()).toMatchObject({ apiKey: 'key-code', model: 'codestral-latest' });
-    expect(code.model).toBe('codestral-latest');
+    testMatch.like(code.$leyyo.options(), { apiKey: 'key-code', model: 'codestral-latest' });
+    assert.equal(code.model, 'codestral-latest');
   });
 
-  it('[3.1.10] images by URL, PDFs as document chunks, the effort and the thinking', async () => {
+  test('[3.1.10] images by URL, PDFs as document chunks, the effort and the thinking', async () => {
     const llm = await opened('documents');
     handler = (_request, response) => {
       json(
@@ -465,10 +464,10 @@ describe('[3.1] Mistral', () => {
       ],
       reasoning: { effort: 'high' },
     });
-    expect(response.reasoning).toBe('Weigh it');
-    expect(response.text).toBe('Done');
+    assert.equal(response.reasoning, 'Weigh it');
+    assert.equal(response.text, 'Done');
     const body = bodyOf(server.requests.at(-1));
-    expect(body['messages']).toEqual([
+    testMatch.same(body['messages'], [
       {
         role: 'user',
         content: [
@@ -482,13 +481,14 @@ describe('[3.1] Mistral', () => {
         ],
       },
     ]);
-    expect(body['reasoning_effort']).toBe('high');
-    await expect(
+    assert.equal(body['reasoning_effort'], 'high');
+    await assert.rejects(
       llm.chat({ messages: [{ role: 'user', content: 'Hi' }], promptCache: true }),
-    ).rejects.toThrow(DeveloperError);
+      DeveloperError,
+    );
   });
 
-  it('[3.1.11] maxRetries 0 turns the retries off, more retries a failed call', async () => {
+  test('[3.1.11] maxRetries 0 turns the retries off, more retries a failed call', async () => {
     const retrying = LlmMistral.create('retrying')
       .configure({ model: 'mistral-small-latest', apiKey: 'none', baseUrl: url, maxRetries: 2 })
       .attach();
@@ -502,27 +502,29 @@ describe('[3.1] Mistral', () => {
       }
     };
     const count = server.requests.length;
-    expect((await retrying.chat({ messages: [{ role: 'user', content: 'Hi' }] })).text).toBe(
+    assert.equal(
+      (await retrying.chat({ messages: [{ role: 'user', content: 'Hi' }] })).text,
       'Back',
     );
-    expect(server.requests.length - count).toBe(2);
+    assert.equal(server.requests.length - count, 2);
     const once = LlmMistral.create('once')
       .configure({ model: 'mistral-small-latest', apiKey: 'none', baseUrl: url, maxRetries: 0 })
       .native({ retryConfig: { strategy: 'backoff' } })
       .attach();
     await once.connect();
     failures = 1;
-    await expect(once.chat({ messages: [{ role: 'user', content: 'Hi' }] })).rejects.toThrow(
+    await assert.rejects(
+      once.chat({ messages: [{ role: 'user', content: 'Hi' }] }),
       LlmUnavailableError,
     );
   });
 
-  it('[3.1.12] recordings as input_audio chunks, inline only', async () => {
+  test('[3.1.12] recordings as input_audio chunks, inline only', async () => {
     const llm = await opened('audio');
     handler = (_request, response) => {
       json(response, completion({ content: 'Heard' }, 'stop'));
     };
-    expect(llm.hasAudioUrls).toBe(false);
+    assert.equal(llm.hasAudioUrls, false);
     const response = await llm.chat({
       model: 'voxtral-mini-latest',
       messages: [
@@ -535,8 +537,8 @@ describe('[3.1] Mistral', () => {
         },
       ],
     });
-    expect(response.text).toBe('Heard');
-    expect(bodyOf(server.requests.at(-1))['messages']).toEqual([
+    assert.equal(response.text, 'Heard');
+    testMatch.same(bodyOf(server.requests.at(-1))['messages'], [
       {
         role: 'user',
         content: [
@@ -550,14 +552,15 @@ describe('[3.1] Mistral', () => {
       { type: 'audio', mediaType: 'audio/mpeg', url: 'https://example.com/a.mp3' },
       { type: 'audio', mediaType: 'audio/aac', data: 'AAAA' },
     ] as const) {
-      await expect(llm.chat({ messages: [{ role: 'user', content: [part] }] })).rejects.toThrow(
+      await assert.rejects(
+        llm.chat({ messages: [{ role: 'user', content: [part] }] }),
         DeveloperError,
       );
     }
-    expect(server.requests.length).toBe(count);
+    assert.equal(server.requests.length, count);
   });
 
-  it('[3.1.13] tool arguments that are not a JSON object fail the answer', async () => {
+  test('[3.1.13] tool arguments that are not a JSON object fail the answer', async () => {
     const llm = await opened('bad-args');
     handler = (_request, response) => {
       json(
@@ -574,7 +577,8 @@ describe('[3.1] Mistral', () => {
       );
     };
     const tools = [{ name: 'get_weather', description: 'The weather' }];
-    await expect(llm.chat({ messages: [{ role: 'user', content: 'Hi' }], tools })).rejects.toThrow(
+    await assert.rejects(
+      llm.chat({ messages: [{ role: 'user', content: 'Hi' }], tools }),
       LlmOutputError,
     );
   });
@@ -599,7 +603,7 @@ describe('[3.1] Mistral', () => {
     return chunks;
   };
 
-  it('[3.1.14] streamed tool calls without an index stay apart: by their id, or by their name', async () => {
+  test('[3.1.14] streamed tool calls without an index stay apart: by their id, or by their name', async () => {
     const llm = await opened('no-index');
     let pieces: string[] = [];
     handler = (_request, response) => {
@@ -616,7 +620,7 @@ describe('[3.1] Mistral', () => {
       }),
       sseChunk({ content: '' }, 'tool_calls'),
     ];
-    expect((await chunksOf(llm.stream(ASK))).at(-1)).toMatchObject({
+    testMatch.like((await chunksOf(llm.stream(ASK))).at(-1), {
       response: {
         toolCalls: [
           { id: 'aaaaaaaa1', name: 'a', input: { a: 1 } },
@@ -631,7 +635,7 @@ describe('[3.1] Mistral', () => {
       sseChunk({ content: '' }, 'tool_calls'),
     ];
     const done = (await chunksOf(llm.stream(ASK))).at(-1);
-    expect(done).toMatchObject({
+    testMatch.like(done, {
       response: {
         toolCalls: [
           { name: 'a', input: { a: 1 } },
@@ -645,23 +649,23 @@ describe('[3.1] Mistral', () => {
       sseChunk({ tool_calls: [{ id: 'ccccccccc', function: { name: 'f', arguments: '"x"}' } }] }),
       sseChunk({ content: '' }, 'tool_calls'),
     ];
-    expect((await chunksOf(llm.stream(ASK))).at(-1)).toMatchObject({
+    testMatch.like((await chunksOf(llm.stream(ASK))).at(-1), {
       response: { toolCalls: [{ id: 'ccccccccc', name: 'f', input: { q: 'x' } }] },
     });
   });
 
-  it('[3.1.15] a stream that ends without a finish reason is cut, never a finished answer', async () => {
+  test('[3.1.15] a stream that ends without a finish reason is cut, never a finished answer', async () => {
     const llm = await opened('cut');
     handler = (_request, response) => {
       response.setHeader('content-type', 'text/event-stream');
       response.end(sseChunk({ role: 'assistant', content: 'Hel' }));
     };
     const cut = await testTool.rejectionOf(chunksOf(llm.stream(ASK)));
-    expect(cut).toBeInstanceOf(LlmProviderError);
-    expect((cut as LlmProviderError).params).toMatchObject({ op: 'stream', reason: 'truncated' });
+    assert.ok(cut instanceof LlmProviderError);
+    testMatch.like(cut.params, { op: 'stream', reason: 'truncated' });
   });
 
-  it('[3.1.16] a server that stalls after its headers times out; a stream the caller leaves ends its request', async () => {
+  test('[3.1.16] a server that stalls after its headers times out; a stream the caller leaves ends its request', async () => {
     const closed: string[] = [];
     handler = (request, response) => {
       const isStream = bodyOf(request)['stream'] === true;
@@ -689,32 +693,30 @@ describe('[3.1] Mistral', () => {
       })
       .attach();
     await llm.connect();
-    expect(await testTool.rejectionOf(llm.chat(ASK))).toBeInstanceOf(LlmTimeoutError);
-    expect(await testTool.rejectionOf(llm.ping())).toBeInstanceOf(LlmTimeoutError);
+    assert.ok((await testTool.rejectionOf(llm.chat(ASK))) instanceof LlmTimeoutError);
+    assert.ok((await testTool.rejectionOf(llm.ping())) instanceof LlmTimeoutError);
     const stream = await testTool.rejectionOf(chunksOf(llm.stream(ASK)));
-    expect((stream as LlmTimeoutError).params).toMatchObject({ op: 'stream', timeoutMs: 300 });
+    testMatch.like((stream as LlmTimeoutError).params, { op: 'stream', timeoutMs: 300 });
     await vi.waitFor(() => {
-      expect(closed).toEqual(
-        expect.arrayContaining(['/v1/chat/completions', '/v1/models', 'stream']),
-      );
+      testMatch.same(closed, testMatch.someOf(['/v1/chat/completions', '/v1/models', 'stream']));
     });
     closed.length = 0;
     for await (const chunk of llm.stream(ASK)) {
-      expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+      testMatch.same(chunk, { type: 'text', text: 'Hel' });
       break;
     }
     await vi.waitFor(() => {
-      expect(closed).toEqual(['stream']);
+      testMatch.same(closed, ['stream']);
     });
   });
 });
 
 describe('[3.2] sealed fields', () => {
-  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmMistralConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['apiKey', 'baseUrl']);
+    testMatch.same(sealed, ['apiKey', 'baseUrl']);
   });
 });

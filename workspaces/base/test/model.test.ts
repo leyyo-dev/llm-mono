@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { DeveloperError, Injectable, logger, ValidationError } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { z } from '@leyyo/rule-zod';
 import {
   InjectLlm,
@@ -55,90 +56,102 @@ afterEach(() => {
 });
 
 describe('[3.1] pool', () => {
-  it('[3.1.3] gets a model typed by its class, and checks the class', () => {
+  test('[3.1.3] gets a model typed by its class, and checks the class', () => {
     const main = FakeLlm.create('main').configure({}).attach();
-    expect(llms.get(FakeLlm, 'main')).toBe(main);
-    expect(testTool.codeOf(() => llms.get(OtherLlm, 'main'))).toBe('leyyo.llm.wrong-class');
+    assert.equal(llms.get(FakeLlm, 'main'), main);
+    assert.equal(
+      testTool.codeOf(() => llms.get(OtherLlm, 'main')),
+      'leyyo.llm.wrong-class',
+    );
   });
 });
 
 describe('[3.2] setup', () => {
-  it('[3.2.2] each method is called once', () => {
-    expect(testTool.codeOf(() => FakeLlm.create('a').configure({}).configure({}))).toBe(
+  test('[3.2.2] each method is called once', () => {
+    assert.equal(
+      testTool.codeOf(() => FakeLlm.create('a').configure({}).configure({})),
       'leyyo.llm.repeated-option',
     );
-    expect(testTool.codeOf(() => FakeLlm.create('b').native({}).native({}))).toBe(
+    assert.equal(
+      testTool.codeOf(() => FakeLlm.create('b').native({}).native({})),
       'leyyo.llm.repeated-option',
     );
   });
 
-  it('[3.2.3] .configure() is required; .native() gives the library options under the options', () => {
-    expect(testTool.codeOf(() => FakeLlm.create('a').native({}).attach())).toBe(
+  test('[3.2.3] .configure() is required; .native() gives the library options under the options', () => {
+    assert.equal(
+      testTool.codeOf(() => FakeLlm.create('a').native({}).attach()),
       'leyyo.llm.missing-options',
     );
-    expect(testTool.codeOf(() => FakeLlm.create('b').configure(FAKE_CONFIG).attach())).toBe(
+    assert.equal(
+      testTool.codeOf(() => FakeLlm.create('b').configure(FAKE_CONFIG).attach()),
       'leyyo.llm.no-config',
     );
     const llm = FakeLlm.create('c')
       .native({ label: 'mine', model: 'native' })
       .configure({ model: 'm', embeddingModel: 'e' })
       .attach();
-    expect(llm.$leyyo.options()).toEqual({ model: 'm', embeddingModel: 'e' });
-    expect(llm.$leyyo.library).toEqual({ label: 'mine', model: 'native' });
-    expect([llm.model, llm.embeddingModel]).toEqual(['m', 'e']);
-    expect(llm.libraryOptions()).toEqual({ label: 'mine', model: 'm' });
+    testMatch.same(llm.$leyyo.options(), { model: 'm', embeddingModel: 'e' });
+    testMatch.same(llm.$leyyo.library, { label: 'mine', model: 'native' });
+    testMatch.same([llm.model, llm.embeddingModel], ['m', 'e']);
+    testMatch.same(llm.libraryOptions(), { label: 'mine', model: 'm' });
     const plain = FakeLlm.create('d').configure({}).attach();
-    expect(plain.libraryOptions()).toEqual({ label: 'default' });
+    testMatch.same(plain.libraryOptions(), { label: 'default' });
   });
 
-  it('[3.2.4] maxTokens and timeoutMs are positive integers', () => {
-    expect(testTool.codeOf(() => FakeLlm.create('a').configure({ maxTokens: 0 }).attach())).toBe(
+  test('[3.2.4] maxTokens and timeoutMs are positive integers', () => {
+    assert.equal(
+      testTool.codeOf(() => FakeLlm.create('a').configure({ maxTokens: 0 }).attach()),
       'leyyo.llm.invalid-options',
     );
-    expect(testTool.codeOf(() => FakeLlm.create('b').configure({ timeoutMs: 1.5 }).attach())).toBe(
+    assert.equal(
+      testTool.codeOf(() => FakeLlm.create('b').configure({ timeoutMs: 1.5 }).attach()),
       'leyyo.llm.invalid-options',
     );
   });
 });
 
 describe('[3.3] host', () => {
-  it('[3.3.3] a model that cannot open stops the bootstrap with a mapped error', async () => {
+  test('[3.3.3] a model that cannot open stops the bootstrap with a mapped error', async () => {
     const llm = FakeLlm.create('broken').configure({}).attach();
     llm.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new LlmHost().connect());
-    expect(error).toBeInstanceOf(LlmProviderError);
-    expect((error as LlmProviderError).params).toMatchObject({ llm: 'broken', op: 'connect' });
+    assert.ok(error instanceof LlmProviderError);
+    testMatch.like(error.params, { llm: 'broken', op: 'connect' });
   });
 });
 
 describe('[3.4] calls and errors', () => {
-  it('[3.4.1] runs nothing before connect', async () => {
+  test('[3.4.1] runs nothing before connect', async () => {
     const llm = FakeLlm.create().configure({ model: 'm' }).attach();
-    await expect(llm.chat(HELLO)).rejects.toThrow(LlmUnavailableError);
-    await expect(chunksOf(llm.stream(HELLO))).rejects.toThrow(LlmUnavailableError);
-    expect(testTool.codeOf(() => llm.native)).toBe('leyyo.llm.not-open');
+    await assert.rejects(llm.chat(HELLO), LlmUnavailableError);
+    await assert.rejects(chunksOf(llm.stream(HELLO)), LlmUnavailableError);
+    assert.equal(
+      testTool.codeOf(() => llm.native),
+      'leyyo.llm.not-open',
+    );
   });
 
-  it('[3.4.2] maps the errors of the library, the original as the cause', async () => {
+  test('[3.4.2] maps the errors of the library, the original as the cause', async () => {
     const llm = await opened();
     const original = fakeLibraryError('quota', 'too many requests');
     llm.native.next = original;
     const error = await testTool.rejectionOf(llm.chat(HELLO));
-    expect(error).toBeInstanceOf(LlmQuotaError);
-    expect((error as LlmQuotaError).params).toMatchObject({ llm: 'main', op: 'chat' });
-    expect((error as LlmQuotaError).$causes).toContain(original);
+    assert.ok(error instanceof LlmQuotaError);
+    testMatch.like(error.params, { llm: 'main', op: 'chat' });
+    assert.ok(error.$causes.includes(original));
   });
 
-  it('[3.4.3] an unknown error is LlmProviderError; an error of the platform stays', () => {
+  test('[3.4.3] an unknown error is LlmProviderError; an error of the platform stays', () => {
     const llm = FakeLlm.create().configure({}).attach();
-    expect(llm.mapError(fakeLibraryError('other'))).toBeInstanceOf(LlmProviderError);
+    assert.ok(llm.mapError(fakeLibraryError('other')) instanceof LlmProviderError);
     const own = new LlmRequestError({ llm: 'x', op: 'y' });
-    expect(llm.mapError(own)).toBe(own);
+    assert.equal(llm.mapError(own), own);
     const developer = new DeveloperError('x.y', 'z');
-    expect(llm.mapError(developer)).toBe(developer);
+    assert.equal(llm.mapError(developer), developer);
   });
 
-  it('[3.4.4] a call longer than timeoutMs is LlmTimeoutError, and its signal aborts', async () => {
+  test('[3.4.4] a call longer than timeoutMs is LlmTimeoutError, and its signal aborts', async () => {
     const llm = await opened('slow', 20);
     let seen: AbortSignal | undefined;
     llm.native.hold = (signal) => {
@@ -146,26 +159,26 @@ describe('[3.4] calls and errors', () => {
       return new Promise(() => undefined);
     };
     const error = await testTool.rejectionOf(llm.chat(HELLO));
-    expect(error).toBeInstanceOf(LlmTimeoutError);
-    expect((error as LlmTimeoutError).params).toMatchObject({ op: 'chat', timeoutMs: 20 });
-    expect(seen?.aborted).toBe(true);
+    assert.ok(error instanceof LlmTimeoutError);
+    testMatch.like(error.params, { op: 'chat', timeoutMs: 20 });
+    assert.equal(seen?.aborted, true);
     llm.native.hold = undefined;
-    expect((await llm.chat(HELLO)).text).toBe('ok');
+    assert.equal((await llm.chat(HELLO)).text, 'ok');
   });
 
-  it("[3.4.5] the caller's signal cancels a call", async () => {
+  test("[3.4.5] the caller's signal cancels a call", async () => {
     const llm = await opened();
     const controller = new AbortController();
     llm.native.hold = () => new Promise(() => undefined);
     const pending = testTool.rejectionOf(llm.chat({ ...HELLO, signal: controller.signal }));
     controller.abort();
-    expect(await pending).toBeInstanceOf(LlmCancelledError);
+    assert.ok((await pending) instanceof LlmCancelledError);
     const aborted = AbortSignal.abort();
     llm.native.hold = undefined;
-    await expect(llm.chat({ ...HELLO, signal: aborted })).rejects.toThrow(LlmCancelledError);
+    await assert.rejects(llm.chat({ ...HELLO, signal: aborted }), LlmCancelledError);
   });
 
-  it('[3.4.6] the driver gets the defaults, the content as parts, the tool choice', async () => {
+  test('[3.4.6] the driver gets the defaults, the content as parts, the tool choice', async () => {
     const llm = FakeLlm.create().configure({ model: 'fake-1', maxTokens: 50 }).attach();
     await llm.connect();
     await llm.chat({ ...HELLO, system: 'Be short', temperature: 0, topP: 0.5, stop: ['x'] });
@@ -178,7 +191,7 @@ describe('[3.4] calls and errors', () => {
       output: { schema: { type: 'object' } },
     });
     const [first, second] = llm.native.prompts;
-    expect(first).toMatchObject({
+    testMatch.like(first, {
       model: 'fake-1',
       system: 'Be short',
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }],
@@ -189,7 +202,7 @@ describe('[3.4] calls and errors', () => {
       topP: 0.5,
       stop: ['x'],
     });
-    expect(second).toMatchObject({
+    testMatch.like(second, {
       model: 'fake-2',
       maxTokens: 10,
       toolChoice: 'auto',
@@ -199,7 +212,7 @@ describe('[3.4] calls and errors', () => {
 });
 
 describe('[3.5] answers', () => {
-  it('[3.5.1] the answer joins its text and lists its tool calls', async () => {
+  test('[3.5.1] the answer joins its text and lists its tool calls', async () => {
     const llm = await opened();
     llm.native.replies.push({
       model: 'fake-1',
@@ -212,31 +225,31 @@ describe('[3.5] answers', () => {
       usage: { inputTokens: 4, outputTokens: 2 },
     });
     const response = await llm.chat(HELLO);
-    expect(response.text).toBe('Let me look.');
-    expect(response.toolCalls).toEqual([{ id: 'c1', name: 'find', input: { q: 'x' } }]);
-    expect(response.message.role).toBe('assistant');
-    expect(response.output).toBeUndefined();
+    assert.equal(response.text, 'Let me look.');
+    testMatch.same(response.toolCalls, [{ id: 'c1', name: 'find', input: { q: 'x' } }]);
+    assert.equal(response.message.role, 'assistant');
+    assert.equal(response.output, undefined);
   });
 
-  it('[3.5.2] structured output is parsed, also inside a code fence', async () => {
+  test('[3.5.2] structured output is parsed, also inside a code fence', async () => {
     const llm = await opened();
     const output = { schema: { type: 'object' } } as const;
     llm.native.replies.push(textReply('{"a":1}'), textReply('```json\n{"b":2}\n```'));
-    expect((await llm.chat({ ...HELLO, output })).output).toEqual({ a: 1 });
-    expect((await llm.chat({ ...HELLO, output })).output).toEqual({ b: 2 });
+    testMatch.same((await llm.chat({ ...HELLO, output })).output, { a: 1 });
+    testMatch.same((await llm.chat({ ...HELLO, output })).output, { b: 2 });
   });
 
-  it('[3.5.3] structured output that is not JSON is LlmOutputError', async () => {
+  test('[3.5.3] structured output that is not JSON is LlmOutputError', async () => {
     const llm = await opened();
     llm.native.replies.push(textReply('Sure! Here it is'));
     const error = await testTool.rejectionOf(
       llm.chat({ ...HELLO, output: { schema: { type: 'object' } } }),
     );
-    expect(error).toBeInstanceOf(LlmOutputError);
-    expect((error as LlmOutputError).params).toMatchObject({ model: 'fake-1', finish: 'stop' });
+    assert.ok(error instanceof LlmOutputError);
+    testMatch.like(error.params, { model: 'fake-1', finish: 'stop' });
   });
 
-  it('[3.5.4] a stream gives the text chunks and the whole answer', async () => {
+  test('[3.5.4] a stream gives the text chunks and the whole answer', async () => {
     const llm = await opened();
     llm.native.deltas = [
       { type: 'text', text: 'Hel' },
@@ -245,20 +258,20 @@ describe('[3.5] answers', () => {
       { type: 'reply', reply: textReply('Hello') },
     ];
     const chunks = await chunksOf(llm.stream(HELLO));
-    expect(chunks.slice(0, 2)).toEqual([
+    testMatch.same(chunks.slice(0, 2), [
       { type: 'text', text: 'Hel' },
       { type: 'text', text: 'lo' },
     ]);
-    expect(chunks[2]).toMatchObject({ type: 'done', response: { text: 'Hello' } });
+    testMatch.like(chunks[2], { type: 'done', response: { text: 'Hello' } });
   });
 
-  it('[3.5.5] a stream without a whole answer is LlmProviderError', async () => {
+  test('[3.5.5] a stream without a whole answer is LlmProviderError', async () => {
     const llm = await opened();
     llm.native.deltas = [{ type: 'text', text: 'Hel' }];
-    await expect(chunksOf(llm.stream(HELLO))).rejects.toThrow(LlmProviderError);
+    await assert.rejects(chunksOf(llm.stream(HELLO)), LlmProviderError);
   });
 
-  it('[3.5.6] a stream waits streamIdleTimeoutMs for each chunk; errors are mapped', async () => {
+  test('[3.5.6] a stream waits streamIdleTimeoutMs for each chunk; errors are mapped', async () => {
     const llm = FakeLlm.create('slow')
       .configure({ model: 'fake-1', streamIdleTimeoutMs: 20 })
       .attach();
@@ -274,16 +287,17 @@ describe('[3.5] answers', () => {
       { type: 'text', text: 'c' },
       { type: 'reply', reply: textReply('abc') },
     ];
-    expect(await chunksOf(llm.stream(HELLO))).toHaveLength(4);
+    assert.equal((await chunksOf(llm.stream(HELLO))).length, 4);
     llm.native.hold = () => new Promise(() => undefined);
-    await expect(chunksOf(llm.stream(HELLO))).rejects.toThrow(LlmTimeoutError);
+    await assert.rejects(chunksOf(llm.stream(HELLO)), LlmTimeoutError);
     llm.native.hold = undefined;
     llm.native.deltas = undefined;
     llm.native.next = fakeLibraryError('quota');
-    await expect(chunksOf(llm.stream(HELLO))).rejects.toThrow(LlmQuotaError);
+    await assert.rejects(chunksOf(llm.stream(HELLO)), LlmQuotaError);
     const controller = new AbortController();
     controller.abort();
-    await expect(chunksOf(llm.stream({ ...HELLO, signal: controller.signal }))).rejects.toThrow(
+    await assert.rejects(
+      chunksOf(llm.stream({ ...HELLO, signal: controller.signal })),
       LlmCancelledError,
     );
   });
@@ -303,7 +317,7 @@ describe('[3.6] tool loop', () => {
     usage: { inputTokens: 1, outputTokens: 1 },
   });
 
-  it('[3.6.1] runs the tools until the model answers, results going back', async () => {
+  test('[3.6.1] runs the tools until the model answers, results going back', async () => {
     const llm = await opened();
     llm.native.replies.push(calling('add', 'fail', 'json'), textReply('done'));
     const result = await llm.run({
@@ -321,31 +335,37 @@ describe('[3.6] tool loop', () => {
         { name: 'json', description: 'Gives JSON', execute: () => Promise.resolve({ ok: true }) },
       ],
     });
-    expect(result.response.text).toBe('done');
-    expect(result.steps).toHaveLength(2);
-    expect(result.usage).toEqual({ inputTokens: 4, outputTokens: 2 });
-    expect(result.messages.map((m) => m.role)).toEqual(['user', 'assistant', 'tool', 'assistant']);
-    expect(result.messages[2]?.content).toEqual([
+    assert.equal(result.response.text, 'done');
+    assert.equal(result.steps.length, 2);
+    testMatch.same(result.usage, { inputTokens: 4, outputTokens: 2 });
+    testMatch.same(
+      result.messages.map((m) => m.role),
+      ['user', 'assistant', 'tool', 'assistant'],
+    );
+    testMatch.same(result.messages[2]?.content, [
       { type: 'tool-result', id: 'c0', name: 'add', output: 'added 0' },
       { type: 'tool-result', id: 'c1', name: 'fail', output: 'The tool failed.', isError: true },
       { type: 'tool-result', id: 'c2', name: 'json', output: '{"ok":true}' },
     ]);
-    expect(llm.native.prompts.map((p) => p.toolChoice)).toEqual(['required', 'auto']);
-    expect(llm.native.prompts[0]?.tools[0]).toEqual({ name: 'add', description: 'Adds' });
+    testMatch.same(
+      llm.native.prompts.map((p) => p.toolChoice),
+      ['required', 'auto'],
+    );
+    testMatch.same(llm.native.prompts[0]?.tools[0], { name: 'add', description: 'Adds' });
   });
 
-  it('[3.6.2] a call of a tool without code ends the loop', async () => {
+  test('[3.6.2] a call of a tool without code ends the loop', async () => {
     const llm = await opened();
     llm.native.replies.push(calling('ask'));
     const result = await llm.run({
       ...HELLO,
       tools: [{ name: 'ask', description: 'Asks the user' }],
     });
-    expect(result.steps).toHaveLength(1);
-    expect(result.response.toolCalls[0]?.name).toBe('ask');
+    assert.equal(result.steps.length, 1);
+    assert.equal(result.response.toolCalls[0]?.name, 'ask');
   });
 
-  it('[3.6.3] the loop stops at maxSteps', async () => {
+  test('[3.6.3] the loop stops at maxSteps', async () => {
     const llm = await opened();
     llm.native.replies.push(calling('add'), calling('add'));
     const error = await testTool.rejectionOf(
@@ -355,24 +375,26 @@ describe('[3.6] tool loop', () => {
         tools: [{ name: 'add', description: 'Adds', execute: () => undefined }],
       }),
     );
-    expect(error).toBeInstanceOf(LlmStepLimitError);
-    expect((error as LlmStepLimitError).params).toMatchObject({ maxSteps: 2 });
+    assert.ok(error instanceof LlmStepLimitError);
+    testMatch.like(error.params, { maxSteps: 2 });
   });
 
-  it('[3.6.4] maxSteps is 1 to 100 and execute a function', async () => {
+  test('[3.6.4] maxSteps is 1 to 100 and execute a function', async () => {
     const llm = await opened();
-    expect(await testTool.rejectionCodeOf(llm.run({ ...HELLO, tools: [], maxSteps: 0 }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(llm.run({ ...HELLO, tools: [], maxSteps: 0 })),
       'leyyo.llm.invalid-request',
     );
     const broken = { name: 'a', description: 'A', execute: 'no' } as never;
-    expect(await testTool.rejectionCodeOf(llm.run({ ...HELLO, tools: [broken] }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(llm.run({ ...HELLO, tools: [broken] })),
       'leyyo.llm.invalid-request',
     );
   });
 });
 
 describe('[3.7] embeddings', () => {
-  it('[3.7.1] gives the vectors of the default embedding model', async () => {
+  test('[3.7.1] gives the vectors of the default embedding model', async () => {
     const llm = FakeLlm.create().configure({ embeddingModel: 'emb' }).attach();
     await llm.connect();
     llm.native.vectors = [
@@ -380,7 +402,7 @@ describe('[3.7] embeddings', () => {
       [3, 4],
     ];
     const response = await llm.embed({ inputs: ['a', 'b'], dimensions: 2 });
-    expect(response).toEqual({
+    testMatch.same(response, {
       model: 'emb',
       vectors: [
         [1, 2],
@@ -388,60 +410,68 @@ describe('[3.7] embeddings', () => {
       ],
       inputTokens: 2,
     });
-    expect(llm.native.calls).toEqual(['embed emb']);
+    testMatch.same(llm.native.calls, ['embed emb']);
   });
 
-  it('[3.7.2] a wrong number of vectors is LlmProviderError', async () => {
+  test('[3.7.2] a wrong number of vectors is LlmProviderError', async () => {
     const llm = FakeLlm.create().configure({ embeddingModel: 'emb' }).attach();
     await llm.connect();
     llm.native.vectors = [[1]];
-    await expect(llm.embed({ inputs: ['a', 'b'] })).rejects.toThrow(LlmProviderError);
+    await assert.rejects(llm.embed({ inputs: ['a', 'b'] }), LlmProviderError);
   });
 
-  it('[3.7.3] checks the request and whether the provider makes embeddings', async () => {
+  test('[3.7.3] checks the request and whether the provider makes embeddings', async () => {
     const llm = FakeLlm.create().configure({ embeddingModel: 'emb' }).attach();
     await llm.connect();
-    expect(await testTool.rejectionCodeOf(llm.embed({ inputs: [] }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(llm.embed({ inputs: [] })),
       'leyyo.llm.invalid-request',
     );
-    expect(await testTool.rejectionCodeOf(llm.embed({ inputs: [''] }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(llm.embed({ inputs: [''] })),
       'leyyo.llm.invalid-request',
     );
-    expect(await testTool.rejectionCodeOf(llm.embed({ inputs: ['a'], dimensions: 0 }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(llm.embed({ inputs: ['a'], dimensions: 0 })),
       'leyyo.llm.invalid-request',
     );
     const unnamed = FakeLlm.create('none').configure({}).attach();
-    expect(await testTool.rejectionCodeOf(unnamed.embed({ inputs: ['a'] }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(unnamed.embed({ inputs: ['a'] })),
       'leyyo.llm.no-model',
     );
     const without = FakeLlm.create('without').configure({ hasEmbeddings: false }).attach();
-    expect(await testTool.rejectionCodeOf(without.embed({ model: 'x', inputs: ['a'] }))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(without.embed({ model: 'x', inputs: ['a'] })),
       'leyyo.llm.no-embeddings',
     );
   });
 });
 
 describe('[3.8] checks of the request', () => {
-  it('[3.8.1] a chat needs a model and messages starting from the user', async () => {
+  test('[3.8.1] a chat needs a model and messages starting from the user', async () => {
     const unnamed = FakeLlm.create('none').configure({}).attach();
-    expect(await testTool.rejectionCodeOf(unnamed.chat(HELLO))).toBe('leyyo.llm.no-model');
+    assert.equal(await testTool.rejectionCodeOf(unnamed.chat(HELLO)), 'leyyo.llm.no-model');
     const llm = await opened();
     const invalid = (request: unknown): Promise<string | undefined> =>
       testTool.rejectionCodeOf(llm.chat(request as LlmChatRequest));
-    expect(await invalid({ messages: [] })).toBe('leyyo.llm.invalid-request');
-    expect(await invalid({ messages: [{ role: 'assistant', content: 'Hi' }] })).toBe(
+    assert.equal(await invalid({ messages: [] }), 'leyyo.llm.invalid-request');
+    assert.equal(
+      await invalid({ messages: [{ role: 'assistant', content: 'Hi' }] }),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid({ messages: [{ role: 'system', content: 'Hi' }] })).toBe(
+    assert.equal(
+      await invalid({ messages: [{ role: 'system', content: 'Hi' }] }),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid({ messages: [{ role: 'user', content: [] }] })).toBe(
+    assert.equal(
+      await invalid({ messages: [{ role: 'user', content: [] }] }),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid({ ...HELLO, system: 1 })).toBe('leyyo.llm.invalid-request');
+    assert.equal(await invalid({ ...HELLO, system: 1 }), 'leyyo.llm.invalid-request');
   });
 
-  it('[3.8.2] every part is of its role and well formed', async () => {
+  test('[3.8.2] every part is of its role and well formed', async () => {
     const llm = await opened();
     const invalid = (content: unknown, role = 'user'): Promise<string | undefined> =>
       testTool.rejectionCodeOf(
@@ -449,61 +479,72 @@ describe('[3.8] checks of the request', () => {
           messages: [{ role: 'user', content: 'Hi' }, { role, content } as never],
         }),
       );
-    expect(await invalid([{ type: 'tool-call', id: 'a', name: 'b', input: {} }])).toBe(
+    assert.equal(
+      await invalid([{ type: 'tool-call', id: 'a', name: 'b', input: {} }]),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid([{ type: 'text' }])).toBe('leyyo.llm.invalid-request');
-    expect(await invalid([{ type: 'image', mediaType: 'text/plain', data: 'x' }])).toBe(
+    assert.equal(await invalid([{ type: 'text' }]), 'leyyo.llm.invalid-request');
+    assert.equal(
+      await invalid([{ type: 'image', mediaType: 'text/plain', data: 'x' }]),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid([{ type: 'tool-call', id: 'a', name: 'b' }], 'assistant')).toBe(
+    assert.equal(
+      await invalid([{ type: 'tool-call', id: 'a', name: 'b' }], 'assistant'),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid([{ type: 'tool-result', id: 'a', name: 'b' }], 'tool')).toBe(
+    assert.equal(
+      await invalid([{ type: 'tool-result', id: 'a', name: 'b' }], 'tool'),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid([null])).toBe('leyyo.llm.invalid-request');
-    expect(
+    assert.equal(await invalid([null]), 'leyyo.llm.invalid-request');
+    assert.equal(
       await invalid([{ type: 'image', mediaType: 'image/png', data: 'iVBORw0KGgo=' }]),
-    ).toBeUndefined();
+      undefined,
+    );
   });
 
-  it('[3.8.3] tools, the tool choice and the sampling options are checked', async () => {
+  test('[3.8.3] tools, the tool choice and the sampling options are checked', async () => {
     const llm = await opened();
     const invalid = (extra: Record<string, unknown>): Promise<string | undefined> =>
       testTool.rejectionCodeOf(llm.chat({ ...HELLO, ...extra }));
     const tool = { name: 'a', description: 'A' };
-    expect(await invalid({ tools: [{ name: 'a b', description: 'A' }] })).toBe(
+    assert.equal(
+      await invalid({ tools: [{ name: 'a b', description: 'A' }] }),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid({ tools: [{ name: 'a', description: '' }] })).toBe(
+    assert.equal(
+      await invalid({ tools: [{ name: 'a', description: '' }] }),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid({ tools: [{ ...tool, parameters: { type: 'string' } }] })).toBe(
+    assert.equal(
+      await invalid({ tools: [{ ...tool, parameters: { type: 'string' } }] }),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid({ tools: [tool, tool] })).toBe('leyyo.llm.invalid-request');
-    expect(await invalid({ toolChoice: 'always' })).toBe('leyyo.llm.invalid-request');
-    expect(await invalid({ toolChoice: 'required' })).toBe('leyyo.llm.invalid-request');
-    expect(await invalid({ tools: [tool], toolChoice: { name: 'b' } })).toBe(
+    assert.equal(await invalid({ tools: [tool, tool] }), 'leyyo.llm.invalid-request');
+    assert.equal(await invalid({ toolChoice: 'always' }), 'leyyo.llm.invalid-request');
+    assert.equal(await invalid({ toolChoice: 'required' }), 'leyyo.llm.invalid-request');
+    assert.equal(
+      await invalid({ tools: [tool], toolChoice: { name: 'b' } }),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid({ maxTokens: 0 })).toBe('leyyo.llm.invalid-request');
-    expect(await invalid({ temperature: 3 })).toBe('leyyo.llm.invalid-request');
-    expect(await invalid({ topP: 0 })).toBe('leyyo.llm.invalid-request');
-    expect(await invalid({ stop: [''] })).toBe('leyyo.llm.invalid-request');
-    expect(await invalid({ output: { name: 'a b', schema: { type: 'object' } } })).toBe(
+    assert.equal(await invalid({ maxTokens: 0 }), 'leyyo.llm.invalid-request');
+    assert.equal(await invalid({ temperature: 3 }), 'leyyo.llm.invalid-request');
+    assert.equal(await invalid({ topP: 0 }), 'leyyo.llm.invalid-request');
+    assert.equal(await invalid({ stop: [''] }), 'leyyo.llm.invalid-request');
+    assert.equal(
+      await invalid({ output: { name: 'a b', schema: { type: 'object' } } }),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid({ output: { schema: { type: 'array' } } })).toBe(
+    assert.equal(
+      await invalid({ output: { schema: { type: 'array' } } }),
       'leyyo.llm.invalid-request',
     );
-    expect(await invalid({ tools: [tool], toolChoice: { name: 'a' } })).toBeUndefined();
+    assert.equal(await invalid({ tools: [tool], toolChoice: { name: 'a' } }), undefined);
   });
 });
 
 describe('[3.9] injection', () => {
-  it('[3.9.1] injects a model by its name and by its class', () => {
+  test('[3.9.1] injects a model by its name and by its class', () => {
     @Injectable()
     class ChatService {
       @InjectLlm() accessor main!: LlmBase;
@@ -514,15 +555,18 @@ describe('[3.9] injection', () => {
     const service = new ChatService();
     const main = FakeLlm.create().configure({}).attach();
     const summary = FakeLlm.create('summary').configure({}).attach();
-    expect(service.main).toBe(main);
-    expect(service.summary).toBe(summary);
-    expect(service.typed).toBe(summary);
-    expect(testTool.codeOf(() => service.wrong)).toBe('leyyo.llm.wrong-class');
+    assert.equal(service.main, main);
+    assert.equal(service.summary, summary);
+    assert.equal(service.typed, summary);
+    assert.equal(
+      testTool.codeOf(() => service.wrong),
+      'leyyo.llm.wrong-class',
+    );
   });
 });
 
 describe('[3.10] images and files', () => {
-  it('[3.10.1] images by URL and files go only to a driver that takes them', async () => {
+  test('[3.10.1] images by URL and files go only to a driver that takes them', async () => {
     const plain = await opened('plain');
     const url = { type: 'image', url: 'https://example.com/a.png' } as const;
     const pdf = { type: 'file', mediaType: 'application/pdf', data: 'JVBERi0=' } as const;
@@ -532,8 +576,8 @@ describe('[3.10] images and files', () => {
           messages: [{ role: 'user', content: [{ type: 'text', text: 'See' }, part] }],
         } as LlmChatRequest),
       );
-    expect(await ask(plain, url)).toBe('leyyo.llm.not-supported');
-    expect(await ask(plain, pdf)).toBe('leyyo.llm.not-supported');
+    assert.equal(await ask(plain, url), 'leyyo.llm.not-supported');
+    assert.equal(await ask(plain, pdf), 'leyyo.llm.not-supported');
     const able = FakeLlm.create('able')
       .configure({
         model: 'fake-1',
@@ -541,24 +585,25 @@ describe('[3.10] images and files', () => {
       })
       .attach();
     await able.connect();
-    expect(await ask(able, url)).toBeUndefined();
-    expect(await ask(able, pdf)).toBeUndefined();
+    assert.equal(await ask(able, url), undefined);
+    assert.equal(await ask(able, pdf), undefined);
     const csv = { type: 'file', mediaType: 'text/csv', data: 'YQ==', name: 'a.csv' };
-    expect(await ask(able, csv)).toBeUndefined();
-    expect(await ask(able, { type: 'file', mediaType: 'image/png', data: 'AAAA' })).toBe(
+    assert.equal(await ask(able, csv), undefined);
+    assert.equal(
+      await ask(able, { type: 'file', mediaType: 'image/png', data: 'AAAA' }),
       'leyyo.llm.not-supported',
     );
     const linked = { type: 'file', mediaType: 'application/pdf', url: 'https://x.io/a.pdf' };
-    expect(await ask(able, linked)).toBeUndefined();
-    expect(able.native.prompts.at(-1)?.messages[0]?.content[1]).toEqual(linked);
+    assert.equal(await ask(able, linked), undefined);
+    testMatch.same(able.native.prompts.at(-1)?.messages[0]?.content[1], linked);
     const unlinked = FakeLlm.create('unlinked')
       .configure({ model: 'fake-1', takes: { fileTypes: ['application/pdf'] } })
       .attach();
     await unlinked.connect();
-    expect(await ask(unlinked, linked)).toBe('leyyo.llm.not-supported');
+    assert.equal(await ask(unlinked, linked), 'leyyo.llm.not-supported');
   });
 
-  it('[3.10.2] image and file parts are well formed', async () => {
+  test('[3.10.2] image and file parts are well formed', async () => {
     const llm = FakeLlm.create('formed')
       .configure({
         model: 'fake-1',
@@ -582,53 +627,62 @@ describe('[3.10] images and files', () => {
       { type: 'file', mediaType: 'application/pdf', data: '' },
       { type: 'file', mediaType: 'application/pdf', data: 'AAAA', name: '' },
     ]) {
-      expect(await ask(part)).toBe('leyyo.llm.invalid-request');
+      assert.equal(await ask(part), 'leyyo.llm.invalid-request');
     }
-    expect(
+    assert.equal(
       await ask({ type: 'image', url: 'https://example.com/a', mediaType: 'image/png' }),
-    ).toBeUndefined();
+      undefined,
+    );
     const fileOfModel = {
       messages: [
         { role: 'user', content: 'Hi' },
         { role: 'assistant', content: [{ type: 'file', mediaType: 'text/plain', data: 'YQ==' }] },
       ],
     } as unknown as LlmChatRequest;
-    expect(await testTool.rejectionCodeOf(llm.chat(fileOfModel))).toBe('leyyo.llm.invalid-request');
+    assert.equal(
+      await testTool.rejectionCodeOf(llm.chat(fileOfModel)),
+      'leyyo.llm.invalid-request',
+    );
   });
 });
 
 describe('[3.11] reasoning and prompt caching', () => {
-  it('[3.11.1] reasoning and caching go only to a driver that takes them', async () => {
+  test('[3.11.1] reasoning and caching go only to a driver that takes them', async () => {
     const plain = await opened('plain');
-    expect(
+    assert.equal(
       await testTool.rejectionCodeOf(plain.chat({ ...HELLO, reasoning: { effort: 'low' } })),
-    ).toBe('leyyo.llm.not-supported');
-    expect(await testTool.rejectionCodeOf(plain.chat({ ...HELLO, promptCache: true }))).toBe(
       'leyyo.llm.not-supported',
     );
-    expect(
+    assert.equal(
+      await testTool.rejectionCodeOf(plain.chat({ ...HELLO, promptCache: true })),
+      'leyyo.llm.not-supported',
+    );
+    assert.equal(
       await testTool.rejectionCodeOf(plain.chat({ ...HELLO, promptCache: false })),
-    ).toBeUndefined();
+      undefined,
+    );
     const effort = FakeLlm.create('effort')
       .configure({ model: 'fake-1', takes: { reasoning: true, cache: true } })
       .attach();
     await effort.connect();
     const asked: LlmChatRequest = { ...HELLO, reasoning: { effort: 'high' }, promptCache: true };
-    expect(await testTool.rejectionCodeOf(effort.chat(asked))).toBeUndefined();
-    expect(effort.native.prompts.at(-1)).toMatchObject({
+    assert.equal(await testTool.rejectionCodeOf(effort.chat(asked)), undefined);
+    testMatch.like(effort.native.prompts.at(-1), {
       reasoning: { effort: 'high' },
       promptCache: true,
     });
-    expect(
+    assert.equal(
       await testTool.rejectionCodeOf(effort.chat({ ...HELLO, reasoning: { budgetTokens: 2048 } })),
-    ).toBe('leyyo.llm.not-supported');
+      'leyyo.llm.not-supported',
+    );
     const budget = FakeLlm.create('budget')
       .configure({ model: 'fake-1', takes: { reasoning: true, budget: true } })
       .attach();
     await budget.connect();
-    expect(
+    assert.equal(
       await testTool.rejectionCodeOf(budget.chat({ ...HELLO, reasoning: { budgetTokens: 2048 } })),
-    ).toBeUndefined();
+      undefined,
+    );
     for (const reasoning of [
       { effort: 'extreme' },
       { budgetTokens: 100 },
@@ -636,16 +690,17 @@ describe('[3.11] reasoning and prompt caching', () => {
       { effort: 'low', budgetTokens: 2048 },
     ]) {
       const request = { ...HELLO, reasoning } as unknown as LlmChatRequest;
-      expect(await testTool.rejectionCodeOf(budget.chat(request))).toBe(
+      assert.equal(
+        await testTool.rejectionCodeOf(budget.chat(request)),
         'leyyo.llm.invalid-request',
       );
     }
-    expect(budget.budgetFor({ effort: 'low' })).toBe(1024);
-    expect(budget.budgetFor({})).toBe(4096);
-    expect(budget.budgetFor({ budgetTokens: 3000 })).toBe(3000);
+    assert.equal(budget.budgetFor({ effort: 'low' }), 1024);
+    assert.equal(budget.budgetFor({}), 4096);
+    assert.equal(budget.budgetFor({ budgetTokens: 3000 }), 3000);
   });
 
-  it('[3.11.2] the reasoning of the answer is joined, streamed and kept in its message', async () => {
+  test('[3.11.2] the reasoning of the answer is joined, streamed and kept in its message', async () => {
     const llm = await opened();
     const reply: LlmReply = {
       model: 'fake-1',
@@ -659,27 +714,27 @@ describe('[3.11] reasoning and prompt caching', () => {
     };
     llm.native.replies.push(reply);
     const response = await llm.chat(HELLO);
-    expect(response.reasoning).toBe('First second');
-    expect(response.text).toBe('Answer');
-    expect(response.message.content[0]).toEqual({
+    assert.equal(response.reasoning, 'First second');
+    assert.equal(response.text, 'Answer');
+    testMatch.same(response.message.content[0], {
       type: 'reasoning',
       text: 'First ',
       signature: 'sig',
     });
-    expect(response.usage).toEqual({ inputTokens: 4, outputTokens: 9, reasoningTokens: 5 });
+    testMatch.same(response.usage, { inputTokens: 4, outputTokens: 9, reasoningTokens: 5 });
     const next = await llm.chat({
       messages: [...HELLO.messages, response.message, { role: 'user', content: 'Go on' }],
     });
-    expect(next.text).toBe('ok');
-    expect(next.reasoning).toBeUndefined();
+    assert.equal(next.text, 'ok');
+    assert.equal(next.reasoning, undefined);
     llm.native.replies.push(reply);
     const chunks = await chunksOf(llm.stream(HELLO));
-    expect(chunks.slice(0, 3)).toEqual([
+    testMatch.same(chunks.slice(0, 3), [
       { type: 'reasoning', text: 'First ' },
       { type: 'reasoning', text: 'second' },
       { type: 'text', text: 'Answer' },
     ]);
-    expect(chunks.at(-1)).toMatchObject({ type: 'done', response: { reasoning: 'First second' } });
+    testMatch.like(chunks.at(-1), { type: 'done', response: { reasoning: 'First second' } });
   });
 });
 
@@ -689,7 +744,7 @@ describe('[3.12] zod schemas', () => {
     days: z.number().int().min(1),
   });
 
-  it('[3.12.1] tools and structured output take a zod schema, sent as JSON Schema', async () => {
+  test('[3.12.1] tools and structured output take a zod schema, sent as JSON Schema', async () => {
     const llm = await opened();
     llm.native.replies.push(textReply('{"city":"Paris","days":2}'));
     const response = await llm.chat({
@@ -697,7 +752,7 @@ describe('[3.12] zod schemas', () => {
       tools: [{ name: 'weather', description: 'The weather', parameters: Weather }],
       output: { schema: Weather },
     });
-    expect(response.output).toEqual({ city: 'Paris', days: 2 });
+    testMatch.same(response.output, { city: 'Paris', days: 2 });
     const prompt = llm.native.prompts.at(-1);
     const json = {
       type: 'object',
@@ -708,23 +763,27 @@ describe('[3.12] zod schemas', () => {
       required: ['city', 'days'],
       additionalProperties: false,
     };
-    expect(prompt?.tools[0]?.parameters).toEqual(json);
-    expect(prompt?.output).toEqual({ name: 'output', schema: json });
-    expect(
+    testMatch.same(prompt?.tools[0]?.parameters, json);
+    testMatch.same(prompt?.output, { name: 'output', schema: json });
+    assert.equal(
       await testTool.rejectionCodeOf(llm.chat({ ...HELLO, output: { schema: z.string() } })),
-    ).toBe('leyyo.llm.invalid-request');
+      'leyyo.llm.invalid-request',
+    );
   });
 
-  it('[3.12.2] structured output that does not fit the zod schema is LlmOutputError', async () => {
+  test('[3.12.2] structured output that does not fit the zod schema is LlmOutputError', async () => {
     const llm = await opened();
     llm.native.replies.push(textReply('{"city":"Paris","days":0}'));
     const error = await testTool.rejectionOf(llm.chat({ ...HELLO, output: { schema: Weather } }));
-    expect(error).toBeInstanceOf(LlmOutputError);
-    const causes = (error as LlmOutputError).$causes;
-    expect(causes.some((c) => c instanceof ValidationError)).toBe(true);
+    assert.ok(error instanceof LlmOutputError);
+    const causes = error.$causes;
+    assert.equal(
+      causes.some((c) => c instanceof ValidationError),
+      true,
+    );
   });
 
-  it('[3.12.3] run validates the arguments; a misfit goes back as a failed result', async () => {
+  test('[3.12.3] run validates the arguments; a misfit goes back as a failed result', async () => {
     const llm = await opened();
     const call = (id: string, input: Record<string, unknown>): LlmReply => ({
       model: 'fake-1',
@@ -744,30 +803,31 @@ describe('[3.12] zod schemas', () => {
       },
     };
     const result = await llm.run({ ...HELLO, tools: [tool] });
-    expect(seen).toEqual([{ city: 'Paris', days: 2 }]);
+    testMatch.same(seen, [{ city: 'Paris', days: 2 }]);
     const failed = result.messages[2];
-    expect(failed?.role).toBe('tool');
-    expect(failed?.content[0]).toMatchObject({ id: 'c1', isError: true });
-    expect(JSON.stringify(failed?.content)).toContain('$.days');
-    expect(result.messages[4]?.content[0]).toMatchObject({ id: 'c2', output: 'sunny' });
+    assert.equal(failed?.role, 'tool');
+    testMatch.like(failed.content[0], { id: 'c1', isError: true });
+    assert.ok(JSON.stringify(failed.content).includes('$.days'));
+    testMatch.like(result.messages[4]?.content[0], { id: 'c2', output: 'sunny' });
   });
 });
 
 describe('[3.13] retries and prices', () => {
-  it('[3.13.1] maxRetries is a whole number of at least 0, a price has input and output', () => {
+  test('[3.13.1] maxRetries is a whole number of at least 0, a price has input and output', () => {
     const make = (options: Record<string, unknown>): string | undefined =>
       testTool.codeOf(() => FakeLlm.create('checked').configure(options).attach());
-    expect(make({ maxRetries: -1 })).toBe('leyyo.llm.invalid-options');
-    expect(make({ maxRetries: 1.5 })).toBe('leyyo.llm.invalid-options');
-    expect(make({ prices: { m: { input: 1 } } })).toBe('leyyo.llm.invalid-options');
-    expect(make({ prices: { m: { input: 1, output: -2 } } })).toBe('leyyo.llm.invalid-options');
-    expect(make({ prices: { m: { input: 1, output: 2, cachedInput: 'x' } } })).toBe(
+    assert.equal(make({ maxRetries: -1 }), 'leyyo.llm.invalid-options');
+    assert.equal(make({ maxRetries: 1.5 }), 'leyyo.llm.invalid-options');
+    assert.equal(make({ prices: { m: { input: 1 } } }), 'leyyo.llm.invalid-options');
+    assert.equal(make({ prices: { m: { input: 1, output: -2 } } }), 'leyyo.llm.invalid-options');
+    assert.equal(
+      make({ prices: { m: { input: 1, output: 2, cachedInput: 'x' } } }),
       'leyyo.llm.invalid-options',
     );
-    expect(make({ maxRetries: 0, prices: { m: { input: 1, output: 2 } } })).toBeUndefined();
+    assert.equal(make({ maxRetries: 0, prices: { m: { input: 1, output: 2 } } }), undefined);
   });
 
-  it('[3.13.2] the usage of a priced model has its cost; run adds the costs up', async () => {
+  test('[3.13.2] the usage of a priced model has its cost; run adds the costs up', async () => {
     const llm = FakeLlm.create('priced')
       .configure({
         model: 'fake-1',
@@ -791,20 +851,20 @@ describe('[3.13] retries and prices', () => {
     });
     const usage = (await llm.chat(HELLO)).usage;
     // 400k fresh * 2 + 400k cached * 0.5 + 200k written * 2.5 + 100k out * 10, per million.
-    expect(usage.cost).toBeCloseTo(0.8 + 0.2 + 0.5 + 1);
-    expect(usage).toMatchObject({ cachedInputTokens: 400_000, cacheWriteTokens: 200_000 });
+    assert.ok(Math.abs((usage.cost ?? NaN) - (0.8 + 0.2 + 0.5 + 1)) < 10 ** -2 / 2);
+    testMatch.like(usage, { cachedInputTokens: 400_000, cacheWriteTokens: 200_000 });
     llm.native.replies.push(textReply('b', 'fake-2'));
-    expect((await llm.chat(HELLO)).usage.cost).toBeCloseTo(4 / 1_000_000);
+    assert.ok(Math.abs(((await llm.chat(HELLO)).usage.cost ?? NaN) - 4 / 1_000_000) < 10 ** -2 / 2);
     llm.native.replies.push(textReply('c', 'other'));
-    expect((await llm.chat({ ...HELLO, model: 'other' })).usage.cost).toBeUndefined();
+    assert.equal((await llm.chat({ ...HELLO, model: 'other' })).usage.cost, undefined);
     llm.native.replies.push(textReply('d', 'fake-2'));
     const run = await llm.run({ ...HELLO, tools: [] });
-    expect(run.usage).toEqual({ inputTokens: 3, outputTokens: 1, cost: 4 / 1_000_000 });
+    testMatch.same(run.usage, { inputTokens: 3, outputTokens: 1, cost: 4 / 1_000_000 });
   });
 });
 
 describe('[3.14] audio', () => {
-  it('[3.14.1] recordings go only to a driver that takes their type, by URL with hasAudioUrls', async () => {
+  test('[3.14.1] recordings go only to a driver that takes their type, by URL with hasAudioUrls', async () => {
     const plain = await opened('plain');
     const wav = { type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' } as const;
     const ask = (llm: LlmBase, part: unknown): Promise<string | undefined> =>
@@ -813,31 +873,33 @@ describe('[3.14] audio', () => {
           messages: [{ role: 'user', content: [{ type: 'text', text: 'Hear' }, part] }],
         } as LlmChatRequest),
       );
-    expect(plain.audioTypes).toEqual([]);
-    expect(plain.hasAudioUrls).toBe(false);
-    expect(await ask(plain, wav)).toBe('leyyo.llm.not-supported');
+    testMatch.same(plain.audioTypes, []);
+    assert.equal(plain.hasAudioUrls, false);
+    assert.equal(await ask(plain, wav), 'leyyo.llm.not-supported');
     const able = FakeLlm.create('hearing')
       .configure({ model: 'fake-1', takes: { audioTypes: ['audio/wav', 'audio/mpeg'] } })
       .attach();
     await able.connect();
-    expect(await ask(able, wav)).toBeUndefined();
-    expect(able.native.prompts.at(-1)?.messages[0]?.content[1]).toEqual(wav);
-    expect(await ask(able, { type: 'audio', mediaType: 'audio/flac', data: 'ZkxhQw==' })).toBe(
+    assert.equal(await ask(able, wav), undefined);
+    testMatch.same(able.native.prompts.at(-1)?.messages[0]?.content[1], wav);
+    assert.equal(
+      await ask(able, { type: 'audio', mediaType: 'audio/flac', data: 'ZkxhQw==' }),
       'leyyo.llm.not-supported',
     );
     const linked = { type: 'audio', mediaType: 'audio/mpeg', url: 'https://x.io/a.mp3' };
-    expect(await ask(able, linked)).toBe('leyyo.llm.not-supported');
+    assert.equal(await ask(able, linked), 'leyyo.llm.not-supported');
     const any = FakeLlm.create('any-audio')
       .configure({ model: 'fake-1', takes: { audioTypes: ['audio/*'], audioUrls: true } })
       .attach();
     await any.connect();
-    expect(await ask(any, linked)).toBeUndefined();
-    expect(await ask(any, { type: 'audio', mediaType: 'audio/ogg', data: 'T2dnUw==' })).toBe(
+    assert.equal(await ask(any, linked), undefined);
+    assert.equal(
+      await ask(any, { type: 'audio', mediaType: 'audio/ogg', data: 'T2dnUw==' }),
       undefined,
     );
   });
 
-  it('[3.14.2] audio parts are well formed and come only from the user', async () => {
+  test('[3.14.2] audio parts are well formed and come only from the user', async () => {
     const llm = FakeLlm.create('formed-audio')
       .configure({ model: 'fake-1', takes: { audioTypes: ['audio/*'], audioUrls: true } })
       .attach();
@@ -854,7 +916,7 @@ describe('[3.14] audio', () => {
       { type: 'audio', mediaType: 'audio/wav', data: '' },
       { type: 'audio', mediaType: 'audio/wav', url: 'not a url' },
     ]) {
-      expect(await ask(part)).toBe('leyyo.llm.invalid-request');
+      assert.equal(await ask(part), 'leyyo.llm.invalid-request');
     }
     const audioOfModel = {
       messages: [
@@ -862,51 +924,54 @@ describe('[3.14] audio', () => {
         { role: 'assistant', content: [{ type: 'audio', mediaType: 'audio/wav', data: 'AAAA' }] },
       ],
     } as unknown as LlmChatRequest;
-    expect(await testTool.rejectionCodeOf(llm.chat(audioOfModel))).toBe(
+    assert.equal(
+      await testTool.rejectionCodeOf(llm.chat(audioOfModel)),
       'leyyo.llm.invalid-request',
     );
   });
 });
 
 describe('[3.15] refusals, tool arguments and leaks', () => {
-  it('[3.15.1] a refusal of structured output is no output and no LlmOutputError', async () => {
+  test('[3.15.1] a refusal of structured output is no output and no LlmOutputError', async () => {
     const llm = await opened();
     llm.native.replies.push({ ...textReply('I cannot help with that'), finish: 'content-filter' });
     const response = await llm.chat({ ...HELLO, output: { schema: { type: 'object' } } });
-    expect(response.finish).toBe('content-filter');
-    expect(response.text).toBe('I cannot help with that');
-    expect(response.output).toBeUndefined();
+    assert.equal(response.finish, 'content-filter');
+    assert.equal(response.text, 'I cannot help with that');
+    assert.equal(response.output, undefined);
   });
 
-  it('[3.15.2] output that is not JSON keeps no parser error quoting the answer', async () => {
+  test('[3.15.2] output that is not JSON keeps no parser error quoting the answer', async () => {
     const llm = await opened();
     llm.native.replies.push(textReply('My card is 4111 1111'));
     const error = await testTool.rejectionOf(
       llm.chat({ ...HELLO, output: { schema: { type: 'object' } } }),
     );
-    expect(error).toBeInstanceOf(LlmOutputError);
-    expect((error as LlmOutputError).params).toMatchObject({ reason: 'not-json' });
-    expect((error as LlmOutputError).$causes).toEqual([]);
-    expect(JSON.stringify((error as LlmOutputError).params)).not.toContain('4111');
+    assert.ok(error instanceof LlmOutputError);
+    testMatch.like(error.params, { reason: 'not-json' });
+    testMatch.same(error.$causes, []);
+    assert.ok(!JSON.stringify(error.params).includes('4111'));
   });
 
-  it('[3.15.3] a zod type JSON Schema cannot hold is refused before the call', async () => {
+  test('[3.15.3] a zod type JSON Schema cannot hold is refused before the call', async () => {
     const llm = await opened();
     const calls = llm.native.calls.length;
     for (const schema of [z.object({ at: z.date() }), z.object({ n: z.bigint() })]) {
-      expect(await testTool.rejectionCodeOf(llm.chat({ ...HELLO, output: { schema } }))).toBe(
+      assert.equal(
+        await testTool.rejectionCodeOf(llm.chat({ ...HELLO, output: { schema } })),
         'leyyo.llm.invalid-request',
       );
-      expect(
+      assert.equal(
         await testTool.rejectionCodeOf(
           llm.run({ ...HELLO, tools: [{ name: 't', description: 'T', parameters: schema }] }),
         ),
-      ).toBe('leyyo.llm.invalid-request');
+        'leyyo.llm.invalid-request',
+      );
     }
-    expect(llm.native.calls.length).toBe(calls);
+    assert.equal(llm.native.calls.length, calls);
   });
 
-  it('[3.15.4] tool arguments that are not a JSON object fail the answer; no tool runs', async () => {
+  test('[3.15.4] tool arguments that are not a JSON object fail the answer; no tool runs', async () => {
     const llm = await opened();
     let runs = 0;
     const tools = [
@@ -922,21 +987,21 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
     for (const args of ['{"n":', '[1]', '7', 'null', 3]) {
       llm.native.rawArgs = args;
       const error = await testTool.rejectionOf(llm.run({ ...HELLO, tools }));
-      expect(error).toBeInstanceOf(LlmOutputError);
-      expect((error as LlmOutputError).params).toMatchObject({
+      assert.ok(error instanceof LlmOutputError);
+      testMatch.like(error.params, {
         reason: 'tool-arguments',
         tool: 'add',
       });
-      expect(JSON.stringify((error as LlmOutputError).params)).not.toContain('"n"');
+      assert.ok(!JSON.stringify(error.params).includes('"n"'));
     }
-    expect(runs).toBe(0);
+    assert.equal(runs, 0);
     llm.native.rawArgs = '';
     llm.native.replies.push(textReply('done'));
-    expect((await llm.run({ ...HELLO, tools })).response.text).toBe('done');
-    expect(runs).toBe(1);
+    assert.equal((await llm.run({ ...HELLO, tools })).response.text, 'done');
+    assert.equal(runs, 1);
   });
 
-  it("[3.15.5] a tool's error message never reaches the provider; it is logged", async () => {
+  test("[3.15.5] a tool's error message never reaches the provider; it is logged", async () => {
     const llm = await opened();
     const error = vi.fn();
     vi.spyOn(logger, 'named').mockReturnValue({ error } as unknown as ReturnType<
@@ -964,45 +1029,54 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
         },
       ],
     });
-    expect(result.messages[2]?.content).toEqual([
+    testMatch.same(result.messages[2]?.content, [
       { type: 'tool-result', id: 'c0', name: 'find', output: 'The tool failed.', isError: true },
     ]);
-    expect(JSON.stringify(llm.native.prompts.at(-1)?.messages)).not.toContain('alice');
-    expect(error).toHaveBeenCalledWith('A tool of the model failed', thrown, {
-      llm: 'main',
-      tool: 'find',
-      call: 'c0',
-    });
+    assert.ok(!JSON.stringify(llm.native.prompts.at(-1)?.messages).includes('alice'));
+    testMatch.same(
+      error.mock.calls,
+      testMatch.someOf([
+        [
+          'A tool of the model failed',
+          thrown,
+          {
+            llm: 'main',
+            tool: 'find',
+            call: 'c0',
+          },
+        ],
+      ]),
+    );
   });
 
-  it('[3.15.6] a quota error carries retryAfterMs from retry-after-ms or Retry-After', () => {
+  test('[3.15.6] a quota error carries retryAfterMs from retry-after-ms or Retry-After', () => {
     const llm = FakeLlm.create().configure({}).attach();
     const quota = (headers: unknown): unknown =>
       llm.mapError(Object.assign(fakeLibraryError('quota'), { headers }));
     const paramsOf = (e: unknown): Record<string, unknown> => (e as LlmQuotaError).params;
-    expect(paramsOf(quota(new Headers({ 'retry-after-ms': '1500' })))).toMatchObject({
+    testMatch.like(paramsOf(quota(new Headers({ 'retry-after-ms': '1500' }))), {
       retryAfterMs: 1500,
     });
-    expect(paramsOf(quota(new Headers({ 'retry-after': '2' })))).toMatchObject({
+    testMatch.like(paramsOf(quota(new Headers({ 'retry-after': '2' }))), {
       retryAfterMs: 2000,
     });
-    expect(paramsOf(quota({ 'retry-after': '3' }))).toMatchObject({ retryAfterMs: 3000 });
+    testMatch.like(paramsOf(quota({ 'retry-after': '3' })), { retryAfterMs: 3000 });
     const date = paramsOf(quota({ 'retry-after': new Date(Date.now() + 60_000).toUTCString() }));
-    expect(date['retryAfterMs']).toBeGreaterThan(50_000);
-    expect(paramsOf(quota(new Headers()))).not.toHaveProperty('retryAfterMs');
-    expect(paramsOf(quota({ 'retry-after': 'soon' }))).not.toHaveProperty('retryAfterMs');
+    assert.ok(Number(date['retryAfterMs']) > 50_000);
+    assert.ok(!('retryAfterMs' in paramsOf(quota(new Headers()))));
+    assert.ok(!('retryAfterMs' in paramsOf(quota({ 'retry-after': 'soon' }))));
   });
 
-  it('[3.15.7] toolCallOf keeps a signature and takes an object or no arguments', () => {
+  test('[3.15.7] toolCallOf keeps a signature and takes an object or no arguments', () => {
     const llm = FakeLlm.create().configure({}).attach();
-    expect(llm.callOf('c1', 'f', { a: 1 }, 'sig')).toEqual({
+    testMatch.same(llm.callOf('c1', 'f', { a: 1 }, 'sig'), {
       type: 'tool-call',
       id: 'c1',
       name: 'f',
       input: { a: 1 },
       signature: 'sig',
     });
-    expect(llm.callOf('c2', 'f', undefined)).toEqual({
+    testMatch.same(llm.callOf('c2', 'f', undefined), {
       type: 'tool-call',
       id: 'c2',
       name: 'f',
@@ -1019,36 +1093,36 @@ describe('[3.16] timeouts and abandoned streams', () => {
   /** Never settles; the fake provider stalls after its headers. */
   const stall = (): Promise<void> => new Promise(() => undefined);
 
-  it('[3.16.1] by default a chat stops after 10 minutes, a ping after 15 s, a stream after 2 idle minutes', async () => {
+  test('[3.16.1] by default a chat stops after 10 minutes, a ping after 15 s, a stream after 2 idle minutes', async () => {
     vi.useFakeTimers();
     const llm = await opened('stalled');
     llm.native.hold = stall;
     const chat = testTool.rejectionOf(llm.chat(HELLO));
     await vi.advanceTimersByTimeAsync(LLM_DEFAULT_TIMEOUT_MS);
     const chatError = await chat;
-    expect(chatError).toBeInstanceOf(LlmTimeoutError);
-    expect((chatError as LlmTimeoutError).params).toMatchObject({ op: 'chat', timeoutMs: 600_000 });
-    expect(llm.native.prompts.at(-1)?.timeoutMs).toBe(600_000);
-    expect(llm.native.prompts.at(-1)?.signal.aborted).toBe(true);
+    assert.ok(chatError instanceof LlmTimeoutError);
+    testMatch.like(chatError.params, { op: 'chat', timeoutMs: 600_000 });
+    assert.equal(llm.native.prompts.at(-1)?.timeoutMs, 600_000);
+    assert.equal(llm.native.prompts.at(-1)?.signal.aborted, true);
     const ping = testTool.rejectionOf(llm.ping());
     await vi.advanceTimersByTimeAsync(LLM_DEFAULT_PING_TIMEOUT_MS);
     const pingError = await ping;
-    expect(pingError).toBeInstanceOf(LlmTimeoutError);
-    expect((pingError as LlmTimeoutError).params).toMatchObject({ op: 'ping', timeoutMs: 15_000 });
-    expect(llm.native.checks.at(-1)).toMatchObject({ timeoutMs: 15_000 });
-    expect(llm.native.checks.at(-1)?.signal.aborted).toBe(true);
+    assert.ok(pingError instanceof LlmTimeoutError);
+    testMatch.like(pingError.params, { op: 'ping', timeoutMs: 15_000 });
+    testMatch.like(llm.native.checks.at(-1), { timeoutMs: 15_000 });
+    assert.equal(llm.native.checks.at(-1)?.signal.aborted, true);
     const stream = testTool.rejectionOf(chunksOf(llm.stream(HELLO)));
     await vi.advanceTimersByTimeAsync(LLM_DEFAULT_STREAM_IDLE_TIMEOUT_MS);
     const streamError = await stream;
-    expect(streamError).toBeInstanceOf(LlmTimeoutError);
-    expect((streamError as LlmTimeoutError).params).toMatchObject({
+    assert.ok(streamError instanceof LlmTimeoutError);
+    testMatch.like(streamError.params, {
       op: 'stream',
       timeoutMs: 120_000,
     });
-    expect(llm.native.prompts.at(-1)?.timeoutMs).toBe(120_000);
+    assert.equal(llm.native.prompts.at(-1)?.timeoutMs, 120_000);
   });
 
-  it('[3.16.2] 0 turns a timeout off; a timeout is a whole number of at least 0', async () => {
+  test('[3.16.2] 0 turns a timeout off; a timeout is a whole number of at least 0', async () => {
     vi.useFakeTimers();
     const llm = FakeLlm.create('patient')
       .configure({ model: 'fake-1', timeoutMs: 0, streamIdleTimeoutMs: 0, pingTimeoutMs: 0 })
@@ -1066,30 +1140,32 @@ describe('[3.16] timeouts and abandoned streams', () => {
       settled = true;
     });
     await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
-    expect(settled).toBe(false);
-    expect(llm.native.prompts.at(-1)).not.toHaveProperty('timeoutMs');
-    expect(llm.native.checks.at(-1)).not.toHaveProperty('timeoutMs');
+    assert.equal(settled, false);
+    assert.ok(!('timeoutMs' in (llm.native.prompts.at(-1) ?? {})));
+    assert.ok(!('timeoutMs' in (llm.native.checks.at(-1) ?? {})));
     controller.abort();
-    expect(await chat).toBeInstanceOf(LlmCancelledError);
+    assert.ok((await chat) instanceof LlmCancelledError);
     for (const key of ['timeoutMs', 'streamIdleTimeoutMs', 'pingTimeoutMs'] as const) {
-      expect(
+      assert.equal(
         testTool.codeOf(() =>
           FakeLlm.create(`negative-${String(key.length)}`)
             .configure({ [key]: -1 })
             .attach(),
         ),
-      ).toBe('leyyo.llm.invalid-options');
-      expect(
+        'leyyo.llm.invalid-options',
+      );
+      assert.equal(
         testTool.codeOf(() =>
           FakeLlm.create(`fraction-${String(key.length)}`)
             .configure({ [key]: 2.5 })
             .attach(),
         ),
-      ).toBe('leyyo.llm.invalid-options');
+        'leyyo.llm.invalid-options',
+      );
     }
   });
 
-  it('[3.16.3] the time the caller takes with a chunk never counts toward the idle timeout', async () => {
+  test('[3.16.3] the time the caller takes with a chunk never counts toward the idle timeout', async () => {
     vi.useFakeTimers();
     const llm = FakeLlm.create('slow-reader')
       .configure({ model: 'fake-1', streamIdleTimeoutMs: 30_000 })
@@ -1121,24 +1197,30 @@ describe('[3.16] timeouts and abandoned streams', () => {
     );
     await vi.advanceTimersByTimeAsync(200_000);
     const chunks = await outcome;
-    expect(chunks).toHaveLength(3);
-    expect(llm.native.prompts.at(-1)?.signal.aborted).toBe(false);
+    assert.ok(Array.isArray(chunks));
+    assert.equal(chunks.length, 3);
+    assert.equal(llm.native.prompts.at(-1)?.signal.aborted, false);
   });
 
-  it('[3.16.4] an error the caller throws into a stream comes back as it is, never mapped or counted', async () => {
+  test('[3.16.4] an error the caller throws into a stream comes back as it is, never mapped or counted', async () => {
     const llm = await opened('thrower');
     const mapError = vi.spyOn(llm, 'mapError');
     const measured = vi.spyOn(llmMetrics, 'measured');
     const stream = llm.stream(HELLO);
-    expect((await stream.next()).value).toEqual({ type: 'text', text: 'ok' });
+    testMatch.same((await stream.next()).value, { type: 'text', text: 'ok' });
     const own = new Error('the client went away');
-    expect(await testTool.rejectionOf(stream.throw(own))).toBe(own);
-    expect(mapError).not.toHaveBeenCalled();
-    expect(measured).not.toHaveBeenCalledWith('thrower', 'stream', 'error', expect.any(Number));
-    expect(llm.native.prompts.at(-1)?.signal.aborted).toBe(true);
+    assert.equal(await testTool.rejectionOf(stream.throw(own)), own);
+    assert.equal(mapError.mock.calls.length, 0);
+    assert.ok(
+      !measured.mock.calls.some(
+        (c) =>
+          c[0] === 'thrower' && c[1] === 'stream' && c[2] === 'error' && typeof c[3] === 'number',
+      ),
+    );
+    assert.equal(llm.native.prompts.at(-1)?.signal.aborted, true);
   });
 
-  it('[3.16.5] a caller that stops reading cancels the request; a finished stream does not', async () => {
+  test('[3.16.5] a caller that stops reading cancels the request; a finished stream does not', async () => {
     const llm = await opened('quitter');
     llm.native.deltas = [
       { type: 'text', text: 'a' },
@@ -1146,11 +1228,11 @@ describe('[3.16] timeouts and abandoned streams', () => {
       { type: 'reply', reply: textReply('ab') },
     ];
     for await (const chunk of llm.stream(HELLO)) {
-      expect(chunk).toEqual({ type: 'text', text: 'a' });
+      testMatch.same(chunk, { type: 'text', text: 'a' });
       break;
     }
-    expect(llm.native.prompts.at(-1)?.signal.aborted).toBe(true);
-    expect(await chunksOf(llm.stream(HELLO))).toHaveLength(3);
-    expect(llm.native.prompts.at(-1)?.signal.aborted).toBe(false);
+    assert.equal(llm.native.prompts.at(-1)?.signal.aborted, true);
+    assert.equal((await chunksOf(llm.stream(HELLO))).length, 3);
+    assert.equal(llm.native.prompts.at(-1)?.signal.aborted, false);
   });
 });

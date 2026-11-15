@@ -90,6 +90,10 @@ op}`, `llm_tokens_total{connection, model, kind}`, `llm_cost_total{connection, m
 ## Tests
 
 - Vitest; tests live in each package's `test/` folder as `*.test.ts`, with hierarchical ids.
+- `describe`/`test` are imported from `vitest` (never `it`); assertions use `node:assert`
+  (`import { strict as assert } from 'node:assert'`), and `testMatch` of `@leyyo/core/testing`
+  where it has no form (`same`, `like`, `error`, `anyOf`, `text`, `someOf`). Never Vitest's
+  `expect`; ESLint asks for `test` and for an assertion in every test.
 - Test runs are quiet: console output shows only for failing tests.
 - The shared helpers come from `@leyyo/core/testing` (`testTool`: config sources, `codeOf`,
   `rejectionOf`, `flush`, `envOf`) and `@leyyo/test` (`guardSuite` for every `guard.test.ts`,

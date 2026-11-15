@@ -1,4 +1,5 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import {
   config,
   DeveloperError,
@@ -20,7 +21,7 @@ import {
   type LlmChunk,
 } from '@leyyo/llm';
 import { llmSuite } from '@leyyo/llm/testing';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
 import {
   LLM_OPENAI_CONFIG,
@@ -82,32 +83,33 @@ describe('[3.1] OpenAI', () => {
       .native({ maxRetries: 0 })
       .attach();
 
-  it('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+  test('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
     const llm = attached('missing');
     await llm.connect();
-    expect(llm.isConnected).toBe(true);
-    await expect(llm.ping()).rejects.toThrow(LlmUnavailableError);
-    await expect(llm.chat({ messages: [{ role: 'user', content: 'Hello' }] })).rejects.toThrow(
+    assert.equal(llm.isConnected, true);
+    await assert.rejects(llm.ping(), LlmUnavailableError);
+    await assert.rejects(
+      llm.chat({ messages: [{ role: 'user', content: 'Hello' }] }),
       LlmUnavailableError,
     );
   });
 
-  it('[3.1.2] maps the API errors by their status', () => {
+  test('[3.1.2] maps the API errors by their status', () => {
     const llm = attached('errors');
     const of = (status: number): unknown =>
       llm.mapError(
         openai.APIError.generate(status, { error: { message: 'x' } }, 'x', new Headers()),
       );
-    expect(of(401)).toBeInstanceOf(LlmAuthenticationError);
-    expect(of(403)).toBeInstanceOf(LlmAuthenticationError);
-    expect(of(429)).toBeInstanceOf(LlmQuotaError);
-    expect(of(400)).toBeInstanceOf(LlmRequestError);
-    expect(of(404)).toBeInstanceOf(LlmRequestError);
-    expect(of(500)).toBeInstanceOf(LlmUnavailableError);
-    expect(of(503)).toBeInstanceOf(LlmUnavailableError);
+    assert.ok(of(401) instanceof LlmAuthenticationError);
+    assert.ok(of(403) instanceof LlmAuthenticationError);
+    assert.ok(of(429) instanceof LlmQuotaError);
+    assert.ok(of(400) instanceof LlmRequestError);
+    assert.ok(of(404) instanceof LlmRequestError);
+    assert.ok(of(500) instanceof LlmUnavailableError);
+    assert.ok(of(503) instanceof LlmUnavailableError);
   });
 
-  it('[3.1.4] the main connection reads LLM_OPENAI_*, another name its own keys', async () => {
+  test('[3.1.4] the main connection reads LLM_OPENAI_*, another name its own keys', async () => {
     vi.stubEnv('LLM_OPENAI_API_KEY', 'sk-main');
     vi.stubEnv('LLM_OPENAI_MODEL', 'gpt-main');
     vi.stubEnv('LLM_OPENAI_MAX_TOKENS', '300');
@@ -117,23 +119,23 @@ describe('[3.1] OpenAI', () => {
     const main = LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach();
     const summary = LlmOpenai.create('summary').configure(LLM_OPENAI_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(main.$leyyo.options()).toMatchObject({
+    testMatch.like(main.$leyyo.options(), {
       apiKey: 'sk-main',
       model: 'gpt-main',
       maxTokens: 300,
       baseUrl: 'http://main.local/v1',
     });
-    expect(main.model).toBe('gpt-main');
-    expect(summary.$leyyo.options()).toMatchObject({
+    assert.equal(main.model, 'gpt-main');
+    testMatch.like(summary.$leyyo.options(), {
       apiKey: 'sk-summary',
       baseUrl: 'http://summary.local/v1',
     });
     await main.connect();
-    expect(main.native.apiKey).toBe('sk-main');
-    expect(main.native.baseURL).toBe('http://main.local/v1');
+    assert.equal(main.native.apiKey, 'sk-main');
+    assert.equal(main.native.baseURL, 'http://main.local/v1');
   });
 
-  it('[3.1.5] the client reads no environment variable; the options win over .native()', async () => {
+  test('[3.1.5] the client reads no environment variable; the options win over .native()', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'sk-env');
     vi.stubEnv('OPENAI_BASE_URL', 'http://env.local/v1');
     vi.stubEnv('OPENAI_ORG_ID', 'org-env');
@@ -142,37 +144,45 @@ describe('[3.1] OpenAI', () => {
       typeof logger.named
     >);
     const keyless = LlmOpenai.create('keyless').configure({ model: 'm' }).attach();
-    await expect(keyless.connect()).rejects.toThrow(LlmProviderError);
+    await assert.rejects(keyless.connect(), LlmProviderError);
     const plain = LlmOpenai.create('plain').configure({ model: 'm', apiKey: 'sk-own' }).attach();
     await plain.connect();
-    expect(plain.native.apiKey).toBe('sk-own');
-    expect(plain.native.baseURL).toBe('https://api.openai.com/v1');
-    expect(plain.native.organization).toBeNull();
-    expect(warn).not.toHaveBeenCalled();
+    assert.equal(plain.native.apiKey, 'sk-own');
+    assert.equal(plain.native.baseURL, 'https://api.openai.com/v1');
+    assert.equal(plain.native.organization, null);
+    assert.equal(warn.mock.calls.length, 0);
     const both = LlmOpenai.create('both')
       .configure({ model: 'm', apiKey: 'sk-own' })
       .native({ apiKey: 'sk-native', organization: 'org-native', maxRetries: 0 })
       .attach();
     await both.connect();
-    expect(both.native.apiKey).toBe('sk-own');
-    expect(both.native.organization).toBe('org-native');
-    expect(both.native.maxRetries).toBe(0);
-    expect(warn).toHaveBeenCalledWith('Options of .native(...) are overridden by the options', {
-      llm: 'both',
-      options: ['apiKey'],
-    });
+    assert.equal(both.native.apiKey, 'sk-own');
+    assert.equal(both.native.organization, 'org-native');
+    assert.equal(both.native.maxRetries, 0);
+    testMatch.same(
+      warn.mock.calls,
+      testMatch.someOf([
+        [
+          'Options of .native(...) are overridden by the options',
+          {
+            llm: 'both',
+            options: ['apiKey'],
+          },
+        ],
+      ]),
+    );
   });
 
-  it('[3.1.6] a hook gets the API key as a digest, never the key', async () => {
+  test('[3.1.6] a hook gets the API key as a digest, never the key', async () => {
     const opened: SourceOpened[] = [];
     llms.hook({ opened: (e) => void opened.push(e) });
     const llm = LlmOpenai.create('hooked').configure({ model: 'm', apiKey: 'sk-secret' }).attach();
     await llm.connect();
     await testTool.flush();
-    expect(opened[0]).toMatchObject({ area: 'llm', tech: 'openai', given: 'options' });
-    expect(opened[0]?.fields['model']).toBe('m');
-    expect(JSON.stringify(opened[0])).not.toContain('sk-secret');
-    expect(opened[0]?.omitted).toContain('apiKey');
+    testMatch.like(opened[0], { area: 'llm', tech: 'openai', given: 'options' });
+    assert.equal(opened[0]?.fields['model'], 'm');
+    assert.ok(!JSON.stringify(opened[0]).includes('sk-secret'));
+    assert.ok(opened[0].omitted.includes('apiKey'));
   });
 });
 
@@ -225,7 +235,7 @@ describe('[3.2] the Chat Completions API', () => {
       usage: { prompt_tokens: 7, completion_tokens: 2, total_tokens: 9 },
     });
 
-  it('[3.2.1] sends the system prompt, the messages, the tools and the options', async () => {
+  test('[3.2.1] sends the system prompt, the messages, the tools and the options', async () => {
     const llm = await opened();
     answers.set('/chat/completions', () =>
       completion(
@@ -271,13 +281,13 @@ describe('[3.2] the Chat Completions API', () => {
       topP: 0.9,
       stop: ['END'],
     });
-    expect(response.finish).toBe('tool-calls');
-    expect(response.model).toBe('gpt-x-2026');
-    expect(response.toolCalls).toEqual([
+    assert.equal(response.finish, 'tool-calls');
+    assert.equal(response.model, 'gpt-x-2026');
+    testMatch.same(response.toolCalls, [
       { id: 'c1', name: 'find', input: { q: 'x' } },
       { id: 'c2', name: 'list', input: {} },
     ]);
-    expect(bodies.at(-1)).toEqual({
+    testMatch.same(bodies.at(-1), {
       model: 'gpt-x',
       messages: [
         { role: 'system', content: 'Be short' },
@@ -319,7 +329,7 @@ describe('[3.2] the Chat Completions API', () => {
     });
   });
 
-  it('[3.2.2] asks for structured output with a strict JSON schema', async () => {
+  test('[3.2.2] asks for structured output with a strict JSON schema', async () => {
     const llm = await opened();
     answers.set('/chat/completions', () => completion({ content: '{"a":1}' }, 'stop'));
     const schema = {
@@ -332,21 +342,22 @@ describe('[3.2] the Chat Completions API', () => {
       messages: [{ role: 'user', content: 'A?' }],
       output: { name: 'answer', schema },
     });
-    expect(response.output).toEqual({ a: 1 });
-    expect(response.usage).toEqual({ inputTokens: 7, outputTokens: 2 });
-    expect(bodies.at(-1)?.['response_format']).toEqual({
+    testMatch.same(response.output, { a: 1 });
+    testMatch.same(response.usage, { inputTokens: 7, outputTokens: 2 });
+    testMatch.same(bodies.at(-1)?.['response_format'], {
       type: 'json_schema',
       json_schema: { name: 'answer', schema, strict: true },
     });
     answers.set('/chat/completions', () => completion({ content: 'x' }, 'content_filter'));
-    expect((await llm.chat({ messages: [{ role: 'user', content: 'A?' }] })).finish).toBe(
+    assert.equal(
+      (await llm.chat({ messages: [{ role: 'user', content: 'A?' }] })).finish,
       'content-filter',
     );
     answers.set('/chat/completions', () => completion({ content: 'x' }, 'weird'));
-    expect((await llm.chat({ messages: [{ role: 'user', content: 'A?' }] })).finish).toBe('other');
+    assert.equal((await llm.chat({ messages: [{ role: 'user', content: 'A?' }] })).finish, 'other');
   });
 
-  it('[3.2.3] streams text and tool calls in pieces, with the usage of the last chunk', async () => {
+  test('[3.2.3] streams text and tool calls in pieces, with the usage of the last chunk', async () => {
     const llm = await opened();
     const chunk = (choices: unknown[], extra: Record<string, unknown> = {}): string =>
       `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'gpt-x-2026', choices, ...extra })}\n\n`;
@@ -393,18 +404,18 @@ describe('[3.2] the Chat Completions API', () => {
         done = piece.response;
       }
     }
-    expect(texts).toEqual(['Hel', 'lo']);
-    expect(done).toMatchObject({
+    testMatch.same(texts, ['Hel', 'lo']);
+    testMatch.like(done, {
       model: 'gpt-x-2026',
       text: 'Hello',
       toolCalls: [{ id: 'c1', name: 'find', input: { q: 'x' } }],
       finish: 'tool-calls',
       usage: { inputTokens: 4, outputTokens: 6 },
     });
-    expect(bodies.at(-1)).toMatchObject({ stream: true, stream_options: { include_usage: true } });
+    testMatch.like(bodies.at(-1), { stream: true, stream_options: { include_usage: true } });
   });
 
-  it('[3.2.4] embeds in parts of the provider, in the order of the inputs', async () => {
+  test('[3.2.4] embeds in parts of the provider, in the order of the inputs', async () => {
     const llm = await opened();
     answers.set('/embeddings', (body) => {
       const input = body['input'] as string[];
@@ -421,22 +432,22 @@ describe('[3.2] the Chat Completions API', () => {
     await llm.ping();
     const inputs = Array.from({ length: 2050 }, (_, index) => 'x'.repeat((index % 3) + 1));
     const response = await llm.embed({ inputs, dimensions: 2 });
-    expect(response.model).toBe('emb-x-1');
-    expect(response.inputTokens).toBe(2050);
-    expect(response.vectors.slice(0, 3)).toEqual([
+    assert.equal(response.model, 'emb-x-1');
+    assert.equal(response.inputTokens, 2050);
+    testMatch.same(response.vectors.slice(0, 3), [
       [1, 0],
       [2, 1],
       [3, 2],
     ]);
-    expect(response.vectors[2048]).toEqual([3, 0]);
-    expect(bodies.at(-1)).toMatchObject({
+    testMatch.same(response.vectors[2048], [3, 0]);
+    testMatch.like(bodies.at(-1), {
       model: 'emb-x',
       dimensions: 2,
       encoding_format: 'float',
     });
   });
 
-  it('[3.2.5] sends images by URL, PDFs and the effort; reads reasoning and the token details', async () => {
+  test('[3.2.5] sends images by URL, PDFs and the effort; reads reasoning and the token details', async () => {
     const llm = await opened();
     answers.set('/chat/completions', () =>
       JSON.stringify({
@@ -473,15 +484,15 @@ describe('[3.2] the Chat Completions API', () => {
       reasoning: { effort: 'low' },
       promptCache: true,
     });
-    expect(response.reasoning).toBe('Let me see');
-    expect(response.text).toBe('Done');
-    expect(response.usage).toEqual({
+    assert.equal(response.reasoning, 'Let me see');
+    assert.equal(response.text, 'Done');
+    testMatch.same(response.usage, {
       inputTokens: 10,
       outputTokens: 6,
       cachedInputTokens: 4,
       reasoningTokens: 3,
     });
-    expect(bodies.at(-1)).toMatchObject({
+    testMatch.like(bodies.at(-1), {
       messages: [
         {
           role: 'user',
@@ -496,8 +507,8 @@ describe('[3.2] the Chat Completions API', () => {
       ],
       reasoning_effort: 'low',
     });
-    expect(llm.hasFileUrls).toBe(false);
-    await expect(
+    assert.equal(llm.hasFileUrls, false);
+    await assert.rejects(
       llm.chat({
         messages: [
           {
@@ -506,23 +517,25 @@ describe('[3.2] the Chat Completions API', () => {
           },
         ],
       }),
-    ).rejects.toThrow(DeveloperError);
-    await expect(
+      DeveloperError,
+    );
+    await assert.rejects(
       llm.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: { budgetTokens: 2048 } }),
-    ).rejects.toThrow(DeveloperError);
+      DeveloperError,
+    );
   });
 
-  it('[3.2.6] maxRetries reaches the client; built-in tools need the Responses API', async () => {
+  test('[3.2.6] maxRetries reaches the client; built-in tools need the Responses API', async () => {
     const llm = LlmOpenai.create('retries')
       .configure({ model: 'gpt-x', apiKey: 'none', baseUrl: url, maxRetries: 0 })
       .native({ maxRetries: 5 })
       .attach();
     await llm.connect();
-    expect(llm.native.maxRetries).toBe(0);
+    assert.equal(llm.native.maxRetries, 0);
     const searching = LlmOpenai.create('searching')
       .configure({ model: 'gpt-x', apiKey: 'none', baseUrl: url, webSearch: true })
       .attach();
-    await expect(searching.connect()).rejects.toThrow(DeveloperError);
+    await assert.rejects(searching.connect(), DeveloperError);
   });
 
   /** An open model on the Responses API of the fake server. */
@@ -563,9 +576,9 @@ describe('[3.2] the Chat Completions API', () => {
     ...extra,
   });
 
-  it('[3.2.7] the Responses API: instructions, input items, built-in tools and the answer', async () => {
+  test('[3.2.7] the Responses API: instructions, input items, built-in tools and the answer', async () => {
     const llm = await responding();
-    expect(llm.hasFileUrls).toBe(true);
+    assert.equal(llm.hasFileUrls, true);
     answers.set('/responses', () =>
       JSON.stringify(
         response([
@@ -625,7 +638,7 @@ describe('[3.2] the Chat Completions API', () => {
       output: { name: 'answer', schema },
       reasoning: { effort: 'high' },
     });
-    expect(answer).toMatchObject({
+    testMatch.like(answer, {
       model: 'gpt-x-2026',
       reasoning: 'Thinking',
       text: 'Calling',
@@ -633,7 +646,7 @@ describe('[3.2] the Chat Completions API', () => {
       finish: 'tool-calls',
       usage: { inputTokens: 12, outputTokens: 8, cachedInputTokens: 5, reasoningTokens: 2 },
     });
-    expect(bodies.at(-1)).toEqual({
+    testMatch.same(bodies.at(-1), {
       model: 'gpt-x',
       instructions: 'Be short',
       input: [
@@ -671,13 +684,17 @@ describe('[3.2] the Chat Completions API', () => {
         response([], { status: 'incomplete', incomplete_details: { reason: 'max_output_tokens' } }),
       ),
     );
-    expect((await llm.chat({ messages: [{ role: 'user', content: 'A?' }] })).finish).toBe('length');
-    await expect(
+    assert.equal(
+      (await llm.chat({ messages: [{ role: 'user', content: 'A?' }] })).finish,
+      'length',
+    );
+    await assert.rejects(
       llm.chat({ messages: [{ role: 'user', content: 'A?' }], stop: ['END'] }),
-    ).rejects.toThrow(DeveloperError);
+      DeveloperError,
+    );
   });
 
-  it('[3.2.8] the Responses API streams the reasoning summary and the text', async () => {
+  test('[3.2.8] the Responses API streams the reasoning summary and the text', async () => {
     const llm = await responding();
     const event = (type: string, extra: Record<string, unknown>): string =>
       `event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: 0, ...extra })}\n\n`;
@@ -719,28 +736,28 @@ describe('[3.2] the Chat Completions API', () => {
     for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
       chunks.push(chunk);
     }
-    expect(chunks.slice(0, 3)).toEqual([
+    testMatch.same(chunks.slice(0, 3), [
       { type: 'reasoning', text: 'Hm' },
       { type: 'text', text: 'Hel' },
       { type: 'text', text: 'lo' },
     ]);
-    expect(chunks.at(-1)).toMatchObject({
+    testMatch.like(chunks.at(-1), {
       type: 'done',
       response: { text: 'Hello', reasoning: 'Hm', finish: 'stop' },
     });
-    expect(bodies.at(-1)).toMatchObject({ stream: true });
+    testMatch.like(bodies.at(-1), { stream: true });
   });
 
-  it('[3.2.9] sends wav and mp3 recordings as input_audio; the Responses API takes none', async () => {
+  test('[3.2.9] sends wav and mp3 recordings as input_audio; the Responses API takes none', async () => {
     const llm = await opened();
-    expect(llm.audioTypes).toEqual([
+    testMatch.same(llm.audioTypes, [
       'audio/wav',
       'audio/x-wav',
       'audio/wave',
       'audio/mpeg',
       'audio/mp3',
     ]);
-    expect(llm.hasAudioUrls).toBe(false);
+    assert.equal(llm.hasAudioUrls, false);
     answers.set('/chat/completions', () => completion({ content: 'Heard' }, 'stop'));
     const answer = await llm.chat({
       model: 'gpt-4o-audio-preview',
@@ -755,8 +772,8 @@ describe('[3.2] the Chat Completions API', () => {
         },
       ],
     });
-    expect(answer.text).toBe('Heard');
-    expect((bodies.at(-1)?.['messages'] as unknown[])[0]).toEqual({
+    assert.equal(answer.text, 'Heard');
+    testMatch.same((bodies.at(-1)?.['messages'] as unknown[])[0], {
       role: 'user',
       content: [
         { type: 'text', text: 'Transcribe' },
@@ -766,25 +783,27 @@ describe('[3.2] the Chat Completions API', () => {
     });
     const count = bodies.length;
     const refused = async (content: unknown[]): Promise<void> => {
-      await expect(
+      await assert.rejects(
         llm.chat({ messages: [{ role: 'user', content }] } as Parameters<LlmOpenai['chat']>[0]),
-      ).rejects.toThrow(DeveloperError);
+        DeveloperError,
+      );
     };
     await refused([{ type: 'audio', mediaType: 'audio/flac', data: 'ZkxhQw==' }]);
     await refused([{ type: 'audio', mediaType: 'audio/wav', url: 'https://x.io/a.wav' }]);
     const responses = await responding();
-    expect(responses.audioTypes).toEqual([]);
-    await expect(
+    testMatch.same(responses.audioTypes, []);
+    await assert.rejects(
       responses.chat({
         messages: [
           { role: 'user', content: [{ type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' }] },
         ],
       }),
-    ).rejects.toThrow(DeveloperError);
-    expect(bodies.length).toBe(count);
+      DeveloperError,
+    );
+    assert.equal(bodies.length, count);
   });
 
-  it('[3.2.10] computer use: the tool, its calls as typed tool calls, the screenshot back', async () => {
+  test('[3.2.10] computer use: the tool, its calls as typed tool calls, the screenshot back', async () => {
     const options = {
       model: 'computer-use-preview',
       apiKey: 'none',
@@ -812,7 +831,7 @@ describe('[3.2] the Chat Completions API', () => {
       ),
     );
     const first = await llm.chat({ messages: [{ role: 'user', content: 'Open the docs' }] });
-    expect(bodies.at(-1)).toMatchObject({
+    testMatch.like(bodies.at(-1), {
       model: 'computer-use-preview',
       tools: [
         {
@@ -823,17 +842,17 @@ describe('[3.2] the Chat Completions API', () => {
         },
       ],
     });
-    expect(first.finish).toBe('tool-calls');
+    assert.equal(first.finish, 'tool-calls');
     const [call] = first.toolCalls;
-    expect(call?.name).toBe(openaiComputer.toolName);
-    const computer = call === undefined ? undefined : openaiComputer.callOf(call);
-    expect(computer).toEqual({
+    assert.equal(call?.name, openaiComputer.toolName);
+    const computer = openaiComputer.callOf(call);
+    testMatch.same(computer, {
       actions: [{ type: 'click', button: 'left', x: 10, y: 20 }],
       safetyChecks: [{ id: 'sc_1', code: 'malicious_instructions', message: 'Careful' }],
       itemId: 'cu_1',
     });
-    expect(openaiComputer.callOf({ id: 'x', name: 'find', input: {} })).toBeUndefined();
-    if (call === undefined || computer === undefined) {
+    assert.equal(openaiComputer.callOf({ id: 'x', name: 'find', input: {} }), undefined);
+    if (computer === undefined) {
       return;
     }
     answers.set('/responses', () =>
@@ -881,7 +900,7 @@ describe('[3.2] the Chat Completions API', () => {
         },
       ],
     });
-    expect((bodies.at(-1)?.['input'] as unknown[]).slice(1)).toEqual([
+    testMatch.same((bodies.at(-1)?.['input'] as unknown[]).slice(1), [
       { type: 'reasoning', id: 'rs_1', summary: [] },
       {
         type: 'computer_call',
@@ -901,7 +920,7 @@ describe('[3.2] the Chat Completions API', () => {
       },
     ]);
     const next = second.toolCalls[0];
-    expect(next === undefined ? undefined : openaiComputer.callOf(next)?.actions).toEqual([
+    testMatch.same(next === undefined ? undefined : openaiComputer.callOf(next)?.actions, [
       { type: 'type', text: 'leyyo' },
       { type: 'keypress', keys: ['ENTER'] },
       { type: 'scroll', x: 1, y: 2, scrollX: 0, scrollY: 300 },
@@ -918,7 +937,7 @@ describe('[3.2] the Chat Completions API', () => {
       { type: 'wait' },
     ]);
     const count = bodies.length;
-    await expect(
+    await assert.rejects(
       llm.chat({
         messages: [
           { role: 'user', content: 'Open the docs' },
@@ -929,14 +948,16 @@ describe('[3.2] the Chat Completions API', () => {
           },
         ],
       }),
-    ).rejects.toThrow(DeveloperError);
-    await expect(
+      DeveloperError,
+    );
+    await assert.rejects(
       llm.chat({
         messages: [{ role: 'user', content: 'Hi' }],
         tools: [{ name: openaiComputer.toolName, description: 'Clash' }],
       }),
-    ).rejects.toThrow(DeveloperError);
-    expect(bodies.length).toBe(count);
+      DeveloperError,
+    );
+    assert.equal(bodies.length, count);
     if (next === undefined) {
       return;
     }
@@ -951,57 +972,58 @@ describe('[3.2] the Chat Completions API', () => {
       ],
     });
     const sent = bodies.at(-1)?.['input'] as Record<string, unknown>[];
-    expect(sent[1]).toMatchObject({ type: 'computer_call', id: 'cu_2', call_id: 'call_2' });
-    expect((sent[1]?.['actions'] as unknown[])[2]).toEqual({
+    testMatch.like(sent[1], { type: 'computer_call', id: 'cu_2', call_id: 'call_2' });
+    testMatch.same((sent[1]?.['actions'] as unknown[])[2], {
       type: 'scroll',
       x: 1,
       y: 2,
       scroll_x: 0,
       scroll_y: 300,
     });
-    expect(sent[2]).toEqual({
+    testMatch.same(sent[2], {
       type: 'computer_call_output',
       call_id: 'call_2',
       output: { type: 'computer_screenshot', image_url: 'https://x.io/s.png' },
     });
   });
 
-  it('[3.2.11] computer use needs the Responses API and a valid display', async () => {
+  test('[3.2.11] computer use needs the Responses API and a valid display', async () => {
     const make = (name: string, options: Record<string, unknown>): LlmOpenai =>
       LlmOpenai.create(name)
         .configure({ model: 'computer-use-preview', apiKey: 'none', baseUrl: url, ...options })
         .attach();
     const display = { displayWidth: 1024, displayHeight: 768, environment: 'mac' };
-    await expect(make('chat-computer', { computerUse: display }).connect()).rejects.toThrow(
-      DeveloperError,
-    );
+    await assert.rejects(make('chat-computer', { computerUse: display }).connect(), DeveloperError);
     for (const computerUse of [
       { ...display, displayWidth: 0 },
       { ...display, displayHeight: 1.5 },
       { ...display, environment: 'amiga' },
     ]) {
-      await expect(
+      await assert.rejects(
         make('bad-computer', { api: 'responses', computerUse }).connect(),
-      ).rejects.toThrow(DeveloperError);
+        DeveloperError,
+      );
       llms.$testReset();
     }
-    await expect(
+    await assert.doesNotReject(
       make('good-computer', { api: 'responses', computerUse: display }).connect(),
-    ).resolves.toBeUndefined();
+    );
   });
 });
 
 describe('[3.3] en texts', () => {
-  it('[3.3.1] every value of every literal has a text', () => {
+  test('[3.3.1] every value of every literal has a text', () => {
     const texts = en as Record<string, Record<string, string> | undefined>;
-    expect(Object.keys(texts['leyyo.llm.openai.OpenaiApi'] ?? {}).sort()).toEqual(
+    testMatch.same(
+      Object.keys(texts['leyyo.llm.openai.OpenaiApi'] ?? {}).sort(),
       [...OpenaiApiItems].sort(),
     );
   });
 
-  it('[3.3.2] every computer environment has a text', () => {
+  test('[3.3.2] every computer environment has a text', () => {
     const texts = en as Record<string, Record<string, string> | undefined>;
-    expect(Object.keys(texts['leyyo.llm.openai.OpenaiComputerEnvironment'] ?? {}).sort()).toEqual(
+    testMatch.same(
+      Object.keys(texts['leyyo.llm.openai.OpenaiComputerEnvironment'] ?? {}).sort(),
       [...OpenaiComputerEnvironmentItems].sort(),
     );
   });
@@ -1071,15 +1093,15 @@ describe('[3.4] refusals, strict schemas and errors', () => {
   });
   const ASK = { messages: [{ role: 'user' as const, content: 'A?' }] };
 
-  it('[3.4.1] a refusal of structured output is the text, content-filter and no output', async () => {
+  test('[3.4.1] a refusal of structured output is the text, content-filter and no output', async () => {
     const llm = await opened();
     answers.set('/chat/completions', () =>
       completion({ content: null, refusal: 'I cannot help' }, 'stop'),
     );
     const output = { schema: { type: 'object' } };
     const response = await llm.chat({ ...ASK, output });
-    expect(response).toMatchObject({ text: 'I cannot help', finish: 'content-filter' });
-    expect(response.output).toBeUndefined();
+    testMatch.like(response, { text: 'I cannot help', finish: 'content-filter' });
+    assert.equal(response.output, undefined);
     answers.set('/chat/completions', () =>
       sse([
         chunk({ role: 'assistant', refusal: 'I can' }),
@@ -1096,14 +1118,14 @@ describe('[3.4] refusals, strict schemas and errors', () => {
         done = piece;
       }
     }
-    expect(texts).toEqual(['I can', 'not help']);
-    expect(done).toMatchObject({
+    testMatch.same(texts, ['I can', 'not help']);
+    testMatch.like(done, {
       type: 'done',
       response: { text: 'I cannot help', finish: 'content-filter' },
     });
   });
 
-  it('[3.4.2] strict only for a schema strict mode takes', async () => {
+  test('[3.4.2] strict only for a schema strict mode takes', async () => {
     const llm = await opened();
     answers.set('/chat/completions', () => completion({ content: '{"a":1}' }, 'stop'));
     const strictOf = async (schema: Record<string, unknown>): Promise<unknown> => {
@@ -1130,10 +1152,10 @@ describe('[3.4] refusals, strict schemas and errors', () => {
       },
       ['a', 'list'],
     );
-    expect(await strictOf(Strict)).toBe(true);
-    expect(await strictOf(Optional)).toBe(false);
-    expect(await strictOf(Nested)).toBe(false);
-    expect(await strictOf({ type: 'object', properties: { a: { type: 'number' } } })).toBe(false);
+    assert.equal(await strictOf(Strict), true);
+    assert.equal(await strictOf(Optional), false);
+    assert.equal(await strictOf(Nested), false);
+    assert.equal(await strictOf({ type: 'object', properties: { a: { type: 'number' } } }), false);
     const responses = await opened('responses');
     answers.set(
       '/responses',
@@ -1141,10 +1163,10 @@ describe('[3.4] refusals, strict schemas and errors', () => {
         '{"id":"r","object":"response","model":"gpt-x","status":"completed","output":[{"type":"message","id":"m","role":"assistant","status":"completed","content":[{"type":"output_text","text":"{}","annotations":[]}]}]}',
     );
     await responses.chat({ ...ASK, output: { schema: Optional } });
-    expect(bodies.at(-1)?.['text']).toMatchObject({ format: { strict: false } });
+    testMatch.like(bodies.at(-1)?.['text'], { format: { strict: false } });
   });
 
-  it('[3.4.3] errors of a stream without a status by their type; bad arguments fail', async () => {
+  test('[3.4.3] errors of a stream without a status by their type; bad arguments fail', async () => {
     const llm = await opened();
     const seen: unknown[] = [];
     const streamed = async (): Promise<unknown> => {
@@ -1160,11 +1182,11 @@ describe('[3.4] refusals, strict schemas and errors', () => {
     const failing = (type: string, code: string | null = null): string =>
       `data: ${JSON.stringify(chunk({ content: 'a' }))}\n\ndata: ${JSON.stringify({ error: { message: 'x', type, code } })}\n\n`;
     answers.set('/chat/completions', () => failing('server_error'));
-    expect(await streamed()).toBeInstanceOf(LlmUnavailableError);
+    assert.ok((await streamed()) instanceof LlmUnavailableError);
     answers.set('/chat/completions', () => failing('requests', 'rate_limit_exceeded'));
-    expect(await streamed()).toBeInstanceOf(LlmQuotaError);
+    assert.ok((await streamed()) instanceof LlmQuotaError);
     answers.set('/chat/completions', () => failing('invalid_request_error'));
-    expect(await streamed()).toBeInstanceOf(LlmRequestError);
+    assert.ok((await streamed()) instanceof LlmRequestError);
     answers.set('/chat/completions', () =>
       sse([
         chunk({
@@ -1174,8 +1196,8 @@ describe('[3.4] refusals, strict schemas and errors', () => {
       ]),
     );
     const truncated = await streamed();
-    expect(truncated).toBeInstanceOf(LlmOutputError);
-    expect((truncated as LlmOutputError).params).toMatchObject({ reason: 'tool-arguments' });
+    assert.ok(truncated instanceof LlmOutputError);
+    testMatch.like(truncated.params, { reason: 'tool-arguments' });
     const quota = llm.mapError(
       openai.APIError.generate(
         429,
@@ -1184,11 +1206,11 @@ describe('[3.4] refusals, strict schemas and errors', () => {
         new Headers({ 'retry-after-ms': '250' }),
       ),
     );
-    expect(quota.params).toMatchObject({ retryAfterMs: 250 });
-    expect(llm.mapError(new openai.APIConnectionTimeoutError())).toBeInstanceOf(LlmTimeoutError);
+    testMatch.like(quota.params, { retryAfterMs: 250 });
+    assert.ok(llm.mapError(new openai.APIConnectionTimeoutError()) instanceof LlmTimeoutError);
   });
 
-  it('[3.4.4] a stream that ends without its finish reason is cut, never a finished answer', async () => {
+  test('[3.4.4] a stream that ends without its finish reason is cut, never a finished answer', async () => {
     const llm = await opened();
     // A proxy closed the body halfway: no finish reason, no [DONE].
     answers.set(
@@ -1196,8 +1218,8 @@ describe('[3.4] refusals, strict schemas and errors', () => {
       () => `data: ${JSON.stringify(chunk({ content: 'Hel' }))}\n\n`,
     );
     const cut = await testTool.rejectionOf(chunksOf(llm.stream(ASK)));
-    expect(cut).toBeInstanceOf(LlmProviderError);
-    expect((cut as LlmProviderError).params).toMatchObject({ op: 'stream', reason: 'truncated' });
+    assert.ok(cut instanceof LlmProviderError);
+    testMatch.like(cut.params, { op: 'stream', reason: 'truncated' });
     const responses = await opened('responses');
     answers.set(
       '/responses',
@@ -1205,10 +1227,10 @@ describe('[3.4] refusals, strict schemas and errors', () => {
         `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'Hel', item_id: 'm', output_index: 0, content_index: 0, sequence_number: 1 })}\n\n`,
     );
     const cutResponse = await testTool.rejectionOf(chunksOf(responses.stream(ASK)));
-    expect((cutResponse as LlmProviderError).params).toMatchObject({ reason: 'truncated' });
+    testMatch.like((cutResponse as LlmProviderError).params, { reason: 'truncated' });
   });
 
-  it('[3.4.5] tool calls: a new id at the same index is a new call; a name sent again is not doubled', async () => {
+  test('[3.4.5] tool calls: a new id at the same index is a new call; a name sent again is not doubled', async () => {
     const llm = await opened();
     const call = (id: string | undefined, name: string | undefined, args: string): unknown =>
       chunk({
@@ -1225,7 +1247,7 @@ describe('[3.4] refusals, strict schemas and errors', () => {
       sse([call('c1', 'a', '{"a":1}'), call('c2', 'b', '{"b":2}'), chunk({}, 'tool_calls')]),
     );
     const two = (await chunksOf(llm.stream(ASK))).at(-1);
-    expect(two).toMatchObject({
+    testMatch.like(two, {
       response: {
         toolCalls: [
           { id: 'c1', name: 'a', input: { a: 1 } },
@@ -1238,10 +1260,10 @@ describe('[3.4] refusals, strict schemas and errors', () => {
       sse([call('c1', 'find', '{"q":'), call('c1', 'find', '"x"}'), chunk({}, 'tool_calls')]),
     );
     const one = (await chunksOf(llm.stream(ASK))).at(-1);
-    expect(one).toMatchObject({
+    testMatch.like(one, {
       response: { toolCalls: [{ id: 'c1', name: 'find', input: { q: 'x' } }] },
     });
-    expect(one?.type === 'done' ? one.response.toolCalls : []).toHaveLength(1);
+    assert.equal((one?.type === 'done' ? one.response.toolCalls : []).length, 1);
     // The pieces of OpenAI itself: the name once, then the arguments without an id.
     answers.set('/chat/completions', () =>
       sse([
@@ -1250,12 +1272,12 @@ describe('[3.4] refusals, strict schemas and errors', () => {
         chunk({}, 'tool_calls'),
       ]),
     );
-    expect((await chunksOf(llm.stream(ASK))).at(-1)).toMatchObject({
+    testMatch.like((await chunksOf(llm.stream(ASK))).at(-1), {
       response: { toolCalls: [{ id: 'c1', name: 'find', input: { q: 'y' } }] },
     });
   });
 
-  it('[3.4.6] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
+  test('[3.4.6] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
     const closed: string[] = [];
     const stalling = await testKit.httpServer((request, response) => {
       const isStream = bodyOf(request)['stream'] === true;
@@ -1286,14 +1308,14 @@ describe('[3.4] refusals, strict schemas and errors', () => {
         .attach();
       await llm.connect();
       const chat = await testTool.rejectionOf(llm.chat(ASK));
-      expect(chat).toBeInstanceOf(LlmTimeoutError);
-      expect((chat as LlmTimeoutError).params).toMatchObject({ op: 'chat', timeoutMs: 300 });
+      assert.ok(chat instanceof LlmTimeoutError);
+      testMatch.like(chat.params, { op: 'chat', timeoutMs: 300 });
       const ping = await testTool.rejectionOf(llm.ping());
-      expect((ping as LlmTimeoutError).params).toMatchObject({ op: 'ping', timeoutMs: 300 });
+      testMatch.like((ping as LlmTimeoutError).params, { op: 'ping', timeoutMs: 300 });
       const stream = await testTool.rejectionOf(chunksOf(llm.stream(ASK)));
-      expect((stream as LlmTimeoutError).params).toMatchObject({ op: 'stream', timeoutMs: 300 });
+      testMatch.like((stream as LlmTimeoutError).params, { op: 'stream', timeoutMs: 300 });
       await vi.waitFor(() => {
-        expect(closed).toEqual(expect.arrayContaining(['/chat/completions', '/models', 'stream']));
+        testMatch.same(closed, testMatch.someOf(['/chat/completions', '/models', 'stream']));
       });
       // A caller that stops after the first chunk: the provider's request ends at once.
       closed.length = 0;
@@ -1303,11 +1325,11 @@ describe('[3.4] refusals, strict schemas and errors', () => {
         .attach();
       await patient.connect();
       for await (const piece of patient.stream(ASK)) {
-        expect(piece).toEqual({ type: 'text', text: 'Hel' });
+        testMatch.same(piece, { type: 'text', text: 'Hel' });
         break;
       }
       await vi.waitFor(() => {
-        expect(closed).toEqual(['stream']);
+        testMatch.same(closed, ['stream']);
       });
     } finally {
       await stalling.close();
@@ -1316,11 +1338,11 @@ describe('[3.4] refusals, strict schemas and errors', () => {
 });
 
 describe('[3.5] sealed fields', () => {
-  it('[3.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmOpenaiConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual(['api', 'apiKey', 'baseUrl', 'organization', 'project']);
+    testMatch.same(sealed, ['api', 'apiKey', 'baseUrl', 'organization', 'project']);
   });
 });

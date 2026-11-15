@@ -1,7 +1,8 @@
 import { createServer, type IncomingHttpHeaders, type ServerHttp2Stream } from 'node:http2';
 import type { AddressInfo } from 'node:net';
 import { crc32 } from 'node:zlib';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
@@ -17,7 +18,7 @@ import {
   type LlmTool,
 } from '@leyyo/llm';
 import { llmSuite } from '@leyyo/llm/testing';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   bedrock,
   LLM_BEDROCK_CONFIG,
@@ -290,17 +291,18 @@ describe('[3.1] Amazon Bedrock', () => {
     return llm;
   };
 
-  it('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+  test('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
     const llm = await opened('missing', { endpoint: 'http://127.0.0.1:1' });
-    expect(llm.native).toBeInstanceOf(bedrock.BedrockRuntimeClient);
-    await expect(llm.chat({ messages: [{ role: 'user', content: 'Hello' }] })).rejects.toThrow(
+    assert.ok(llm.native instanceof bedrock.BedrockRuntimeClient);
+    await assert.rejects(
+      llm.chat({ messages: [{ role: 'user', content: 'Hello' }] }),
       LlmUnavailableError,
     );
     await llm.close();
-    expect(llm.isConnected).toBe(false);
+    assert.equal(llm.isConnected, false);
   });
 
-  it('[3.1.2] maps the errors by their name, their code and their status', async () => {
+  test('[3.1.2] maps the errors by their name, their code and their status', async () => {
     const llm = await opened('errors');
     const of = (name: string, status?: number, code?: string): unknown =>
       llm.mapError({
@@ -308,41 +310,43 @@ describe('[3.1] Amazon Bedrock', () => {
         ...(code === undefined ? {} : { code }),
         ...(status === undefined ? {} : { $metadata: { httpStatusCode: status } }),
       });
-    expect(of('ThrottlingException', 429)).toBeInstanceOf(LlmQuotaError);
-    expect(of('ServiceQuotaExceededException', 400)).toBeInstanceOf(LlmQuotaError);
-    expect(of('AccessDeniedException', 403)).toBeInstanceOf(LlmAuthenticationError);
-    expect(of('ExpiredTokenException', 400)).toBeInstanceOf(LlmAuthenticationError);
-    expect(of('CredentialsProviderError')).toBeInstanceOf(LlmAuthenticationError);
-    expect(of('ValidationException', 400)).toBeInstanceOf(LlmRequestError);
-    expect(of('ResourceNotFoundException', 404)).toBeInstanceOf(LlmRequestError);
-    expect(of('ModelNotReadyException', 429)).toBeInstanceOf(LlmUnavailableError);
-    expect(of('InternalServerException', 500)).toBeInstanceOf(LlmUnavailableError);
-    expect(of('TimeoutError')).toBeInstanceOf(LlmTimeoutError);
-    expect(of('ModelTimeoutException', 408)).toBeInstanceOf(LlmTimeoutError);
-    expect(of('Error', undefined, 'ECONNREFUSED')).toBeInstanceOf(LlmUnavailableError);
-    expect(of('Other', 401)).toBeInstanceOf(LlmAuthenticationError);
-    expect(of('Other', 429)).toBeInstanceOf(LlmQuotaError);
-    expect(of('Other', 422)).toBeInstanceOf(LlmRequestError);
-    expect(of('Other', 502)).toBeInstanceOf(LlmUnavailableError);
-    expect(of('Other', 409)).toBeInstanceOf(LlmProviderError);
-    expect(of('Other')).toBeInstanceOf(LlmProviderError);
-    expect(llm.mapError('text')).toBeInstanceOf(LlmProviderError);
+    assert.ok(of('ThrottlingException', 429) instanceof LlmQuotaError);
+    assert.ok(of('ServiceQuotaExceededException', 400) instanceof LlmQuotaError);
+    assert.ok(of('AccessDeniedException', 403) instanceof LlmAuthenticationError);
+    assert.ok(of('ExpiredTokenException', 400) instanceof LlmAuthenticationError);
+    assert.ok(of('CredentialsProviderError') instanceof LlmAuthenticationError);
+    assert.ok(of('ValidationException', 400) instanceof LlmRequestError);
+    assert.ok(of('ResourceNotFoundException', 404) instanceof LlmRequestError);
+    assert.ok(of('ModelNotReadyException', 429) instanceof LlmUnavailableError);
+    assert.ok(of('InternalServerException', 500) instanceof LlmUnavailableError);
+    assert.ok(of('TimeoutError') instanceof LlmTimeoutError);
+    assert.ok(of('ModelTimeoutException', 408) instanceof LlmTimeoutError);
+    assert.ok(of('Error', undefined, 'ECONNREFUSED') instanceof LlmUnavailableError);
+    assert.ok(of('Other', 401) instanceof LlmAuthenticationError);
+    assert.ok(of('Other', 429) instanceof LlmQuotaError);
+    assert.ok(of('Other', 422) instanceof LlmRequestError);
+    assert.ok(of('Other', 502) instanceof LlmUnavailableError);
+    assert.ok(of('Other', 409) instanceof LlmProviderError);
+    assert.ok(of('Other') instanceof LlmProviderError);
+    assert.ok(llm.mapError('text') instanceof LlmProviderError);
     // The SDK's own exceptions, parsed from the answer of the server.
-    await expect(
+    await assert.rejects(
       llm.chat({
         model: 'fail-ValidationException-400',
         messages: [{ role: 'user', content: 'x' }],
       }),
-    ).rejects.toThrow(LlmRequestError);
-    await expect(
+      LlmRequestError,
+    );
+    await assert.rejects(
       llm.chat({
         model: 'fail-ThrottlingException-429',
         messages: [{ role: 'user', content: 'x' }],
       }),
-    ).rejects.toThrow(LlmQuotaError);
+      LlmQuotaError,
+    );
   });
 
-  it('[3.1.3] ping resolves the credentials or the token', async () => {
+  test('[3.1.3] ping resolves the credentials or the token', async () => {
     await (await opened('ping')).ping();
     await (await opened('token', { apiKey: 'key' })).ping();
     const broken = await opened(
@@ -353,10 +357,10 @@ describe('[3.1] Amazon Bedrock', () => {
           Promise.reject(Object.assign(new Error('none'), { name: 'CredentialsProviderError' })),
       },
     );
-    await expect(broken.ping()).rejects.toThrow(LlmAuthenticationError);
+    await assert.rejects(broken.ping(), LlmAuthenticationError);
   });
 
-  it('[3.1.4] sends a Converse request and reads its answer', async () => {
+  test('[3.1.4] sends a Converse request and reads its answer', async () => {
     const llm = await opened('chat');
     const response = await llm.chat({
       system: 'Be short.',
@@ -366,25 +370,25 @@ describe('[3.1] Amazon Bedrock', () => {
       topP: 0.9,
       stop: ['END'],
     });
-    expect(response).toMatchObject({
+    testMatch.like(response, {
       model: 'model-a',
       text: 'pong',
       finish: 'stop',
       usage: { inputTokens: 5, outputTokens: 3 },
     });
-    expect(bodies.at(-1)).toEqual({
+    testMatch.same(bodies.at(-1), {
       messages: [{ role: 'user', content: [{ text: 'Ping' }] }],
       system: [{ text: 'Be short.' }],
       inferenceConfig: { maxTokens: 20, temperature: 0.5, topP: 0.9, stopSequences: ['END'] },
     });
     const finishOf = async (id: string): Promise<string> =>
       (await llm.chat({ model: id, messages: [{ role: 'user', content: 'x' }] })).finish;
-    expect(await finishOf('model-long')).toBe('length');
-    expect(await finishOf('model-filtered')).toBe('content-filter');
-    expect(await finishOf('model-odd')).toBe('other');
+    assert.equal(await finishOf('model-long'), 'length');
+    assert.equal(await finishOf('model-filtered'), 'content-filter');
+    assert.equal(await finishOf('model-odd'), 'other');
   });
 
-  it('[3.1.5] maps tools, tool choices, tool results and images', async () => {
+  test('[3.1.5] maps tools, tool choices, tool results and images', async () => {
     const llm = await opened('tools');
     const response = await llm.chat({
       messages: [
@@ -399,20 +403,20 @@ describe('[3.1] Amazon Bedrock', () => {
       tools: [WEATHER, { name: 'noop', description: 'Nothing' }],
       toolChoice: 'required',
     });
-    expect(response.finish).toBe('tool-calls');
-    expect(response.text).toBe('Let me look.');
-    expect(response.toolCalls).toEqual([
+    assert.equal(response.finish, 'tool-calls');
+    assert.equal(response.text, 'Let me look.');
+    testMatch.same(response.toolCalls, [
       { id: 'tooluse_2', name: 'get_weather', input: { city: 'Paris' } },
     ]);
     const sent = bodies.at(-1) as {
       messages: { content: unknown[] }[];
       toolConfig: { tools: unknown[]; toolChoice: unknown };
     };
-    expect(sent.messages[0]?.content[1]).toEqual({
+    testMatch.same(sent.messages[0]?.content[1], {
       image: { format: 'png', source: { bytes: Buffer.from('png').toString('base64') } },
     });
-    expect(sent.toolConfig.toolChoice).toEqual({ any: {} });
-    expect(sent.toolConfig.tools[1]).toEqual({
+    testMatch.same(sent.toolConfig.toolChoice, { any: {} });
+    testMatch.same(sent.toolConfig.tools[1], {
       toolSpec: {
         name: 'noop',
         description: 'Nothing',
@@ -423,8 +427,8 @@ describe('[3.1] Amazon Bedrock', () => {
       await llm.chat({ messages: [{ role: 'user', content: 'x' }], tools: [WEATHER], toolChoice });
       return (bodies.at(-1) as { toolConfig: { toolChoice: unknown } }).toolConfig.toolChoice;
     };
-    expect(await choiceOf('auto')).toEqual({ auto: {} });
-    expect(await choiceOf({ name: 'get_weather' })).toEqual({ tool: { name: 'get_weather' } });
+    testMatch.same(await choiceOf('auto'), { auto: {} });
+    testMatch.same(await choiceOf({ name: 'get_weather' }), { tool: { name: 'get_weather' } });
 
     // `none` without tool blocks sends no tools; with them, the tools without a choice.
     await llm.chat({
@@ -432,7 +436,7 @@ describe('[3.1] Amazon Bedrock', () => {
       tools: [WEATHER],
       toolChoice: 'none',
     });
-    expect(bodies.at(-1)?.['toolConfig']).toBeUndefined();
+    assert.equal(bodies.at(-1)?.['toolConfig'], undefined);
     await llm.chat({
       messages: [
         { role: 'user', content: 'Weather?' },
@@ -455,8 +459,8 @@ describe('[3.1] Amazon Bedrock', () => {
       toolChoice: 'none',
     });
     const last = bodies.at(-1) as { messages: unknown[]; toolConfig: Record<string, unknown> };
-    expect(last.toolConfig['toolChoice']).toBeUndefined();
-    expect(last.messages).toEqual([
+    assert.equal(last.toolConfig['toolChoice'], undefined);
+    testMatch.same(last.messages, [
       { role: 'user', content: [{ text: 'Weather?' }] },
       {
         role: 'assistant',
@@ -473,24 +477,25 @@ describe('[3.1] Amazon Bedrock', () => {
         ],
       },
     ]);
-    await expect(
+    await assert.rejects(
       llm.chat({
         messages: [
           { role: 'user', content: [{ type: 'image', mediaType: 'image/bmp', data: 'AA==' }] },
         ],
       }),
-    ).rejects.toThrow(LlmRequestError);
+      LlmRequestError,
+    );
   });
 
-  it('[3.1.6] asks for structured output with the native JSON schema format', async () => {
+  test('[3.1.6] asks for structured output with the native JSON schema format', async () => {
     const llm = await opened('output');
     const schema = { type: 'object', properties: { city: { type: 'string' } } };
     const response = await llm.chat({
       messages: [{ role: 'user', content: 'Paris' }],
       output: { name: 'place', schema },
     });
-    expect(response.output).toEqual({ city: 'Paris' });
-    expect(bodies.at(-1)?.['outputConfig']).toEqual({
+    testMatch.same(response.output, { city: 'Paris' });
+    testMatch.same(bodies.at(-1)?.['outputConfig'], {
       textFormat: {
         type: 'json_schema',
         structure: { jsonSchema: { name: 'place', schema: JSON.stringify(schema) } },
@@ -498,7 +503,7 @@ describe('[3.1] Amazon Bedrock', () => {
     });
   });
 
-  it('[3.1.7] streams text, then the whole answer with its tool calls', async () => {
+  test('[3.1.7] streams text, then the whole answer with its tool calls', async () => {
     const llm = await opened('stream');
     const texts: string[] = [];
     let done: LlmChatResponse | undefined;
@@ -512,8 +517,8 @@ describe('[3.1] Amazon Bedrock', () => {
         done = chunk.response;
       }
     }
-    expect(texts).toEqual(['one ', 'two']);
-    expect(done).toMatchObject({
+    testMatch.same(texts, ['one ', 'two']);
+    testMatch.like(done, {
       model: 'model-a',
       text: 'one two',
       finish: 'tool-calls',
@@ -522,10 +527,10 @@ describe('[3.1] Amazon Bedrock', () => {
     });
   });
 
-  it('[3.1.8] embeds with Titan per text and with Cohere in batches', async () => {
+  test('[3.1.8] embeds with Titan per text and with Cohere in batches', async () => {
     const llm = await opened('embed');
     const titan = await llm.embed({ inputs: ['ab', 'abc'], dimensions: 256 });
-    expect(titan).toEqual({
+    testMatch.same(titan, {
       model: 'amazon.titan-embed-text-v2:0',
       vectors: [
         [2, 0.5],
@@ -533,55 +538,53 @@ describe('[3.1] Amazon Bedrock', () => {
       ],
       inputTokens: 4,
     });
-    expect(bodies.at(-1)).toEqual({ inputText: 'abc', normalize: true, dimensions: 256 });
+    testMatch.same(bodies.at(-1), { inputText: 'abc', normalize: true, dimensions: 256 });
     await llm.embed({ model: 'amazon.titan-embed-text-v1', inputs: ['a'] });
-    expect(bodies.at(-1)).toEqual({ inputText: 'a' });
+    testMatch.same(bodies.at(-1), { inputText: 'a' });
     const inputs = Array.from({ length: 100 }, (_, index) => `text ${String(index)}`);
     const cohere = await llm.embed({ model: 'cohere.embed-english-v3', inputs });
-    expect(cohere.vectors).toHaveLength(100);
-    expect(cohere.vectors[96]).toEqual([0, 1]);
-    expect(cohere.inputTokens).toBe(0);
-    expect(bodies.at(-1)).toEqual({ texts: inputs.slice(96), input_type: 'search_document' });
+    assert.equal(cohere.vectors.length, 100);
+    testMatch.same(cohere.vectors[96], [0, 1]);
+    assert.equal(cohere.inputTokens, 0);
+    testMatch.same(bodies.at(-1), { texts: inputs.slice(96), input_type: 'search_document' });
     const v4 = await llm.embed({ model: 'cohere.embed-v4:0', inputs: ['a', 'b'], dimensions: 2 });
-    expect(v4.vectors).toEqual([
+    testMatch.same(v4.vectors, [
       [0, 1],
       [1, 1],
     ]);
-    expect(bodies.at(-1)).toEqual({
+    testMatch.same(bodies.at(-1), {
       texts: ['a', 'b'],
       input_type: 'search_document',
       output_dimension: 2,
     });
-    await expect(llm.embed({ model: 'other.embed', inputs: ['a'] })).rejects.toThrow(
-      LlmRequestError,
-    );
+    await assert.rejects(llm.embed({ model: 'other.embed', inputs: ['a'] }), LlmRequestError);
   });
 
-  it('[3.1.9] reads LLM_BEDROCK_* and AWS_REGION; credentials need both keys', async () => {
+  test('[3.1.9] reads LLM_BEDROCK_* and AWS_REGION; credentials need both keys', async () => {
     vi.stubEnv('AWS_REGION', 'eu-central-1');
     vi.stubEnv('LLM_BEDROCK_ACCESS_KEY_ID', 'AKIDTEST');
     vi.stubEnv('LLM_BEDROCK_SECRET_ACCESS_KEY', 'secret');
     vi.stubEnv('LLM_BEDROCK_MODEL', 'amazon.nova-lite-v1:0');
     const llm = LlmBedrock.create().configure(LLM_BEDROCK_CONFIG).attach();
     config.load({ sources: [envSource()] });
-    expect(llm.$leyyo.options()).toMatchObject({
+    testMatch.like(llm.$leyyo.options(), {
       region: 'eu-central-1',
       accessKeyId: 'AKIDTEST',
       secretAccessKey: 'secret',
       model: 'amazon.nova-lite-v1:0',
     });
     await llm.connect();
-    expect(await llm.native.config.region()).toBe('eu-central-1');
-    expect(await llm.native.config.credentials()).toMatchObject({ accessKeyId: 'AKIDTEST' });
+    assert.equal(await llm.native.config.region(), 'eu-central-1');
+    testMatch.like(await llm.native.config.credentials(), { accessKeyId: 'AKIDTEST' });
     await llm.close();
     const partial = LlmBedrock.create('partial')
       .configure({ region: 'us-east-1', accessKeyId: 'AKIDTEST' })
       .attach();
     const error = await testTool.rejectionOf(partial.connect());
-    expect((error as DeveloperError).code).toBe('leyyo.llm.bedrock.partial-credentials');
+    assert.equal((error as DeveloperError).code, 'leyyo.llm.bedrock.partial-credentials');
   });
 
-  it('[3.1.10] sends documents; refuses images by URL and documents of other types', async () => {
+  test('[3.1.10] sends documents; refuses images by URL and documents of other types', async () => {
     const llm = await opened('documents');
     await llm.chat({
       messages: [
@@ -599,7 +602,7 @@ describe('[3.1] Amazon Bedrock', () => {
         },
       ],
     });
-    expect(bodies.at(-1)?.['messages']).toEqual([
+    testMatch.same(bodies.at(-1)?.['messages'], [
       {
         role: 'user',
         content: [
@@ -619,15 +622,17 @@ describe('[3.1] Amazon Bedrock', () => {
       testTool.rejectionOf(
         llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest),
       );
-    expect(await refused({ type: 'image', url: 'https://example.com/a.png' })).toBeInstanceOf(
-      DeveloperError,
+    assert.ok(
+      (await refused({ type: 'image', url: 'https://example.com/a.png' })) instanceof
+        DeveloperError,
     );
-    expect(
-      await refused({ type: 'file', mediaType: 'application/zip', data: 'UEs=' }),
-    ).toBeInstanceOf(DeveloperError);
+    assert.ok(
+      (await refused({ type: 'file', mediaType: 'application/zip', data: 'UEs=' })) instanceof
+        DeveloperError,
+    );
   });
 
-  it('[3.1.11] thinking of the Anthropic models, signed reasoning back, the cache points', async () => {
+  test('[3.1.11] thinking of the Anthropic models, signed reasoning back, the cache points', async () => {
     const llm = await opened('thinking', { model: 'anthropic.claude-x' }, { maxAttempts: 3 });
     const response = await llm.chat({
       system: 'Be short.',
@@ -641,26 +646,26 @@ describe('[3.1] Amazon Bedrock', () => {
       reasoning: { effort: 'low' },
       promptCache: true,
     });
-    expect(response).toMatchObject({
+    testMatch.like(response, {
       reasoning: 'Think',
       text: 'Done',
       usage: { inputTokens: 7, outputTokens: 3, cachedInputTokens: 4, cacheWriteTokens: 1 },
     });
-    expect(response.message.content).toEqual([
+    testMatch.same(response.message.content, [
       { type: 'reasoning', text: 'Think', signature: 'sig-1' },
       { type: 'reasoning', text: '', data: Buffer.from('enc').toString('base64') },
       { type: 'text', text: 'Done' },
     ]);
     const body = bodies.at(-1) ?? {};
-    expect(body['additionalModelRequestFields']).toEqual({
+    testMatch.same(body['additionalModelRequestFields'], {
       thinking: { type: 'enabled', budget_tokens: 1024 },
     });
-    expect(body['inferenceConfig']).toEqual({ maxTokens: 1024 + 4096 });
-    expect(body['system']).toEqual([{ text: 'Be short.' }, { cachePoint: { type: 'default' } }]);
-    expect((body['toolConfig'] as { tools: unknown[] }).tools.at(-1)).toEqual({
+    testMatch.same(body['inferenceConfig'], { maxTokens: 1024 + 4096 });
+    testMatch.same(body['system'], [{ text: 'Be short.' }, { cachePoint: { type: 'default' } }]);
+    testMatch.same((body['toolConfig'] as { tools: unknown[] }).tools.at(-1), {
       cachePoint: { type: 'default' },
     });
-    expect((body['messages'] as { content: unknown[] }[])[1]?.content).toEqual([
+    testMatch.same((body['messages'] as { content: unknown[] }[])[1]?.content, [
       { text: 'Hello' },
       { cachePoint: { type: 'default' } },
     ]);
@@ -673,29 +678,30 @@ describe('[3.1] Amazon Bedrock', () => {
       reasoning: { budgetTokens: 2000 },
       maxTokens: 3000,
     });
-    expect((bodies.at(-1)?.['messages'] as { content: unknown[] }[])[1]?.content).toEqual([
+    testMatch.same((bodies.at(-1)?.['messages'] as { content: unknown[] }[])[1]?.content, [
       { reasoningContent: { reasoningText: { text: 'Think', signature: 'sig-1' } } },
       { reasoningContent: { redactedContent: Buffer.from('enc').toString('base64') } },
       { text: 'Done' },
     ]);
-    expect(bodies.at(-1)?.['inferenceConfig']).toEqual({ maxTokens: 3000 });
+    testMatch.same(bodies.at(-1)?.['inferenceConfig'], { maxTokens: 3000 });
     const other = await opened('other-model');
-    await expect(
+    await assert.rejects(
       other.chat({ messages: [{ role: 'user', content: 'Hi' }], reasoning: {} }),
-    ).rejects.toThrow(LlmRequestError);
+      LlmRequestError,
+    );
   });
 
-  it('[3.1.12] a stream gives the reasoning chunks; maxRetries is maxAttempts', async () => {
+  test('[3.1.12] a stream gives the reasoning chunks; maxRetries is maxAttempts', async () => {
     const llm = await opened('thinking-stream', { model: 'anthropic.claude-x' });
     const chunks: LlmChunk[] = [];
     for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
       chunks.push(chunk);
     }
-    expect(chunks.slice(0, 2)).toEqual([
+    testMatch.same(chunks.slice(0, 2), [
       { type: 'reasoning', text: 'Hm' },
       { type: 'text', text: 'Ok' },
     ]);
-    expect(chunks.at(-1)).toMatchObject({
+    testMatch.like(chunks.at(-1), {
       type: 'done',
       response: {
         message: {
@@ -711,12 +717,12 @@ describe('[3.1] Amazon Bedrock', () => {
       .configure({ model: 'm', region: 'us-east-1', endpoint: url, maxRetries: 4 })
       .attach();
     await retrying.connect();
-    expect(await retrying.native.config.maxAttempts()).toBe(5);
+    assert.equal(await retrying.native.config.maxAttempts(), 5);
   });
 
-  it('[3.1.13] sends recordings as audio blocks, inline only', async () => {
+  test('[3.1.13] sends recordings as audio blocks, inline only', async () => {
     const llm = await opened('audio');
-    expect(llm.hasAudioUrls).toBe(false);
+    assert.equal(llm.hasAudioUrls, false);
     await llm.chat({
       messages: [
         {
@@ -729,7 +735,7 @@ describe('[3.1] Amazon Bedrock', () => {
         },
       ],
     });
-    expect(bodies.at(-1)?.['messages']).toEqual([
+    testMatch.same(bodies.at(-1)?.['messages'], [
       {
         role: 'user',
         content: [
@@ -743,15 +749,20 @@ describe('[3.1] Amazon Bedrock', () => {
       testTool.rejectionOf(
         llm.chat({ messages: [{ role: 'user', content: [part] }] } as LlmChatRequest),
       );
-    expect(
-      await refused({ type: 'audio', mediaType: 'audio/mpeg', url: 'https://example.com/a.mp3' }),
-    ).toBeInstanceOf(DeveloperError);
-    expect(await refused({ type: 'audio', mediaType: 'audio/aiff', data: 'AAAA' })).toBeInstanceOf(
-      DeveloperError,
+    assert.ok(
+      (await refused({
+        type: 'audio',
+        mediaType: 'audio/mpeg',
+        url: 'https://example.com/a.mp3',
+      })) instanceof DeveloperError,
+    );
+    assert.ok(
+      (await refused({ type: 'audio', mediaType: 'audio/aiff', data: 'AAAA' })) instanceof
+        DeveloperError,
     );
   });
 
-  it('[3.1.14] a stream that ends without messageStop is cut, never a finished answer', async () => {
+  test('[3.1.14] a stream that ends without messageStop is cut, never a finished answer', async () => {
     const llm = await opened('cut', { model: 'cut' });
     const chunks: unknown[] = [];
     const cut = await testTool.rejectionOf(
@@ -761,12 +772,12 @@ describe('[3.1] Amazon Bedrock', () => {
         }
       })(),
     );
-    expect(chunks).toEqual([{ type: 'text', text: 'Hel' }]);
-    expect(cut).toBeInstanceOf(LlmProviderError);
-    expect((cut as LlmProviderError).params).toMatchObject({ op: 'stream', reason: 'truncated' });
+    testMatch.same(chunks, [{ type: 'text', text: 'Hel' }]);
+    assert.ok(cut instanceof LlmProviderError);
+    testMatch.like(cut.params, { op: 'stream', reason: 'truncated' });
   });
 
-  it('[3.1.15] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
+  test('[3.1.15] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
     const llm = await opened('stalling', {
       model: 'stall-a',
       timeoutMs: 300,
@@ -775,37 +786,37 @@ describe('[3.1] Amazon Bedrock', () => {
     const ask = { messages: [{ role: 'user' as const, content: 'Hi' }] };
     closed.length = 0;
     const chat = await testTool.rejectionOf(llm.chat(ask));
-    expect(chat).toBeInstanceOf(LlmTimeoutError);
+    assert.ok(chat instanceof LlmTimeoutError);
     const stream = await testTool.rejectionOf(
       (async () => {
         for await (const chunk of llm.stream(ask)) {
-          expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+          testMatch.same(chunk, { type: 'text', text: 'Hel' });
         }
       })(),
     );
-    expect(stream).toBeInstanceOf(LlmTimeoutError);
+    assert.ok(stream instanceof LlmTimeoutError);
     await vi.waitFor(() => {
-      expect(closed).toEqual(expect.arrayContaining(['converse', 'converse-stream']));
+      testMatch.same(closed, testMatch.someOf(['converse', 'converse-stream']));
     });
     closed.length = 0;
     const patient = await opened('leaving', { model: 'stall-b' });
     for await (const chunk of patient.stream(ask)) {
-      expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+      testMatch.same(chunk, { type: 'text', text: 'Hel' });
       break;
     }
     await vi.waitFor(() => {
-      expect(closed).toEqual(['converse-stream']);
+      testMatch.same(closed, ['converse-stream']);
     });
   });
 });
 
 describe('[3.2] sealed fields', () => {
-  it('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmBedrockConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    expect(sealed).toEqual([
+    testMatch.same(sealed, [
       'accessKeyId',
       'apiKey',
       'endpoint',

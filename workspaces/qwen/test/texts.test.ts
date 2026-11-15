@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { strict as assert } from 'node:assert';
 import { QwenRegionItems } from '@leyyo/llm-qwen';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
@@ -7,10 +8,10 @@ import en from '../src/assets/i18n/en.json' with { type: 'json' };
 const texts = en as Record<string, Record<string, string> | undefined>;
 
 describe('[4.1] en texts', () => {
-  it('[4.1.1] every value of QwenRegion has a text', () => {
+  test('[4.1.1] every value of QwenRegion has a text', () => {
     const values = texts['leyyo.llm.qwen.QwenRegion'] ?? {};
     for (const value of QwenRegionItems) {
-      expect(values[value], value).toBeTypeOf('string');
+      assert.equal(typeof values[value], 'string', value);
     }
   });
 });

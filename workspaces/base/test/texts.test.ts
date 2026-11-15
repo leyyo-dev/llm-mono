@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, test } from 'vitest';
+import { testMatch } from '@leyyo/core/testing';
 import {
   LlmAuthenticationError,
   LlmCancelledError,
@@ -25,7 +26,7 @@ function keysOf(key: string): string[] {
 }
 
 describe('[2.1] en texts', () => {
-  it('[2.1.1] every error class has a text', () => {
+  test('[2.1.1] every error class has a text', () => {
     const classes = [
       LlmAuthenticationError,
       LlmCancelledError,
@@ -37,13 +38,13 @@ describe('[2.1] en texts', () => {
       LlmTimeoutError,
       LlmUnavailableError,
     ];
-    expect(keysOf('leyyo.llm.error')).toEqual(classes.map((c) => c.name).sort());
+    testMatch.same(keysOf('leyyo.llm.error'), classes.map((c) => c.name).sort());
   });
 
-  it('[2.1.2] every value of every literal has a text', () => {
-    expect(keysOf('leyyo.llm.LlmRole')).toEqual([...LlmRoleItems].sort());
-    expect(keysOf('leyyo.llm.LlmFinish')).toEqual([...LlmFinishItems].sort());
-    expect(keysOf('leyyo.llm.LlmToolMode')).toEqual([...LlmToolModeItems].sort());
-    expect(keysOf('leyyo.llm.LlmReasoningEffort')).toEqual([...LlmReasoningEffortItems].sort());
+  test('[2.1.2] every value of every literal has a text', () => {
+    testMatch.same(keysOf('leyyo.llm.LlmRole'), [...LlmRoleItems].sort());
+    testMatch.same(keysOf('leyyo.llm.LlmFinish'), [...LlmFinishItems].sort());
+    testMatch.same(keysOf('leyyo.llm.LlmToolMode'), [...LlmToolModeItems].sort());
+    testMatch.same(keysOf('leyyo.llm.LlmReasoningEffort'), [...LlmReasoningEffortItems].sort());
   });
 });
