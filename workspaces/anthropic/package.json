@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-anthropic",
-  "version": "4.1.16",
+  "version": "2.0.0",
   "description": "The Anthropic driver of the Leyyo LLM base, on @anthropic-ai/sdk",
   "keywords": [
     "leyyo",
@@ -56,11 +56,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^4.1.188",
-    "@leyyo/llm": "^4.1.0"
+    "@leyyo/core": "^2.0.0",
+    "@leyyo/llm": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^4.1.223",
+    "@leyyo/core": "^2.0.0",
     "@leyyo/llm": "*"
   },
   "dependencies": {
