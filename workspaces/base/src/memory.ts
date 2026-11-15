@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { HookSet } from '@leyyo/core';
-import { LlmRequestError, type LlmErrorClass } from './errors.ts';
+import { LlmRequestError } from './llm-request.error.ts';
+import type { LlmErrorClass } from './base.ts';
 import type { LlmFinish } from './llm-finish.ts';
 import type { LlmHook } from './hooks.ts';
 import { LlmBase, type LlmEmbedded, type LlmSettings } from './base.ts';

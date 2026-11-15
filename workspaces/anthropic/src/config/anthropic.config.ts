@@ -14,10 +14,10 @@ export interface LlmAnthropicOptions extends LlmOptions {
 
 /**
  * The config of an Anthropic connection, `LLM_ANTHROPIC_*` (`_API_KEY`, `_BASE_URL`, `_MODEL`,
- * `_MAX_TOKENS`, `_TIMEOUT_MS`, `_MAX_RETRIES`), read only when a connection uses it
- * (`.configure(LLM_ANTHROPIC_CONFIG)`). The address falls back to `ANTHROPIC_BASE_URL`, which the
- * Anthropic library reads itself; the API key has no fallback. Anthropic makes no embeddings, so
- * `_EMBEDDING_MODEL` is not used.
+ * `_MAX_TOKENS`, `_TIMEOUT_MS`, `_STREAM_IDLE_TIMEOUT_MS`, `_PING_TIMEOUT_MS`, `_MAX_RETRIES`),
+ * read only when a connection uses it (`.configure(LLM_ANTHROPIC_CONFIG)`). The address falls back
+ * to `ANTHROPIC_BASE_URL`, which the Anthropic library reads itself; the API key has no fallback.
+ * Anthropic makes no embeddings, so `_EMBEDDING_MODEL` is not used.
  */
 @Config(LLM_ANTHROPIC_CONFIG, { prefix: 'LLM_ANTHROPIC', onDemand: true })
 export class LlmAnthropicConfig extends LlmConfig implements LlmAnthropicOptions {

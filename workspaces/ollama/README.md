@@ -52,14 +52,18 @@ prompt it last ran on its own, so `promptCache` changes nothing. The library doe
 
 ## Environment variables
 
-| Key                          | Type                 | Default    | Secret | Aliases |
-| ---------------------------- | -------------------- | ---------- | ------ | ------- |
-| `LLM_OLLAMA_BASE_URL`        | text \| undefined    | (optional) |        |         |
-| `LLM_OLLAMA_API_KEY`         | text \| undefined    | (optional) | secret |         |
-| `LLM_OLLAMA_MODEL`           | text \| undefined    | (optional) |        |         |
-| `LLM_OLLAMA_EMBEDDING_MODEL` | text \| undefined    | (optional) |        |         |
-| `LLM_OLLAMA_MAX_TOKENS`      | integer \| undefined | (optional) |        |         |
-| `LLM_OLLAMA_TIMEOUT_MS`      | integer \| undefined | (optional) |        |         |
-| `LLM_OLLAMA_MAX_RETRIES`     | integer \| undefined | (optional) |        |         |
+| Key                                 | Type                 | Default    | Secret | Aliases |
+| ----------------------------------- | -------------------- | ---------- | ------ | ------- |
+| `LLM_OLLAMA_BASE_URL`               | text \| undefined    | (optional) |        |         |
+| `LLM_OLLAMA_API_KEY`                | text \| undefined    | (optional) | secret |         |
+| `LLM_OLLAMA_MODEL`                  | text \| undefined    | (optional) |        |         |
+| `LLM_OLLAMA_EMBEDDING_MODEL`        | text \| undefined    | (optional) |        |         |
+| `LLM_OLLAMA_MAX_TOKENS`             | integer \| undefined | (optional) |        |         |
+| `LLM_OLLAMA_TIMEOUT_MS`             | integer \| undefined | (optional) |        |         |
+| `LLM_OLLAMA_STREAM_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
+| `LLM_OLLAMA_PING_TIMEOUT_MS`        | integer \| undefined | (optional) |        |         |
+| `LLM_OLLAMA_MAX_RETRIES`            | integer \| undefined | (optional) |        |         |
+
+The timeouts are ceilings that only stop a call from waiting forever: `LLM_OLLAMA_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_OLLAMA_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_OLLAMA_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off.
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_OLLAMA_SUMMARY_API_KEY`). An application that gives options sets none of them.

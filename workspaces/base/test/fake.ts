@@ -11,6 +11,7 @@ import {
   type LlmEmbedded,
   type LlmEmbedding,
   type LlmErrorClass,
+  type LlmCheck,
   type LlmHook,
   type LlmPrompt,
   type LlmReasoning,
@@ -22,11 +23,13 @@ import {
 export interface FakeClient {
   readonly calls: string[];
   readonly prompts: LlmPrompt[];
+  /** What the health checks were given. */
+  readonly checks: LlmCheck[];
   /** The answers of the next calls; a text answer `ok` when empty. */
   readonly replies: LlmReply[];
   /** The next call fails with it. */
   next?: Error | undefined;
-  /** Calls wait for it; it is passed the signal of the call. */
+  /** Calls (and health checks) wait for it; it is passed the signal of the call. */
   hold?: ((signal: AbortSignal) => Promise<void>) | undefined;
   /** A stream gives these instead of the text of its reply. */
   deltas?: LlmDelta[] | undefined;
@@ -163,7 +166,7 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
     if (this.failOpen !== undefined) {
       return Promise.reject(this.failOpen);
     }
-    return Promise.resolve({ calls: [], prompts: [], replies: [], isClosed: false });
+    return Promise.resolve({ calls: [], prompts: [], checks: [], replies: [], isClosed: false });
   }
 
   protected shut(native: FakeClient): Promise<void> {
@@ -171,7 +174,11 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
     return Promise.resolve();
   }
 
-  protected async check(native: FakeClient): Promise<void> {
+  protected async check(native: FakeClient, check: LlmCheck): Promise<void> {
+    native.checks.push(check);
+    if (native.hold !== undefined) {
+      await native.hold(check.signal);
+    }
     await this._enter(native, 'check');
   }
 

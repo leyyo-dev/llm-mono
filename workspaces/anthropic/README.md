@@ -65,14 +65,18 @@ prompt, the last tool and the message before the last; the usage has the tokens 
 
 ## Environment variables
 
-| Key                             | Type                 | Default    | Secret | Aliases              |
-| ------------------------------- | -------------------- | ---------- | ------ | -------------------- |
-| `LLM_ANTHROPIC_API_KEY`         | text \| undefined    | (optional) | secret |                      |
-| `LLM_ANTHROPIC_BASE_URL`        | text \| undefined    | (optional) |        | `ANTHROPIC_BASE_URL` |
-| `LLM_ANTHROPIC_MODEL`           | text \| undefined    | (optional) |        |                      |
-| `LLM_ANTHROPIC_EMBEDDING_MODEL` | text \| undefined    | (optional) |        |                      |
-| `LLM_ANTHROPIC_MAX_TOKENS`      | integer \| undefined | (optional) |        |                      |
-| `LLM_ANTHROPIC_TIMEOUT_MS`      | integer \| undefined | (optional) |        |                      |
-| `LLM_ANTHROPIC_MAX_RETRIES`     | integer \| undefined | (optional) |        |                      |
+| Key                                    | Type                 | Default    | Secret | Aliases              |
+| -------------------------------------- | -------------------- | ---------- | ------ | -------------------- |
+| `LLM_ANTHROPIC_API_KEY`                | text \| undefined    | (optional) | secret |                      |
+| `LLM_ANTHROPIC_BASE_URL`               | text \| undefined    | (optional) |        | `ANTHROPIC_BASE_URL` |
+| `LLM_ANTHROPIC_MODEL`                  | text \| undefined    | (optional) |        |                      |
+| `LLM_ANTHROPIC_EMBEDDING_MODEL`        | text \| undefined    | (optional) |        |                      |
+| `LLM_ANTHROPIC_MAX_TOKENS`             | integer \| undefined | (optional) |        |                      |
+| `LLM_ANTHROPIC_TIMEOUT_MS`             | integer \| undefined | (optional) |        |                      |
+| `LLM_ANTHROPIC_STREAM_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |                      |
+| `LLM_ANTHROPIC_PING_TIMEOUT_MS`        | integer \| undefined | (optional) |        |                      |
+| `LLM_ANTHROPIC_MAX_RETRIES`            | integer \| undefined | (optional) |        |                      |
+
+The timeouts are ceilings that only stop a call from waiting forever: `LLM_ANTHROPIC_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_ANTHROPIC_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_ANTHROPIC_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off.
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_ANTHROPIC_SUMMARY_API_KEY`). An application that gives options sets none of them. Anthropic makes no embeddings, so `LLM_ANTHROPIC_EMBEDDING_MODEL` is not used.

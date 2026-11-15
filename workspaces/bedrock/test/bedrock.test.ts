@@ -80,9 +80,35 @@ const frameOf = (type: string, payload: unknown): Buffer => {
   return Buffer.concat([message, crc]);
 };
 
+/** The operations whose requests to a stalling model (`stall-*`) were closed, in order. */
+const closed: string[] = [];
+
 /** The answer of the fake Bedrock to a request. */
 const answer = (stream: ServerHttp2Stream, path: string, body: Record<string, unknown>): void => {
   const [, , id = '', op = ''] = path.split('/').map((s) => decodeURIComponent(s));
+  const start = Buffer.concat([
+    frameOf('messageStart', { role: 'assistant' }),
+    frameOf('contentBlockDelta', { contentBlockIndex: 0, delta: { text: 'Hel' } }),
+  ]);
+  if (id.startsWith('stall-')) {
+    // The headers, then nothing more: a server that stalls (a stream after its first text).
+    stream.on('close', () => {
+      closed.push(op);
+    });
+    if (op === 'converse-stream') {
+      stream.respond({ ':status': 200, 'content-type': 'application/vnd.amazon.eventstream' });
+      stream.write(start);
+    } else {
+      stream.respond({ ':status': 200, 'content-type': 'application/json' });
+    }
+    return;
+  }
+  if (id === 'cut' && op === 'converse-stream') {
+    // The body ends before messageStop: a proxy closed it halfway.
+    stream.respond({ ':status': 200, 'content-type': 'application/vnd.amazon.eventstream' });
+    stream.end(start);
+    return;
+  }
   const failure = /^fail-(\w+)-(\d+)$/.exec(id);
   if (failure !== null) {
     stream.respond({
@@ -723,6 +749,53 @@ describe('[3.1] Amazon Bedrock', () => {
     expect(await refused({ type: 'audio', mediaType: 'audio/aiff', data: 'AAAA' })).toBeInstanceOf(
       DeveloperError,
     );
+  });
+
+  it('[3.1.14] a stream that ends without messageStop is cut, never a finished answer', async () => {
+    const llm = await opened('cut', { model: 'cut' });
+    const chunks: unknown[] = [];
+    const cut = await testTool.rejectionOf(
+      (async () => {
+        for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
+          chunks.push(chunk);
+        }
+      })(),
+    );
+    expect(chunks).toEqual([{ type: 'text', text: 'Hel' }]);
+    expect(cut).toBeInstanceOf(LlmProviderError);
+    expect((cut as LlmProviderError).params).toMatchObject({ op: 'stream', reason: 'truncated' });
+  });
+
+  it('[3.1.15] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
+    const llm = await opened('stalling', {
+      model: 'stall-a',
+      timeoutMs: 300,
+      streamIdleTimeoutMs: 300,
+    });
+    const ask = { messages: [{ role: 'user' as const, content: 'Hi' }] };
+    closed.length = 0;
+    const chat = await testTool.rejectionOf(llm.chat(ask));
+    expect(chat).toBeInstanceOf(LlmTimeoutError);
+    const stream = await testTool.rejectionOf(
+      (async () => {
+        for await (const chunk of llm.stream(ask)) {
+          expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+        }
+      })(),
+    );
+    expect(stream).toBeInstanceOf(LlmTimeoutError);
+    await vi.waitFor(() => {
+      expect(closed).toEqual(expect.arrayContaining(['converse', 'converse-stream']));
+    });
+    closed.length = 0;
+    const patient = await opened('leaving', { model: 'stall-b' });
+    for await (const chunk of patient.stream(ask)) {
+      expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+      break;
+    }
+    await vi.waitFor(() => {
+      expect(closed).toEqual(['converse-stream']);
+    });
   });
 });
 

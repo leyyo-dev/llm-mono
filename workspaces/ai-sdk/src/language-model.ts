@@ -47,6 +47,15 @@ export interface LeyyoLanguageModelOptions {
 /** The id of the one text part of a streamed answer. */
 const TEXT_ID = 'text-0';
 
+/**
+ * Aborts the request of a stream that was dropped without being read to its end or cancelled,
+ * once the stream is collected: the LLM's stream waits at a chunk while nobody reads, and only
+ * its signal ends the request of the provider.
+ */
+const DROPPED = new FinalizationRegistry<AbortController>((own) => {
+  own.abort();
+});
+
 /** The efforts of the AI SDK's `reasoning` that a Leyyo request takes as they are. */
 const EFFORTS = ['low', 'medium', 'high'] as const;
 
@@ -113,13 +122,24 @@ export class LeyyoLanguageModel implements LanguageModelV4 {
 
   /**
    * Sends a chat and gives the answer as it comes. An error before the first piece rejects the
-   * call; a later one is an `error` part of the stream, as it was thrown.
+   * call; a later one is an `error` part of the stream, as it was thrown. The wait for each piece
+   * of the provider is bounded by `streamIdleTimeoutMs` of the LLM. Cancelling the stream, or
+   * dropping it unread, aborts the request of the provider.
    * @throws {DeveloperError} `leyyo.llm.ai-sdk.unsupported`, and the errors of `LlmBase.stream`.
    */
   async doStream(options: LanguageModelV4CallOptions): Promise<LanguageModelV4StreamResult> {
     const request = this._requestOf(options);
-    const chunks = this.llm.stream(request);
-    let pending: IteratorResult<LlmChunk> | undefined = await chunks.next();
+    const own = new AbortController();
+    const signal =
+      request.signal === undefined ? own.signal : AbortSignal.any([request.signal, own.signal]);
+    const chunks = this.llm.stream({ ...request, signal });
+    let pending: IteratorResult<LlmChunk> | undefined;
+    try {
+      pending = await chunks.next();
+    } catch (e) {
+      own.abort();
+      throw e;
+    }
     let isTextOpen = false;
     let isReasoningOpen = false;
     let reasonings = 0;
@@ -132,12 +152,14 @@ export class LeyyoLanguageModel implements LanguageModelV4 {
         try {
           next = pending ?? (await chunks.next());
         } catch (e) {
+          DROPPED.unregister(own);
           controller.enqueue({ type: 'error', error: e });
           controller.close();
           return;
         }
         pending = undefined;
         if (next.done === true) {
+          DROPPED.unregister(own);
           controller.close();
           return;
         }
@@ -200,12 +222,17 @@ export class LeyyoLanguageModel implements LanguageModelV4 {
           finishReason: this._finishOf(response.finish),
           usage: this._usageOf(response.usage),
         });
+        DROPPED.unregister(own);
         controller.close();
       },
-      cancel: async () => {
-        await chunks.return(undefined);
+      cancel: () => {
+        // The abort ends a pending piece at once; awaiting return() would wait for it.
+        DROPPED.unregister(own);
+        own.abort();
+        chunks.return(undefined).catch(() => undefined);
       },
     });
+    DROPPED.register(stream, own, own);
     return { stream };
   }
 

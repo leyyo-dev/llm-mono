@@ -656,6 +656,84 @@ describe('[3.1] Google Gemini', () => {
       { thoughtSignature: 's2' },
     ]);
   });
+
+  it('[3.1.14] a stream that ends without a finish reason is cut, never STOP', async () => {
+    const llm = await opened('cut');
+    handler = (_request, response) => {
+      response.setHeader('content-type', 'text/event-stream');
+      response.end(`data: ${JSON.stringify(answerOf([{ text: 'Hel' }]))}\n\n`);
+    };
+    const ask = { messages: [{ role: 'user' as const, content: 'Hi' }] };
+    const cut = await testTool.rejectionOf(
+      (async () => {
+        for await (const chunk of llm.stream(ask)) {
+          expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+        }
+      })(),
+    );
+    expect(cut).toBeInstanceOf(LlmProviderError);
+    expect((cut as LlmProviderError).params).toMatchObject({ op: 'stream', reason: 'truncated' });
+    handler = (_request, response) => {
+      response.setHeader('content-type', 'text/event-stream');
+      response.end();
+    };
+    const empty = await testTool.rejectionOf(llm.stream(ask).next());
+    expect((empty as LlmProviderError).params).toMatchObject({ reason: 'truncated' });
+  });
+
+  it('[3.1.15] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
+    const closed: string[] = [];
+    handler = (request, response) => {
+      const isStream = request.url.includes(':streamGenerateContent');
+      response.on('close', () => {
+        closed.push(isStream ? 'stream' : request.path.replace(/^.*[/:]/, ''));
+      });
+      response.writeHead(200, {
+        'content-type': isStream ? 'text/event-stream' : 'application/json',
+      });
+      if (isStream) {
+        response.write(`data: ${JSON.stringify(answerOf([{ text: 'Hel' }]))}\n\n`);
+      } else {
+        response.flushHeaders();
+      }
+    };
+    const llm = LlmGoogle.create('stalling')
+      .configure({
+        model: 'gemini-2.5-flash',
+        apiKey: 'none',
+        baseUrl: url,
+        maxRetries: 0,
+        timeoutMs: 300,
+        streamIdleTimeoutMs: 300,
+        pingTimeoutMs: 300,
+      })
+      .attach();
+    await llm.connect();
+    const ask = { messages: [{ role: 'user' as const, content: 'Hi' }] };
+    const chat = await testTool.rejectionOf(llm.chat(ask));
+    expect(chat).toBeInstanceOf(LlmTimeoutError);
+    expect((chat as LlmTimeoutError).params).toMatchObject({ op: 'chat', timeoutMs: 300 });
+    expect(await testTool.rejectionOf(llm.ping())).toBeInstanceOf(LlmTimeoutError);
+    const stream = await testTool.rejectionOf(
+      (async () => {
+        for await (const chunk of llm.stream(ask)) {
+          expect(chunk.type).toBe('text');
+        }
+      })(),
+    );
+    expect((stream as LlmTimeoutError).params).toMatchObject({ op: 'stream', timeoutMs: 300 });
+    await vi.waitFor(() => {
+      expect(closed).toEqual(expect.arrayContaining(['generateContent', 'models', 'stream']));
+    });
+    closed.length = 0;
+    for await (const chunk of llm.stream(ask)) {
+      expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+      break;
+    }
+    await vi.waitFor(() => {
+      expect(closed).toEqual(['stream']);
+    });
+  });
 });
 
 describe('[3.2] sealed fields', () => {

@@ -578,6 +578,135 @@ describe('[3.1] Mistral', () => {
       LlmOutputError,
     );
   });
+
+  /** A server-sent chunk of a stream with one choice. */
+  const sseChunk = (delta: Record<string, unknown>, finish: string | null = null): string =>
+    `data: ${JSON.stringify({
+      id: 'x',
+      object: 'chat.completion.chunk',
+      created: 0,
+      model: 'mistral-small-2506',
+      choices: [{ index: 0, delta, finish_reason: finish }],
+    })}\n\n`;
+  const ASK = { messages: [{ role: 'user' as const, content: 'Hi' }] };
+
+  /** Every chunk of a stream. */
+  const chunksOf = async (stream: AsyncIterable<LlmChunk>): Promise<LlmChunk[]> => {
+    const chunks: LlmChunk[] = [];
+    for await (const chunk of stream) {
+      chunks.push(chunk);
+    }
+    return chunks;
+  };
+
+  it('[3.1.14] streamed tool calls without an index stay apart: by their id, or by their name', async () => {
+    const llm = await opened('no-index');
+    let pieces: string[] = [];
+    handler = (_request, response) => {
+      response.setHeader('content-type', 'text/event-stream');
+      response.end(pieces.join('') + 'data: [DONE]\n\n');
+    };
+    // Two calls, one per chunk, without an index (the SDK fills in 0 for both).
+    pieces = [
+      sseChunk({
+        tool_calls: [{ id: 'aaaaaaaa1', function: { name: 'a', arguments: '{"a":1}' } }],
+      }),
+      sseChunk({
+        tool_calls: [{ id: 'bbbbbbbb2', function: { name: 'b', arguments: '{"b":2}' } }],
+      }),
+      sseChunk({ content: '' }, 'tool_calls'),
+    ];
+    expect((await chunksOf(llm.stream(ASK))).at(-1)).toMatchObject({
+      response: {
+        toolCalls: [
+          { id: 'aaaaaaaa1', name: 'a', input: { a: 1 } },
+          { id: 'bbbbbbbb2', name: 'b', input: { b: 2 } },
+        ],
+      },
+    });
+    // Without ids too: a second name starts a second call.
+    pieces = [
+      sseChunk({ tool_calls: [{ function: { name: 'a', arguments: '{"a":1}' } }] }),
+      sseChunk({ tool_calls: [{ function: { name: 'b', arguments: '{"b":2}' } }] }),
+      sseChunk({ content: '' }, 'tool_calls'),
+    ];
+    const done = (await chunksOf(llm.stream(ASK))).at(-1);
+    expect(done).toMatchObject({
+      response: {
+        toolCalls: [
+          { name: 'a', input: { a: 1 } },
+          { name: 'b', input: { b: 2 } },
+        ],
+      },
+    });
+    // One call in pieces, its id and name sent again: still one call.
+    pieces = [
+      sseChunk({ tool_calls: [{ id: 'ccccccccc', function: { name: 'f', arguments: '{"q":' } }] }),
+      sseChunk({ tool_calls: [{ id: 'ccccccccc', function: { name: 'f', arguments: '"x"}' } }] }),
+      sseChunk({ content: '' }, 'tool_calls'),
+    ];
+    expect((await chunksOf(llm.stream(ASK))).at(-1)).toMatchObject({
+      response: { toolCalls: [{ id: 'ccccccccc', name: 'f', input: { q: 'x' } }] },
+    });
+  });
+
+  it('[3.1.15] a stream that ends without a finish reason is cut, never a finished answer', async () => {
+    const llm = await opened('cut');
+    handler = (_request, response) => {
+      response.setHeader('content-type', 'text/event-stream');
+      response.end(sseChunk({ role: 'assistant', content: 'Hel' }));
+    };
+    const cut = await testTool.rejectionOf(chunksOf(llm.stream(ASK)));
+    expect(cut).toBeInstanceOf(LlmProviderError);
+    expect((cut as LlmProviderError).params).toMatchObject({ op: 'stream', reason: 'truncated' });
+  });
+
+  it('[3.1.16] a server that stalls after its headers times out; a stream the caller leaves ends its request', async () => {
+    const closed: string[] = [];
+    handler = (request, response) => {
+      const isStream = bodyOf(request)['stream'] === true;
+      response.on('close', () => {
+        closed.push(isStream ? 'stream' : request.path);
+      });
+      response.writeHead(200, {
+        'content-type': isStream ? 'text/event-stream' : 'application/json',
+      });
+      if (isStream) {
+        response.write(sseChunk({ role: 'assistant', content: 'Hel' }));
+      } else {
+        response.flushHeaders();
+      }
+    };
+    const llm = LlmMistral.create('stalling')
+      .configure({
+        model: 'mistral-small-latest',
+        apiKey: 'none',
+        baseUrl: url,
+        maxRetries: 0,
+        timeoutMs: 300,
+        streamIdleTimeoutMs: 300,
+        pingTimeoutMs: 300,
+      })
+      .attach();
+    await llm.connect();
+    expect(await testTool.rejectionOf(llm.chat(ASK))).toBeInstanceOf(LlmTimeoutError);
+    expect(await testTool.rejectionOf(llm.ping())).toBeInstanceOf(LlmTimeoutError);
+    const stream = await testTool.rejectionOf(chunksOf(llm.stream(ASK)));
+    expect((stream as LlmTimeoutError).params).toMatchObject({ op: 'stream', timeoutMs: 300 });
+    await vi.waitFor(() => {
+      expect(closed).toEqual(
+        expect.arrayContaining(['/v1/chat/completions', '/v1/models', 'stream']),
+      );
+    });
+    closed.length = 0;
+    for await (const chunk of llm.stream(ASK)) {
+      expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+      break;
+    }
+    await vi.waitFor(() => {
+      expect(closed).toEqual(['stream']);
+    });
+  });
 });
 
 describe('[3.2] sealed fields', () => {

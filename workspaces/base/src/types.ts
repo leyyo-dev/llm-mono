@@ -437,8 +437,15 @@ export interface LlmPrompt {
   readonly reasoning?: LlmReasoning;
   /** Whether the prompt's prefix is cached; never on a driver without `hasPromptCache`. */
   readonly promptCache: boolean;
-  /** Cancels the call: the caller's signal and the timeout together. */
+  /** Cancels the call: the caller's signal, the timeout and an abandoned stream together. */
   readonly signal: AbortSignal;
+  /**
+   * The timeout of the call for the library, when one is on: `timeoutMs` for `complete` (the
+   * whole call), `streamIdleTimeoutMs` for `streamReply` (the wait for each chunk). A driver
+   * passes it to its library where the library has the same kind of timeout; the signal stops the
+   * call in any case.
+   */
+  readonly timeoutMs?: number;
 }
 
 /** An answer as drivers give it; the base derives the rest of `LlmChatResponse`. */
@@ -470,6 +477,16 @@ export interface LlmEmbedding {
   readonly inputs: readonly string[];
   /** The number of values of each vector, when given. */
   readonly dimensions?: number;
-  /** Cancels the call. */
+  /** Cancels the call: the caller's signal and the timeout together. */
   readonly signal: AbortSignal;
+  /** `timeoutMs` of the options, when on, for a library that takes a timeout of its own. */
+  readonly timeoutMs?: number;
+}
+
+/** A health check as drivers receive it. */
+export interface LlmCheck {
+  /** Cancels the check when `pingTimeoutMs` passed. */
+  readonly signal: AbortSignal;
+  /** `pingTimeoutMs` of the options, when on, for a library that takes a timeout of its own. */
+  readonly timeoutMs?: number;
 }

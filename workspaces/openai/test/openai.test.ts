@@ -33,6 +33,15 @@ import {
 } from '@leyyo/llm-openai';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
+/** Every chunk of a stream. */
+async function chunksOf(stream: AsyncIterable<LlmChunk>): Promise<LlmChunk[]> {
+  const chunks: LlmChunk[] = [];
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+  }
+  return chunks;
+}
+
 /** The JSON body of a request of the fake provider; `{}` without one. */
 const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
   (request?.body ?? {}) as Record<string, unknown>;
@@ -1177,6 +1186,132 @@ describe('[3.4] refusals, strict schemas and errors', () => {
     );
     expect(quota.params).toMatchObject({ retryAfterMs: 250 });
     expect(llm.mapError(new openai.APIConnectionTimeoutError())).toBeInstanceOf(LlmTimeoutError);
+  });
+
+  it('[3.4.4] a stream that ends without its finish reason is cut, never a finished answer', async () => {
+    const llm = await opened();
+    // A proxy closed the body halfway: no finish reason, no [DONE].
+    answers.set(
+      '/chat/completions',
+      () => `data: ${JSON.stringify(chunk({ content: 'Hel' }))}\n\n`,
+    );
+    const cut = await testTool.rejectionOf(chunksOf(llm.stream(ASK)));
+    expect(cut).toBeInstanceOf(LlmProviderError);
+    expect((cut as LlmProviderError).params).toMatchObject({ op: 'stream', reason: 'truncated' });
+    const responses = await opened('responses');
+    answers.set(
+      '/responses',
+      () =>
+        `data: ${JSON.stringify({ type: 'response.output_text.delta', delta: 'Hel', item_id: 'm', output_index: 0, content_index: 0, sequence_number: 1 })}\n\n`,
+    );
+    const cutResponse = await testTool.rejectionOf(chunksOf(responses.stream(ASK)));
+    expect((cutResponse as LlmProviderError).params).toMatchObject({ reason: 'truncated' });
+  });
+
+  it('[3.4.5] tool calls: a new id at the same index is a new call; a name sent again is not doubled', async () => {
+    const llm = await opened();
+    const call = (id: string | undefined, name: string | undefined, args: string): unknown =>
+      chunk({
+        tool_calls: [
+          {
+            index: 0,
+            ...(id === undefined ? {} : { id }),
+            function: { ...(name === undefined ? {} : { name }), arguments: args },
+          },
+        ],
+      });
+    // Two calls, both numbered 0, one per chunk.
+    answers.set('/chat/completions', () =>
+      sse([call('c1', 'a', '{"a":1}'), call('c2', 'b', '{"b":2}'), chunk({}, 'tool_calls')]),
+    );
+    const two = (await chunksOf(llm.stream(ASK))).at(-1);
+    expect(two).toMatchObject({
+      response: {
+        toolCalls: [
+          { id: 'c1', name: 'a', input: { a: 1 } },
+          { id: 'c2', name: 'b', input: { b: 2 } },
+        ],
+      },
+    });
+    // A compatible server that sends the whole name (and the id) in every piece.
+    answers.set('/chat/completions', () =>
+      sse([call('c1', 'find', '{"q":'), call('c1', 'find', '"x"}'), chunk({}, 'tool_calls')]),
+    );
+    const one = (await chunksOf(llm.stream(ASK))).at(-1);
+    expect(one).toMatchObject({
+      response: { toolCalls: [{ id: 'c1', name: 'find', input: { q: 'x' } }] },
+    });
+    expect(one?.type === 'done' ? one.response.toolCalls : []).toHaveLength(1);
+    // The pieces of OpenAI itself: the name once, then the arguments without an id.
+    answers.set('/chat/completions', () =>
+      sse([
+        call('c1', 'find', '{"q":'),
+        call(undefined, undefined, '"y"}'),
+        chunk({}, 'tool_calls'),
+      ]),
+    );
+    expect((await chunksOf(llm.stream(ASK))).at(-1)).toMatchObject({
+      response: { toolCalls: [{ id: 'c1', name: 'find', input: { q: 'y' } }] },
+    });
+  });
+
+  it('[3.4.6] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
+    const closed: string[] = [];
+    const stalling = await testKit.httpServer((request, response) => {
+      const isStream = bodyOf(request)['stream'] === true;
+      response.on('close', () => {
+        closed.push(isStream ? 'stream' : request.path);
+      });
+      response.writeHead(200, {
+        'content-type': isStream ? 'text/event-stream' : 'application/json',
+      });
+      if (isStream) {
+        response.write(`data: ${JSON.stringify(chunk({ content: 'Hel' }))}\n\n`);
+      } else {
+        response.flushHeaders();
+      }
+      return undefined;
+    });
+    try {
+      const llm = LlmOpenai.create('stalling')
+        .configure({
+          model: 'gpt-x',
+          apiKey: 'none',
+          baseUrl: stalling.url,
+          timeoutMs: 300,
+          streamIdleTimeoutMs: 300,
+          pingTimeoutMs: 300,
+        })
+        .native({ maxRetries: 0 })
+        .attach();
+      await llm.connect();
+      const chat = await testTool.rejectionOf(llm.chat(ASK));
+      expect(chat).toBeInstanceOf(LlmTimeoutError);
+      expect((chat as LlmTimeoutError).params).toMatchObject({ op: 'chat', timeoutMs: 300 });
+      const ping = await testTool.rejectionOf(llm.ping());
+      expect((ping as LlmTimeoutError).params).toMatchObject({ op: 'ping', timeoutMs: 300 });
+      const stream = await testTool.rejectionOf(chunksOf(llm.stream(ASK)));
+      expect((stream as LlmTimeoutError).params).toMatchObject({ op: 'stream', timeoutMs: 300 });
+      await vi.waitFor(() => {
+        expect(closed).toEqual(expect.arrayContaining(['/chat/completions', '/models', 'stream']));
+      });
+      // A caller that stops after the first chunk: the provider's request ends at once.
+      closed.length = 0;
+      const patient = LlmOpenai.create('leaving')
+        .configure({ model: 'gpt-x', apiKey: 'none', baseUrl: stalling.url })
+        .native({ maxRetries: 0 })
+        .attach();
+      await patient.connect();
+      for await (const piece of patient.stream(ASK)) {
+        expect(piece).toEqual({ type: 'text', text: 'Hel' });
+        break;
+      }
+      await vi.waitFor(() => {
+        expect(closed).toEqual(['stream']);
+      });
+    } finally {
+      await stalling.close();
+    }
   });
 });
 

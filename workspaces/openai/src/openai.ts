@@ -32,6 +32,7 @@ import {
   LlmUnavailableError,
   type LlmAssistantPart,
   type LlmAudioPart,
+  type LlmCheck,
   type LlmDelta,
   type LlmEmbedded,
   type LlmEmbedding,
@@ -274,20 +275,22 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     return Promise.resolve();
   }
 
-  protected async check(native: OpenAI): Promise<void> {
-    await native.models.list();
+  protected async check(native: OpenAI, check: LlmCheck): Promise<void> {
+    await native.models.list(this._requestOptionsOf(check));
   }
 
   protected async complete(native: OpenAI, prompt: LlmPrompt): Promise<LlmReply> {
     if (this.resolved().api === 'responses') {
-      const response = await native.responses.create(this._responseParamsOf(prompt), {
-        signal: prompt.signal,
-      });
+      const response = await native.responses.create(
+        this._responseParamsOf(prompt),
+        this._requestOptionsOf(prompt),
+      );
       return this._replyOfResponse(response, prompt.model);
     }
-    const completion = await native.chat.completions.create(this.paramsOf(prompt), {
-      signal: prompt.signal,
-    });
+    const completion = await native.chat.completions.create(
+      this.paramsOf(prompt),
+      this._requestOptionsOf(prompt),
+    );
     const choice = completion.choices[0];
     const content: LlmAssistantPart[] = [];
     const reasoning = this._reasoningTextOf(choice?.message);
@@ -324,7 +327,7 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     }
     const stream = await native.chat.completions.create(
       { ...this.paramsOf(prompt), stream: true, stream_options: { include_usage: true } },
-      { signal: prompt.signal },
+      this._requestOptionsOf(prompt),
     );
     let model = prompt.model;
     let text = '';
@@ -333,6 +336,7 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     let finish: string | null | undefined;
     let usage: LlmReply['usage'] = { inputTokens: 0, outputTokens: 0 };
     const calls: PendingCall[] = [];
+    const slots = new Map<number, PendingCall>();
     for await (const chunk of stream) {
       model = chunk.model === '' ? model : chunk.model;
       if (chunk.usage != null) {
@@ -359,11 +363,11 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
         yield { type: 'text', text: refused };
       }
       for (const delta of choice.delta.tool_calls ?? []) {
-        const call = (calls[delta.index] ??= { id: '', name: '', arguments: '' });
-        call.id = delta.id ?? call.id;
-        call.name += delta.function?.name ?? '';
-        call.arguments += delta.function?.arguments ?? '';
+        this._addDelta(calls, slots, delta);
       }
+    }
+    if (finish == null) {
+      throw this.truncated();
     }
     const content: LlmAssistantPart[] = [
       ...(reasoning === '' ? [] : [{ type: 'reasoning', text: reasoning } as const]),
@@ -387,7 +391,7 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
           encoding_format: 'float',
           ...(embedding.dimensions === undefined ? {} : { dimensions: embedding.dimensions }),
         },
-        { signal: embedding.signal },
+        this._requestOptionsOf(embedding),
       );
       model = response.model;
       inputTokens += response.usage.prompt_tokens;
@@ -579,6 +583,47 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
 
   private _finishOf(reason: string | null | undefined): LlmFinish {
     return FINISHES[reason ?? 'stop'] ?? 'other';
+  }
+
+  /**
+   * The options of a request: the signal, and the timeout of the call when one is on. The timeout
+   * of the library ends at the headers (Node's fetch then bounds the body with its own 5 minute
+   * timeouts); the signal stops the call at any time.
+   */
+  private _requestOptionsOf(call: { signal: AbortSignal; timeoutMs?: number }): {
+    signal: AbortSignal;
+    timeout?: number;
+  } {
+    return {
+      signal: call.signal,
+      ...(call.timeoutMs === undefined ? {} : { timeout: call.timeoutMs }),
+    };
+  }
+
+  /**
+   * Adds a streamed piece of a tool call. Pieces of one call share its `index`; a piece with
+   * another `id` than the call at its index starts a new call (a server that numbers every call
+   * 0). A server on the same protocol may send the whole name in every piece: a name the call
+   * already has is not added again.
+   */
+  private _addDelta(
+    calls: PendingCall[],
+    slots: Map<number, PendingCall>,
+    delta: { index: number; id?: string; function?: { name?: string; arguments?: string } },
+  ): void {
+    const id = delta.id ?? '';
+    let call = slots.get(delta.index);
+    if (call === undefined || (id !== '' && call.id !== '' && id !== call.id)) {
+      call = { id: '', name: '', arguments: '' };
+      calls.push(call);
+      slots.set(delta.index, call);
+    }
+    call.id = id === '' ? call.id : id;
+    const name = delta.function?.name ?? '';
+    if (name !== call.name) {
+      call.name += name;
+    }
+    call.arguments += delta.function?.arguments ?? '';
   }
 
   /** The address of an image: its URL, or its data as a data URL. */
@@ -1036,8 +1081,9 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
   private async *_streamResponse(native: OpenAI, prompt: LlmPrompt): AsyncIterable<LlmDelta> {
     const stream = await native.responses.create(
       { ...this._responseParamsOf(prompt), stream: true },
-      { signal: prompt.signal },
+      this._requestOptionsOf(prompt),
     );
+    let isFinished = false;
     // The other events (items added, parts done, tool calls in progress) add nothing.
     for await (const event of stream) {
       if (event.type === 'response.reasoning_summary_text.delta') {
@@ -1048,12 +1094,16 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
       ) {
         yield { type: 'text', text: event.delta };
       } else if (event.type === 'response.completed' || event.type === 'response.incomplete') {
+        isFinished = true;
         yield { type: 'reply', reply: this._replyOfResponse(event.response, prompt.model) };
       } else if (event.type === 'response.failed') {
         const code = event.response.error?.code ?? 'failed';
         const Failed = ERROR_TYPES[code] ?? LlmProviderError;
         throw new Failed({ llm: this.name, op: 'stream', reason: code });
       }
+    }
+    if (!isFinished) {
+      throw this.truncated();
     }
   }
 }

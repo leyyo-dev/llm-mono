@@ -73,14 +73,28 @@ set, the options win and a warning is logged. `.attach()` adds the connection to
 Every driver's options extend `LlmOptions`, the defaults of its calls (`LlmConfig` holds their
 keys for every driver's config):
 
-| Option           | Key                            | What it is                                      |
-| ---------------- | ------------------------------ | ----------------------------------------------- |
-| `model`          | `LLM_{DRIVER}_MODEL`           | the model of a chat that names none             |
-| `embeddingModel` | `LLM_{DRIVER}_EMBEDDING_MODEL` | the model of an embedding that names none       |
-| `maxTokens`      | `LLM_{DRIVER}_MAX_TOKENS`      | the most tokens of an answer                    |
-| `timeoutMs`      | `LLM_{DRIVER}_TIMEOUT_MS`      | how long a call (a stream: each chunk) may take |
-| `maxRetries`     | `LLM_{DRIVER}_MAX_RETRIES`     | the retries of the library (its own backoff)    |
-| `prices`         | (options only)                 | the prices of the models, for the `cost`        |
+| Option                | Key                                   | What it is                                                |
+| --------------------- | ------------------------------------- | --------------------------------------------------------- |
+| `model`               | `LLM_{DRIVER}_MODEL`                  | the model of a chat that names none                       |
+| `embeddingModel`      | `LLM_{DRIVER}_EMBEDDING_MODEL`        | the model of an embedding that names none                 |
+| `maxTokens`           | `LLM_{DRIVER}_MAX_TOKENS`             | the most tokens of an answer                              |
+| `timeoutMs`           | `LLM_{DRIVER}_TIMEOUT_MS`             | how long a chat or an embedding may take (10 minutes)     |
+| `streamIdleTimeoutMs` | `LLM_{DRIVER}_STREAM_IDLE_TIMEOUT_MS` | how long a stream may wait for its next chunk (2 minutes) |
+| `pingTimeoutMs`       | `LLM_{DRIVER}_PING_TIMEOUT_MS`        | how long the health check may take (15 seconds)           |
+| `maxRetries`          | `LLM_{DRIVER}_MAX_RETRIES`            | the retries of the library (its own backoff)              |
+| `prices`              | (options only)                        | the prices of the models, for the `cost`                  |
+
+The timeouts are generous ceilings that only stop a call from waiting forever (a half-open
+connection, a server that stalls after its headers); they never cut normal work short. Their
+defaults are `LLM_DEFAULT_TIMEOUT_MS` (10 minutes: long answers of reasoning models take
+minutes), `LLM_DEFAULT_STREAM_IDLE_TIMEOUT_MS` (2 minutes without a chunk) and
+`LLM_DEFAULT_PING_TIMEOUT_MS` (15 seconds, so the probe of an optional connection always comes
+back); 0 turns one off. A stream is bounded only by its idle timeout, and only the wait for the
+provider counts: the time the caller takes with a chunk never does. The base races every call
+against its timeout and aborts the request's signal; a driver also gives the timeout to its
+library where the library has the same kind (the request `timeout` of OpenAI and Anthropic, the
+`httpOptions.timeout` of Google for calls without streaming, `requestTimeout` of Bedrock for
+calls without streaming; Mistral's is skipped by its SDK when a signal is given, Ollama has none).
 
 `maxRetries` goes to each library as its own retry setting (the library's default when it is not
 given, 0 turns it off): `maxRetries` of OpenAI and Anthropic, the `httpOptions` retry of Google,
@@ -91,7 +105,11 @@ job of a queue.
 
 A call may name another model. Structured output (`output: { name, schema }`) is parsed into
 `output`; a refusal of the model ends with `finish: 'content-filter'`, its text in `text` and no
-`output`. A call that takes longer than `timeoutMs` fails with `LlmTimeoutError`; an
+`output`. A call that takes longer than its timeout fails with `LlmTimeoutError`; a stream
+the caller leaves (`break`, `return()`, `throw()`) aborts the request of the provider, so it stops
+generating, and an error the caller throws into it comes back unchanged; a stream that ends
+without its final event (the finish reason, `message_stop`, ...) fails with `LlmProviderError`
+`reason: 'truncated'` instead of giving a cut answer as finished. An
 `LlmQuotaError` carries `retryAfterMs` when the provider says when to try again. A tool that
 throws is logged, and the model gets `The tool failed.`, never the error's message. Tool
 arguments that are not a JSON object (truncated, malformed) fail the answer with

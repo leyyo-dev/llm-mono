@@ -11,18 +11,15 @@ import {
   ValidationError,
 } from '@leyyo/core';
 import { validator, z } from '@leyyo/rule-zod';
-import {
-  LlmAuthenticationError,
-  LlmCancelledError,
-  LlmOutputError,
-  LlmProviderError,
-  LlmQuotaError,
-  LlmRequestError,
-  LlmStepLimitError,
-  LlmTimeoutError,
-  LlmUnavailableError,
-  type LlmErrorClass,
-} from './errors.ts';
+import { LlmAuthenticationError } from './llm-authentication.error.ts';
+import { LlmCancelledError } from './llm-cancelled.error.ts';
+import { LlmOutputError } from './llm-output.error.ts';
+import { LlmProviderError } from './llm-provider.error.ts';
+import { LlmQuotaError } from './llm-quota.error.ts';
+import { LlmRequestError } from './llm-request.error.ts';
+import { LlmStepLimitError } from './llm-step-limit.error.ts';
+import { LlmTimeoutError } from './llm-timeout.error.ts';
+import { LlmUnavailableError } from './llm-unavailable.error.ts';
 import { LlmReasoningEffortItems, type LlmReasoningEffort } from './llm-reasoning-effort.ts';
 import { LlmRoleItems } from './llm-role.ts';
 import { LlmToolModeItems } from './llm-tool-mode.ts';
@@ -32,6 +29,7 @@ import type { LlmOptions } from './options.ts';
 import type {
   LlmChatRequest,
   LlmChatResponse,
+  LlmCheck,
   LlmChunk,
   LlmDelta,
   LlmEmbedding,
@@ -59,6 +57,15 @@ import type {
   LlmToolResultPart,
   LlmUsage,
 } from './types.ts';
+
+/** One of the error classes a driver maps the errors of its library to. */
+export type LlmErrorClass =
+  | typeof LlmUnavailableError
+  | typeof LlmTimeoutError
+  | typeof LlmAuthenticationError
+  | typeof LlmQuotaError
+  | typeof LlmRequestError
+  | typeof LlmProviderError;
 
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
@@ -96,6 +103,28 @@ export interface LlmEmbedded {
 
 /** The name of a connection created without one, the same as every leyyo connection's. */
 export const LLM_DEFAULT_NAME = 'main';
+
+/**
+ * `timeoutMs` when the options give none: 10 minutes for a whole chat or embedding. A ceiling
+ * that only stops waiting forever; long answers of reasoning models take minutes.
+ */
+export const LLM_DEFAULT_TIMEOUT_MS = 600_000;
+
+/** `streamIdleTimeoutMs` when the options give none: 2 minutes without a chunk of a stream. */
+export const LLM_DEFAULT_STREAM_IDLE_TIMEOUT_MS = 120_000;
+
+/** `pingTimeoutMs` when the options give none: 15 seconds for a health check. */
+export const LLM_DEFAULT_PING_TIMEOUT_MS = 15_000;
+
+/** The timeouts of the options and their defaults; 0 turns one off. */
+const TIMEOUTS = {
+  timeoutMs: LLM_DEFAULT_TIMEOUT_MS,
+  streamIdleTimeoutMs: LLM_DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+  pingTimeoutMs: LLM_DEFAULT_PING_TIMEOUT_MS,
+} as const;
+
+/** A timeout of the options. */
+type LlmTimeoutKey = keyof typeof TIMEOUTS;
 
 /**
  * The reasoning budget of an effort, for the providers that take a budget of tokens instead of
@@ -370,7 +399,9 @@ export abstract class LlmBase<
    */
   ping(): Promise<void> {
     return this._measured('ping', () =>
-      this._call('ping', undefined, (native) => this.check(native)),
+      this._call('ping', undefined, 'pingTimeoutMs', (native, signal, timeoutMs) =>
+        this.check(native, { signal, ...(timeoutMs === undefined ? {} : { timeoutMs }) }),
+      ),
     );
   }
 
@@ -384,8 +415,16 @@ export abstract class LlmBase<
   chat(request: LlmChatRequest): Promise<LlmChatResponse> {
     return this._measured('chat', async () => {
       const prompt = this._promptOf(request);
-      const reply = await this._call('chat', request.signal, (native, signal) =>
-        this.complete(native, { ...prompt, signal }),
+      const reply = await this._call(
+        'chat',
+        request.signal,
+        'timeoutMs',
+        (native, signal, timeoutMs) =>
+          this.complete(native, {
+            ...prompt,
+            signal,
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          }),
       );
       return this._responseOf(prompt, reply, 'chat', request.output?.schema);
     });
@@ -393,7 +432,10 @@ export abstract class LlmBase<
 
   /**
    * Sends a chat and gives the answer as it comes: `text` chunks, then one `done` chunk with the
-   * whole answer. With `timeoutMs`, it waits that long for each chunk.
+   * whole answer. It waits `streamIdleTimeoutMs` for each chunk of the provider; the time the
+   * caller takes with a chunk never counts. A caller that stops reading (`break`, `return()`,
+   * `throw()`) cancels the request of the provider; an error the caller throws into the stream
+   * comes back as it is, never mapped or counted as an error of the provider.
    * @throws {DeveloperError} `leyyo.llm.invalid-request`, `leyyo.llm.no-model`.
    * @yields {LlmChunk} The text as it comes, then the whole answer.
    * @throws {LlmUnavailableError} and the other errors of `chat`, while iterating.
@@ -404,52 +446,69 @@ export abstract class LlmBase<
     const startedAt = performance.now();
     const prompt = this._promptOf(request);
     const native = this._nativeOf('stream');
-    const idle = new AbortController();
+    // Aborted by the idle timeout, and by the finally of a stream that did not end.
+    const own = new AbortController();
     const signal =
-      request.signal === undefined ? idle.signal : AbortSignal.any([request.signal, idle.signal]);
-    const timeoutMs = this.resolved().timeoutMs;
+      request.signal === undefined ? own.signal : AbortSignal.any([request.signal, own.signal]);
+    const idleMs = this._timeoutOf('streamIdleTimeoutMs');
     let timer: NodeJS.Timeout | undefined;
-    const arm = (): void => {
-      clearTimeout(timer);
-      if (timeoutMs !== undefined) {
-        timer = setTimeout(() => {
-          idle.abort();
-        }, timeoutMs);
-      }
-    };
     let iterator: AsyncIterator<LlmDelta> | undefined;
+    let isDone = false;
     try {
-      arm();
-      iterator = this.streamReply(native, { ...prompt, signal })[Symbol.asyncIterator]();
       let reply: LlmReply | undefined;
       for (;;) {
-        const next = await this._raced(iterator.next(), signal, 'stream', request.signal);
-        if (next.done === true) {
-          break;
+        let chunk: LlmChunk | undefined;
+        // Only the wait for the provider is inside: the timer is off and errors are the caller's
+        // while the caller holds a chunk (the yield below).
+        try {
+          if (idleMs !== undefined) {
+            timer = setTimeout(() => {
+              own.abort();
+            }, idleMs);
+          }
+          iterator ??= this.streamReply(native, {
+            ...prompt,
+            signal,
+            ...(idleMs === undefined ? {} : { timeoutMs: idleMs }),
+          })[Symbol.asyncIterator]();
+          const next = await this._raced(iterator.next(), signal, 'stream', request.signal, idleMs);
+          clearTimeout(timer);
+          if (next.done === true) {
+            if (reply === undefined) {
+              throw new LlmProviderError({ llm: this.name, op: 'stream', reason: 'no-answer' });
+            }
+            const response = this._responseOf(prompt, reply, 'stream', request.output?.schema);
+            isDone = true;
+            llmMetrics.measured(this.name, 'stream', 'ok', (performance.now() - startedAt) / 1000);
+            connection?.report();
+            chunk = { type: 'done', response };
+          } else if (next.value.type === 'reply') {
+            reply = next.value.reply;
+          } else if (next.value.text !== '') {
+            chunk = { type: next.value.type, text: next.value.text };
+          }
+        } catch (e) {
+          clearTimeout(timer);
+          llmMetrics.measured(this.name, 'stream', 'error', (performance.now() - startedAt) / 1000);
+          const error = signal.aborted
+            ? this._abortedError('stream', request.signal, idleMs)
+            : this.mapError(e, 'stream');
+          connection?.report(error);
+          throw error;
         }
-        arm();
-        if (next.value.type === 'reply') {
-          reply = next.value.reply;
-        } else if (next.value.text !== '') {
-          yield { type: next.value.type, text: next.value.text };
+        if (chunk !== undefined) {
+          yield chunk;
+        }
+        if (isDone) {
+          return;
         }
       }
-      if (reply === undefined) {
-        throw new LlmProviderError({ llm: this.name, op: 'stream', reason: 'no-answer' });
-      }
-      const response = this._responseOf(prompt, reply, 'stream', request.output?.schema);
-      llmMetrics.measured(this.name, 'stream', 'ok', (performance.now() - startedAt) / 1000);
-      connection?.report();
-      yield { type: 'done', response };
-    } catch (e) {
-      llmMetrics.measured(this.name, 'stream', 'error', (performance.now() - startedAt) / 1000);
-      const error = signal.aborted
-        ? this._abortedError('stream', request.signal)
-        : this.mapError(e, 'stream');
-      connection?.report(error);
-      throw error;
     } finally {
       clearTimeout(timer);
+      if (!isDone) {
+        // A stream the caller left, or that failed: the provider stops generating (and billing).
+        own.abort();
+      }
       // Not awaited: a driver stuck in a call ends its return only when that call does.
       iterator?.return?.().catch(() => undefined);
     }
@@ -532,13 +591,18 @@ export abstract class LlmBase<
       if (dimensions !== undefined && (!Number.isInteger(dimensions) || dimensions < 1)) {
         throw this._invalid('dimensions is a positive integer');
       }
-      const embedded = await this._call('embed', request.signal, (native, signal) =>
-        this.embedTexts(native, {
-          model,
-          inputs,
-          signal,
-          ...(dimensions === undefined ? {} : { dimensions }),
-        }),
+      const embedded = await this._call(
+        'embed',
+        request.signal,
+        'timeoutMs',
+        (native, signal, timeoutMs) =>
+          this.embedTexts(native, {
+            model,
+            inputs,
+            signal,
+            ...(dimensions === undefined ? {} : { dimensions }),
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          }),
       );
       if (embedded.vectors.length !== inputs.length) {
         throw new LlmProviderError({
@@ -674,8 +738,11 @@ export abstract class LlmBase<
   protected abstract open(): Promise<N>;
   /** Closes the client of the library. */
   protected abstract shut(native: N): Promise<void>;
-  /** One cheap call that needs the provider to answer and to take the credentials. */
-  protected abstract check(native: N): Promise<void>;
+  /**
+   * One cheap call that needs the provider to answer and to take the credentials; it passes the
+   * signal of the check (and its timeout, where the library has one) to the library.
+   */
+  protected abstract check(native: N, check: LlmCheck): Promise<void>;
   /** Sends a chat and gives the whole answer. */
   protected abstract complete(native: N, prompt: LlmPrompt): Promise<LlmReply>;
   /** Sends a chat and gives text as it comes, the whole answer last. */
@@ -724,6 +791,15 @@ export abstract class LlmBase<
   }
 
   /**
+   * The error of a stream that ended without its final event (the finish reason, `message_stop`,
+   * `done`, ...): a proxy or the provider closed the body halfway, so the answer is cut and is
+   * never given as a finished one. `LlmProviderError` with `reason: 'truncated'`.
+   */
+  protected truncated(): LlmProviderError {
+    return new LlmProviderError({ llm: this.name, op: 'stream', reason: 'truncated' });
+  }
+
+  /**
    * The reasoning budget of a request: its `budgetTokens`, or the budget of its effort
    * (`LLM_REASONING_BUDGETS`, `medium` when it gives none). For drivers whose provider takes a
    * budget only.
@@ -761,17 +837,36 @@ export abstract class LlmBase<
         );
       }
     }
-    for (const key of ['maxTokens', 'timeoutMs'] as const) {
+    const { maxTokens } = options;
+    if (maxTokens !== undefined && (!Number.isInteger(maxTokens) || maxTokens < 1)) {
+      throw new DeveloperError('leyyo.llm.invalid-options', 'maxTokens is a positive integer', {
+        name: this.name,
+        maxTokens,
+        hint: 'maxTokens counts tokens, so it is a whole number of at least 1.',
+        fix: 'Give maxTokens a positive integer in the options or the config (maxTokens: 1024), or leave it out for the default.',
+      });
+    }
+    for (const key of Object.keys(TIMEOUTS) as LlmTimeoutKey[]) {
       const value = options[key];
-      if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
-        throw new DeveloperError('leyyo.llm.invalid-options', `${key} is a positive integer`, {
-          name: this.name,
-          [key]: value,
-          hint: `${key} counts ${key === 'maxTokens' ? 'tokens' : 'milliseconds'}, so it is a whole number of at least 1.`,
-          fix: `Give ${key} a positive integer in the options or the config (${key === 'maxTokens' ? 'maxTokens: 1024' : 'timeoutMs: 60000'}), or leave it out for the default.`,
-        });
+      if (value !== undefined && (!Number.isInteger(value) || value < 0)) {
+        throw new DeveloperError(
+          'leyyo.llm.invalid-options',
+          `${key} is a whole number of at least 0`,
+          {
+            name: this.name,
+            [key]: value,
+            hint: `${key} counts milliseconds, so it is a whole number; 0 turns the timeout off.`,
+            fix: `Give ${key} a whole number of at least 0 in the options or the config (${key}: ${String(TIMEOUTS[key])}), or leave it out for the default of ${String(TIMEOUTS[key])}.`,
+          },
+        );
       }
     }
+  }
+
+  /** A timeout of the options, or its default; `undefined` when it is turned off (0). */
+  private _timeoutOf(key: LlmTimeoutKey): number | undefined {
+    const value = this.resolved()[key] ?? TIMEOUTS[key];
+    return value === 0 ? undefined : value;
   }
 
   /** @throws {LlmUnavailableError} when the connection is not open. */
@@ -785,7 +880,8 @@ export abstract class LlmBase<
 
   /**
    * Runs a call of the driver on the open client with a signal of the caller's signal and the
-   * timeout, mapping its errors.
+   * timeout of `key`, mapping its errors. The driver gets the timeout too, when it is on, for a
+   * library that takes one; the race here stops the call in any case.
    * @throws {LlmUnavailableError} when the connection is not open.
    * @throws {LlmTimeoutError} when the call timed out.
    * @throws {LlmCancelledError} when the caller's signal aborted it.
@@ -793,11 +889,12 @@ export abstract class LlmBase<
   private async _call<T>(
     op: string,
     given: AbortSignal | undefined,
-    call: (native: N, signal: AbortSignal) => Promise<T>,
+    key: LlmTimeoutKey,
+    call: (native: N, signal: AbortSignal, timeoutMs: number | undefined) => Promise<T>,
   ): Promise<T> {
     const native = this._nativeOf(op);
     const controller = new AbortController();
-    const timeoutMs = this.resolved().timeoutMs;
+    const timeoutMs = this._timeoutOf(key);
     const timer =
       timeoutMs === undefined
         ? undefined
@@ -807,9 +904,9 @@ export abstract class LlmBase<
     const signal =
       given === undefined ? controller.signal : AbortSignal.any([given, controller.signal]);
     try {
-      return await this._raced(call(native, signal), signal, op, given);
+      return await this._raced(call(native, signal, timeoutMs), signal, op, given, timeoutMs);
     } catch (e) {
-      throw signal.aborted ? this._abortedError(op, given) : this.mapError(e, op);
+      throw signal.aborted ? this._abortedError(op, given, timeoutMs) : this.mapError(e, op);
     } finally {
       clearTimeout(timer);
     }
@@ -821,15 +918,16 @@ export abstract class LlmBase<
     signal: AbortSignal,
     op: string,
     given: AbortSignal | undefined,
+    timeoutMs: number | undefined,
   ): Promise<T> {
     if (signal.aborted) {
       work.catch(() => undefined);
-      throw this._abortedError(op, given);
+      throw this._abortedError(op, given, timeoutMs);
     }
     let onAbort: (() => void) | undefined;
     const aborted = new Promise<never>((_, reject) => {
       onAbort = () => {
-        reject(this._abortedError(op, given));
+        reject(this._abortedError(op, given, timeoutMs));
       };
       signal.addEventListener('abort', onAbort, { once: true });
     });
@@ -848,10 +946,14 @@ export abstract class LlmBase<
    * `LlmTimeoutError`, which does not mark an optional connection down: one slow call says nothing
    * of the provider.
    */
-  private _abortedError(op: string, given: AbortSignal | undefined): BaseError {
+  private _abortedError(
+    op: string,
+    given: AbortSignal | undefined,
+    timeoutMs: number | undefined,
+  ): BaseError {
     return given?.aborted === true
       ? new LlmCancelledError({ llm: this.name, op })
-      : new LlmTimeoutError({ llm: this.name, op, timeoutMs: this.resolved().timeoutMs });
+      : new LlmTimeoutError({ llm: this.name, op, timeoutMs });
   }
 
   /** Runs an operation and measures it for `llmMetrics`: its count by result and its duration. */

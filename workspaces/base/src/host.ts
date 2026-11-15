@@ -6,7 +6,7 @@ import {
   OnShutdown,
   packageGuard,
 } from '@leyyo/core';
-import { LlmUnavailableError } from './errors.ts';
+import { LlmUnavailableError } from './llm-unavailable.error.ts';
 import { llmMetrics } from './metrics.ts';
 import { healthChecks, llms, type LlmPoolImpl } from './pool.ts';
 

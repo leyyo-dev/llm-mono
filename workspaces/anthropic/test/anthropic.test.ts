@@ -692,6 +692,82 @@ describe('[3.1] Anthropic', () => {
     expect(quota.params).toMatchObject({ retryAfterMs: 7000 });
     expect(llm.mapError(new anthropic.APIConnectionTimeoutError())).toBeInstanceOf(LlmTimeoutError);
   });
+
+  it('[3.1.16] a stream that ends without its stop reason is cut, never a finished answer', async () => {
+    const llm = await connected('cut');
+    events = [
+      { type: 'message_start', message: message([], null) },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hel' } },
+    ];
+    const chunks: unknown[] = [];
+    const cut = await testTool.rejectionOf(
+      (async () => {
+        for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
+          chunks.push(chunk);
+        }
+      })(),
+    );
+    expect(chunks).toEqual([{ type: 'text', text: 'Hel' }]);
+    expect(cut).toBeInstanceOf(LlmProviderError);
+    expect((cut as LlmProviderError).params).toMatchObject({ op: 'stream', reason: 'truncated' });
+  });
+
+  it('[3.1.17] a server that stalls after its headers times out; a stream the caller leaves ends its request', async () => {
+    const closed: string[] = [];
+    const stalling = await testKit.httpServer((request, response) => {
+      const isStream = bodyOf(request)['stream'] === true;
+      response.on('close', () => {
+        closed.push(isStream ? 'stream' : request.path);
+      });
+      response.writeHead(200, {
+        'content-type': isStream ? 'text/event-stream' : 'application/json',
+      });
+      if (isStream) {
+        for (const event of [
+          { type: 'message_start', message: message([], null) },
+          { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+          { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hel' } },
+        ]) {
+          response.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+        }
+      } else {
+        response.flushHeaders();
+      }
+      return undefined;
+    });
+    try {
+      const llm = LlmAnthropic.create('stalling')
+        .configure({
+          model: 'claude-haiku-5-5',
+          apiKey: 'none',
+          baseUrl: stalling.url,
+          timeoutMs: 300,
+          streamIdleTimeoutMs: 300,
+          pingTimeoutMs: 300,
+        })
+        .native({ maxRetries: 0 })
+        .attach();
+      await llm.connect();
+      const ask = { messages: [{ role: 'user' as const, content: 'Hi' }] };
+      const chat = await testTool.rejectionOf(llm.chat(ask));
+      expect((chat as LlmTimeoutError).params).toMatchObject({ op: 'chat', timeoutMs: 300 });
+      expect(await testTool.rejectionOf(llm.ping())).toBeInstanceOf(LlmTimeoutError);
+      await vi.waitFor(() => {
+        expect(closed).toEqual(expect.arrayContaining(['/v1/messages', '/v1/models']));
+      });
+      closed.length = 0;
+      for await (const chunk of llm.stream(ask)) {
+        expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+        break;
+      }
+      await vi.waitFor(() => {
+        expect(closed).toEqual(['stream']);
+      });
+    } finally {
+      await stalling.close();
+    }
+  });
 });
 
 describe('[3.2] sealed fields', () => {

@@ -25,6 +25,7 @@ import {
   LlmTimeoutError,
   LlmUnavailableError,
   type LlmAssistantPart,
+  type LlmCheck,
   type LlmDelta,
   type LlmEmbedded,
   type LlmErrorClass,
@@ -204,14 +205,16 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
     return Promise.resolve();
   }
 
-  protected async check(native: Anthropic): Promise<void> {
-    await native.models.list({ limit: 1 });
+  protected async check(native: Anthropic, check: LlmCheck): Promise<void> {
+    await native.models.list({ limit: 1 }, this._requestOptionsOf(check));
   }
 
   protected async complete(native: Anthropic, prompt: LlmPrompt): Promise<LlmReply> {
-    const message = await native.messages.create(this._paramsOf(prompt), {
-      signal: prompt.signal,
-    });
+    // An explicit timeout also keeps the SDK from refusing a large maxTokens without streaming.
+    const message = await native.messages.create(
+      this._paramsOf(prompt),
+      this._requestOptionsOf(prompt),
+    );
     return {
       model: message.model,
       content: this._contentOf(message.content),
@@ -223,10 +226,11 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
   protected async *streamReply(native: Anthropic, prompt: LlmPrompt): AsyncIterable<LlmDelta> {
     const stream = await native.messages.create(
       { ...this._paramsOf(prompt), stream: true },
-      { signal: prompt.signal },
+      this._requestOptionsOf(prompt),
     );
     let model = prompt.model;
     let finish: string | null = null;
+    let isStopped = false;
     let given: GivenUsage = {};
     const blocks: (PendingBlock | undefined)[] = [];
     for await (const event of stream) {
@@ -295,10 +299,17 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
           }
           break;
         }
-        case 'content_block_stop':
         case 'message_stop':
+          isStopped = true;
+          break;
+        case 'content_block_stop':
           break;
       }
+    }
+    // The stop reason (message_delta) or message_stop ends an answer; a body closed before both
+    // is a cut answer.
+    if (!isStopped && finish === null) {
+      throw this.truncated();
     }
     const content: LlmAssistantPart[] = [];
     for (const block of blocks) {
@@ -542,5 +553,19 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
 
   private _finishOf(reason: string | null | undefined): LlmFinish {
     return FINISHES[reason ?? 'end_turn'] ?? 'other';
+  }
+
+  /**
+   * The options of a request: the signal, and the timeout of the call when one is on (the SDK's
+   * ends at the headers; the signal stops the call at any time).
+   */
+  private _requestOptionsOf(call: { signal: AbortSignal; timeoutMs?: number }): {
+    signal: AbortSignal;
+    timeout?: number;
+  } {
+    return {
+      signal: call.signal,
+      ...(call.timeoutMs === undefined ? {} : { timeout: call.timeoutMs }),
+    };
   }
 }

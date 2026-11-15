@@ -14,6 +14,7 @@ import {
   LlmSetup,
   LlmUnavailableError,
   type LlmAssistantPart,
+  type LlmCheck,
   type LlmDelta,
   type LlmEmbedded,
   type LlmEmbedding,
@@ -157,8 +158,9 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
     return Promise.resolve();
   }
 
-  protected async check(native: Ollama): Promise<void> {
-    await native.list();
+  // The library has no timeout of its own: the signal of the base carries the timeouts.
+  protected async check(native: Ollama, check: LlmCheck): Promise<void> {
+    await this._signals.run(check.signal, () => native.list());
   }
 
   protected async complete(native: Ollama, prompt: LlmPrompt): Promise<LlmReply> {
@@ -202,6 +204,11 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
         }
         calls.push(...(chunk.message.tool_calls ?? []).map((c) => this._callOf(c)));
         last = chunk;
+      }
+      // The last message of an answer says `done`; a body closed before it is a cut answer. The
+      // library refuses such a stream itself; this keeps it so should it ever stop doing that.
+      if (last?.done !== true) {
+        throw this.truncated();
       }
       const content: LlmAssistantPart[] = [
         ...(reasoning === '' ? [] : [{ type: 'reasoning', text: reasoning } as const]),

@@ -4,6 +4,9 @@ import { testTool } from '@leyyo/core/testing';
 import { z } from '@leyyo/rule-zod';
 import {
   InjectLlm,
+  LLM_DEFAULT_PING_TIMEOUT_MS,
+  LLM_DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+  LLM_DEFAULT_TIMEOUT_MS,
   LlmCancelledError,
   LlmHost,
   LlmOutputError,
@@ -13,6 +16,7 @@ import {
   LlmStepLimitError,
   LlmTimeoutError,
   LlmUnavailableError,
+  llmMetrics,
   llms,
   type LlmChatRequest,
   type LlmChunk,
@@ -254,8 +258,11 @@ describe('[3.5] answers', () => {
     await expect(chunksOf(llm.stream(HELLO))).rejects.toThrow(LlmProviderError);
   });
 
-  it('[3.5.6] a stream waits timeoutMs for each chunk; errors are mapped', async () => {
-    const llm = await opened('slow', 20);
+  it('[3.5.6] a stream waits streamIdleTimeoutMs for each chunk; errors are mapped', async () => {
+    const llm = FakeLlm.create('slow')
+      .configure({ model: 'fake-1', streamIdleTimeoutMs: 20 })
+      .attach();
+    await llm.connect();
     llm.native.hold = (signal) =>
       new Promise((resolve) => {
         setTimeout(resolve, 10);
@@ -1001,5 +1008,149 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
       name: 'f',
       input: {},
     });
+  });
+});
+
+describe('[3.16] timeouts and abandoned streams', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Never settles; the fake provider stalls after its headers. */
+  const stall = (): Promise<void> => new Promise(() => undefined);
+
+  it('[3.16.1] by default a chat stops after 10 minutes, a ping after 15 s, a stream after 2 idle minutes', async () => {
+    vi.useFakeTimers();
+    const llm = await opened('stalled');
+    llm.native.hold = stall;
+    const chat = testTool.rejectionOf(llm.chat(HELLO));
+    await vi.advanceTimersByTimeAsync(LLM_DEFAULT_TIMEOUT_MS);
+    const chatError = await chat;
+    expect(chatError).toBeInstanceOf(LlmTimeoutError);
+    expect((chatError as LlmTimeoutError).params).toMatchObject({ op: 'chat', timeoutMs: 600_000 });
+    expect(llm.native.prompts.at(-1)?.timeoutMs).toBe(600_000);
+    expect(llm.native.prompts.at(-1)?.signal.aborted).toBe(true);
+    const ping = testTool.rejectionOf(llm.ping());
+    await vi.advanceTimersByTimeAsync(LLM_DEFAULT_PING_TIMEOUT_MS);
+    const pingError = await ping;
+    expect(pingError).toBeInstanceOf(LlmTimeoutError);
+    expect((pingError as LlmTimeoutError).params).toMatchObject({ op: 'ping', timeoutMs: 15_000 });
+    expect(llm.native.checks.at(-1)).toMatchObject({ timeoutMs: 15_000 });
+    expect(llm.native.checks.at(-1)?.signal.aborted).toBe(true);
+    const stream = testTool.rejectionOf(chunksOf(llm.stream(HELLO)));
+    await vi.advanceTimersByTimeAsync(LLM_DEFAULT_STREAM_IDLE_TIMEOUT_MS);
+    const streamError = await stream;
+    expect(streamError).toBeInstanceOf(LlmTimeoutError);
+    expect((streamError as LlmTimeoutError).params).toMatchObject({
+      op: 'stream',
+      timeoutMs: 120_000,
+    });
+    expect(llm.native.prompts.at(-1)?.timeoutMs).toBe(120_000);
+  });
+
+  it('[3.16.2] 0 turns a timeout off; a timeout is a whole number of at least 0', async () => {
+    vi.useFakeTimers();
+    const llm = FakeLlm.create('patient')
+      .configure({ model: 'fake-1', timeoutMs: 0, streamIdleTimeoutMs: 0, pingTimeoutMs: 0 })
+      .attach();
+    await llm.connect();
+    llm.native.hold = stall;
+    const controller = new AbortController();
+    const chat = testTool.rejectionOf(llm.chat({ ...HELLO, signal: controller.signal }));
+    const ping = llm.ping().then(
+      () => 'done',
+      () => 'failed',
+    );
+    let settled = false;
+    void ping.then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+    expect(settled).toBe(false);
+    expect(llm.native.prompts.at(-1)).not.toHaveProperty('timeoutMs');
+    expect(llm.native.checks.at(-1)).not.toHaveProperty('timeoutMs');
+    controller.abort();
+    expect(await chat).toBeInstanceOf(LlmCancelledError);
+    for (const key of ['timeoutMs', 'streamIdleTimeoutMs', 'pingTimeoutMs'] as const) {
+      expect(
+        testTool.codeOf(() =>
+          FakeLlm.create(`negative-${String(key.length)}`)
+            .configure({ [key]: -1 })
+            .attach(),
+        ),
+      ).toBe('leyyo.llm.invalid-options');
+      expect(
+        testTool.codeOf(() =>
+          FakeLlm.create(`fraction-${String(key.length)}`)
+            .configure({ [key]: 2.5 })
+            .attach(),
+        ),
+      ).toBe('leyyo.llm.invalid-options');
+    }
+  });
+
+  it('[3.16.3] the time the caller takes with a chunk never counts toward the idle timeout', async () => {
+    vi.useFakeTimers();
+    const llm = FakeLlm.create('slow-reader')
+      .configure({ model: 'fake-1', streamIdleTimeoutMs: 30_000 })
+      .attach();
+    await llm.connect();
+    llm.native.hold = () =>
+      new Promise((resolve) => {
+        setTimeout(resolve, 1000);
+      });
+    llm.native.deltas = [
+      { type: 'text', text: 'a' },
+      { type: 'text', text: 'b' },
+      { type: 'reply', reply: textReply('ab') },
+    ];
+    // A consumer that writes each chunk to a slow client: 31 s per chunk.
+    const read = (async (): Promise<LlmChunk[]> => {
+      const chunks: LlmChunk[] = [];
+      for await (const chunk of llm.stream(HELLO)) {
+        chunks.push(chunk);
+        await new Promise((resolve) => {
+          setTimeout(resolve, 31_000);
+        });
+      }
+      return chunks;
+    })();
+    const outcome = read.then(
+      (chunks) => chunks,
+      (e: unknown) => e,
+    );
+    await vi.advanceTimersByTimeAsync(200_000);
+    const chunks = await outcome;
+    expect(chunks).toHaveLength(3);
+    expect(llm.native.prompts.at(-1)?.signal.aborted).toBe(false);
+  });
+
+  it('[3.16.4] an error the caller throws into a stream comes back as it is, never mapped or counted', async () => {
+    const llm = await opened('thrower');
+    const mapError = vi.spyOn(llm, 'mapError');
+    const measured = vi.spyOn(llmMetrics, 'measured');
+    const stream = llm.stream(HELLO);
+    expect((await stream.next()).value).toEqual({ type: 'text', text: 'ok' });
+    const own = new Error('the client went away');
+    expect(await testTool.rejectionOf(stream.throw(own))).toBe(own);
+    expect(mapError).not.toHaveBeenCalled();
+    expect(measured).not.toHaveBeenCalledWith('thrower', 'stream', 'error', expect.any(Number));
+    expect(llm.native.prompts.at(-1)?.signal.aborted).toBe(true);
+  });
+
+  it('[3.16.5] a caller that stops reading cancels the request; a finished stream does not', async () => {
+    const llm = await opened('quitter');
+    llm.native.deltas = [
+      { type: 'text', text: 'a' },
+      { type: 'text', text: 'b' },
+      { type: 'reply', reply: textReply('ab') },
+    ];
+    for await (const chunk of llm.stream(HELLO)) {
+      expect(chunk).toEqual({ type: 'text', text: 'a' });
+      break;
+    }
+    expect(llm.native.prompts.at(-1)?.signal.aborted).toBe(true);
+    expect(await chunksOf(llm.stream(HELLO))).toHaveLength(3);
+    expect(llm.native.prompts.at(-1)?.signal.aborted).toBe(false);
   });
 });

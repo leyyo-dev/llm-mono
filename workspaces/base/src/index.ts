@@ -3,6 +3,9 @@ import './literals.ts';
 
 export {
   LLM_DEFAULT_NAME,
+  LLM_DEFAULT_PING_TIMEOUT_MS,
+  LLM_DEFAULT_STREAM_IDLE_TIMEOUT_MS,
+  LLM_DEFAULT_TIMEOUT_MS,
   LLM_REASONING_BUDGETS,
   LlmBase,
   type LlmBaseLeyyo,
@@ -11,18 +14,16 @@ export {
 } from './base.ts';
 export { LlmConfig } from './config/llm-config.dto.ts';
 
-export {
-  LlmAuthenticationError,
-  LlmCancelledError,
-  LlmOutputError,
-  LlmProviderError,
-  LlmQuotaError,
-  LlmRequestError,
-  LlmStepLimitError,
-  LlmTimeoutError,
-  LlmUnavailableError,
-  type LlmErrorClass,
-} from './errors.ts';
+export { LlmAuthenticationError } from './llm-authentication.error.ts';
+export { LlmCancelledError } from './llm-cancelled.error.ts';
+export { LlmOutputError } from './llm-output.error.ts';
+export { LlmProviderError } from './llm-provider.error.ts';
+export { LlmQuotaError } from './llm-quota.error.ts';
+export { LlmRequestError } from './llm-request.error.ts';
+export { LlmStepLimitError } from './llm-step-limit.error.ts';
+export { LlmTimeoutError } from './llm-timeout.error.ts';
+export { LlmUnavailableError } from './llm-unavailable.error.ts';
+export type { LlmErrorClass } from './base.ts';
 export type { LlmHook } from './hooks.ts';
 export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export { LlmHost } from './host.ts';
@@ -55,6 +56,7 @@ export type {
   LlmAudioPart,
   LlmChatRequest,
   LlmChatResponse,
+  LlmCheck,
   LlmChunk,
   LlmDelta,
   LlmEmbedding,

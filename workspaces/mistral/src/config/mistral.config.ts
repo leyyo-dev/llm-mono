@@ -14,9 +14,9 @@ export interface LlmMistralOptions extends LlmOptions {
 
 /**
  * The config of a Mistral connection, `LLM_MISTRAL_*` (`_API_KEY`, `_BASE_URL`, `_MODEL`,
- * `_EMBEDDING_MODEL`, `_MAX_TOKENS`, `_TIMEOUT_MS`, `_MAX_RETRIES`), read only when a connection
- * uses it (`.configure(LLM_MISTRAL_CONFIG)`). The Mistral library reads only `MISTRAL_API_KEY`
- * itself, a secret, so there are no aliases.
+ * `_EMBEDDING_MODEL`, `_MAX_TOKENS`, `_TIMEOUT_MS`, `_STREAM_IDLE_TIMEOUT_MS`, `_PING_TIMEOUT_MS`,
+ * `_MAX_RETRIES`), read only when a connection uses it (`.configure(LLM_MISTRAL_CONFIG)`). The
+ * Mistral library reads only `MISTRAL_API_KEY` itself, a secret, so there are no aliases.
  */
 @Config(LLM_MISTRAL_CONFIG, { prefix: 'LLM_MISTRAL', onDemand: true })
 export class LlmMistralConfig extends LlmConfig implements LlmMistralOptions {

@@ -48,7 +48,8 @@ on-demand section `LLM_{DRIVER}_*`) and its FQN token `LLM_{DRIVER}_CONFIG`
 (`C` = `O`): everything a driver needs fits in the environment; objects (credential providers,
 `fetch`, headers) go into `.native(...)`.
 
-A named instance is a client with defaults (`model`, `embeddingModel`, `maxTokens`, `timeoutMs`);
+A named instance is a client with defaults (`model`, `embeddingModel`, `maxTokens`, `timeoutMs`,
+`streamIdleTimeoutMs`, `pingTimeoutMs`);
 every call may name another model of the same provider.
 
 ## 3. Packages
@@ -172,10 +173,24 @@ const { vectors } = await chat.embed({ inputs: ['a text', 'another'] });
   forced in the first step only.
 - **Embeddings.** `embed({ inputs, dimensions? })` gives one vector per input; drivers split long
   lists into the provider's batch size. `hasEmbeddings` is `false` for Anthropic.
-- **Timeout and cancel.** `timeoutMs` of the options aborts a call after that (a stream: after that long
-  without a chunk) with `LlmTimeoutError`; the caller's `signal` cancels it with
-  `LlmCancelledError`. Both reach the provider's request. A timeout never marks an optional
-  connection down (one slow call says nothing of the provider), nor do refused credentials.
+- **Timeout and cancel.** Every call has a timeout by default, a generous ceiling that only stops
+  waiting forever (the user, 2026-11-15): `timeoutMs` (10 minutes) for a chat or an embedding,
+  `streamIdleTimeoutMs` (2 minutes) for the wait for each chunk of a stream, `pingTimeoutMs` (15
+  seconds) for the health check; 0 turns one off. None of the libraries bounds a call that stalls
+  after its headers on its own (Google's turns Node's fetch timeouts off and has none; Bedrock's
+  handler has none unless configured; the timeouts of OpenAI and Anthropic end at the headers), so
+  the base races each call and aborts its signal; the drivers pass the timeout to their library
+  too where it has the same kind. A timeout fails with `LlmTimeoutError`; the caller's `signal`
+  cancels with `LlmCancelledError`. Both reach the provider's request. A timeout never marks an
+  optional connection down (one slow call says nothing of the provider), nor do refused
+  credentials.
+- **Streams.** The idle timer runs only while the stream waits for the provider, never while the
+  caller holds a chunk, so a slow consumer never aborts a healthy request. A caller that leaves
+  the stream (`break`, `return()`, `throw()`) aborts the request, so the provider stops generating
+  and billing; an error the caller throws into the stream is its own, never mapped or counted as
+  the provider's. A stream that ends without its final event (a proxy that closes the body
+  halfway) fails with `LlmProviderError` `reason: 'truncated'`, never a cut answer as `stop`. The
+  AI SDK model aborts the request when its stream is cancelled, or collected unread.
 - **Refusals and output.** A refusal of the model (OpenAI's `refusal`) is the text of the answer
   with `finish: 'content-filter'`; structured output is not parsed then (`output` stays out). An
   answer that is not JSON is `LlmOutputError` (`reason: 'not-json'`) without the parser's error,

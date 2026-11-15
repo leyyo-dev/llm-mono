@@ -278,6 +278,8 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     return Promise.resolve();
   }
 
+  // No request to Bedrock: the credentials are resolved (a provider may still call out, e.g. to
+  // the instance metadata); the race of the base bounds it with pingTimeoutMs.
   protected async check(native: BedrockRuntimeClient): Promise<void> {
     const token = native.config.token;
     if (token === undefined) {
@@ -288,9 +290,10 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
   }
 
   protected async complete(native: BedrockRuntimeClient, prompt: LlmPrompt): Promise<LlmReply> {
-    const response = await native.send(new ConverseCommand(this._requestOf(prompt)), {
-      abortSignal: prompt.signal,
-    });
+    const response = await native.send(
+      new ConverseCommand(this._requestOf(prompt)),
+      this._sendOptionsOf(prompt),
+    );
     const content: LlmAssistantPart[] = [];
     for (const block of response.output?.message?.content ?? []) {
       const reasoning = block.reasoningContent;
@@ -332,11 +335,14 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     native: BedrockRuntimeClient,
     prompt: LlmPrompt,
   ): AsyncIterable<LlmDelta> {
+    // Without requestTimeout: the HTTP/2 handler ends an idle event stream quietly, as if it were
+    // complete; the idle timeout of the base aborts it through the signal instead.
     const response = await native.send(new ConverseStreamCommand(this._requestOf(prompt)), {
       abortSignal: prompt.signal,
     });
     const blocks = new Map<number, PendingBlock>();
     let stopReason: StopReason | undefined;
+    let isStopped = false;
     let usage: LlmReply['usage'] = { inputTokens: 0, outputTokens: 0 };
     for await (const event of response.stream ?? []) {
       if (event.contentBlockStart !== undefined) {
@@ -379,10 +385,14 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
           block.input += delta.toolUse.input ?? '';
         }
       } else if (event.messageStop !== undefined) {
+        isStopped = true;
         stopReason = event.messageStop.stopReason;
       } else if (event.metadata?.usage !== undefined) {
         usage = this._usageOf(event.metadata.usage);
       }
+    }
+    if (!isStopped) {
+      throw this.truncated();
     }
     const content = [...blocks.entries()]
       .sort(([a], [b]) => a - b)
@@ -412,7 +422,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     native: BedrockRuntimeClient,
     embedding: LlmEmbedding,
   ): Promise<LlmEmbedded> {
-    const { model, inputs, dimensions, signal } = embedding;
+    const { model, inputs, dimensions } = embedding;
     const vectors: number[][] = [];
     let inputTokens = 0;
     if (model.includes('amazon.titan-embed')) {
@@ -424,7 +434,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
           isV1
             ? { inputText }
             : { inputText, normalize: true, ...(dimensions === undefined ? {} : { dimensions }) },
-          signal,
+          embedding,
         );
         vectors.push(this._vectorOf(body['embedding']));
         inputTokens +=
@@ -440,7 +450,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
             input_type: 'search_document',
             ...(dimensions === undefined ? {} : { output_dimension: dimensions }),
           },
-          signal,
+          embedding,
         );
         // Cohere Embed v3 gives a list of vectors; v4 an object with the list under `float`.
         const given = body['embeddings'];
@@ -482,7 +492,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     native: BedrockRuntimeClient,
     modelId: string,
     body: Record<string, unknown>,
-    signal: AbortSignal,
+    call: { readonly signal: AbortSignal; readonly timeoutMs?: number },
   ): Promise<Record<string, unknown>> {
     const response = await native.send(
       new InvokeModelCommand({
@@ -491,9 +501,24 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
         accept: 'application/json',
         body: JSON.stringify(body),
       }),
-      { abortSignal: signal },
+      this._sendOptionsOf(call),
     );
     return this._parsed(response.body.transformToString());
+  }
+
+  /**
+   * The options of `send` without streaming: the signal, and the timeout of the call when one is
+   * on as `requestTimeout`, which the HTTP/2 handler of the client applies as the longest time
+   * without data on the request (here the whole call, as the answer comes at once).
+   */
+  private _sendOptionsOf(call: { readonly signal: AbortSignal; readonly timeoutMs?: number }): {
+    abortSignal: AbortSignal;
+    requestTimeout?: number;
+  } {
+    return {
+      abortSignal: call.signal,
+      ...(call.timeoutMs === undefined ? {} : { requestTimeout: call.timeoutMs }),
+    };
   }
 
   /** A vector of the answer: numbers only. */

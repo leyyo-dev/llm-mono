@@ -480,6 +480,75 @@ describe('[3.1] Ollama', () => {
       }),
     ).rejects.toThrow(LlmOutputError);
   });
+
+  it('[3.1.14] a stream cut before its done message fails; a stalling server times out and sees its requests closed', async () => {
+    const ended: string[] = [];
+    const piece = (content: string): string =>
+      JSON.stringify({
+        model: 'qwen',
+        created_at: '2026-11-07T00:00:00Z',
+        message: { role: 'assistant', content },
+        done: false,
+      }) + '\n';
+    const stalling = await testKit.httpServer((request, response) => {
+      const body = bodyOf(request);
+      const kind =
+        request.path === '/api/tags' ? 'tags' : body['stream'] === true ? 'stream' : 'chat';
+      if (body['model'] === 'cut') {
+        response.setHeader('content-type', 'application/x-ndjson');
+        response.end(piece('Hel'));
+        return undefined;
+      }
+      response.on('close', () => {
+        ended.push(kind);
+      });
+      response.writeHead(200, {
+        'content-type': kind === 'stream' ? 'application/x-ndjson' : 'application/json',
+      });
+      if (kind === 'stream') {
+        response.write(piece('Hel'));
+      } else {
+        response.flushHeaders();
+      }
+      return undefined;
+    });
+    try {
+      const llm = LlmOllama.create('stalling')
+        .configure({
+          model: 'qwen',
+          baseUrl: stalling.url,
+          timeoutMs: 300,
+          streamIdleTimeoutMs: 300,
+          pingTimeoutMs: 300,
+        })
+        .attach();
+      await llm.connect();
+      const ask = { messages: [{ role: 'user' as const, content: 'Hi' }] };
+      const read = async (model?: string): Promise<unknown> =>
+        testTool.rejectionOf(
+          (async () => {
+            for await (const chunk of llm.stream({
+              ...ask,
+              ...(model === undefined ? {} : { model }),
+            })) {
+              expect(chunk).toEqual({ type: 'text', text: 'Hel' });
+            }
+          })(),
+        );
+      const cut = await read('cut');
+      // The library itself refuses a stream without its done message; never a finished answer.
+      expect(cut).toBeInstanceOf(LlmProviderError);
+      expect((cut as LlmProviderError).params).toMatchObject({ op: 'stream' });
+      expect(await testTool.rejectionOf(llm.chat(ask))).toBeInstanceOf(LlmTimeoutError);
+      expect(await testTool.rejectionOf(llm.ping())).toBeInstanceOf(LlmTimeoutError);
+      expect(await read()).toBeInstanceOf(LlmTimeoutError);
+      await vi.waitFor(() => {
+        expect(ended).toEqual(expect.arrayContaining(['chat', 'tags', 'stream']));
+      });
+    } finally {
+      await stalling.close();
+    }
+  });
 });
 
 describe('[3.2] sealed fields', () => {

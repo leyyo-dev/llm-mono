@@ -14,10 +14,10 @@ export interface LlmQwenOptions extends LlmOpenaiOptions {
 
 /**
  * The config of a Qwen connection, `LLM_QWEN_*` (`_API_KEY`, `_REGION`, `_BASE_URL`, `_MODEL`,
- * `_EMBEDDING_MODEL`, `_MAX_TOKENS`, `_TIMEOUT_MS`, `_MAX_RETRIES`), read only when a connection
- * uses it (`.configure(LLM_QWEN_CONFIG)`). Qwen only speaks OpenAI's protocol, so its config is its
- * own, never a fork of `LlmOpenaiConfig`, with no fallback to `LLM_OPENAI_*` and none of the OpenAI
- * library's keys (`dsr.5.7`).
+ * `_EMBEDDING_MODEL`, `_MAX_TOKENS`, `_TIMEOUT_MS`, `_STREAM_IDLE_TIMEOUT_MS`, `_PING_TIMEOUT_MS`,
+ * `_MAX_RETRIES`), read only when a connection uses it (`.configure(LLM_QWEN_CONFIG)`). Qwen only
+ * speaks OpenAI's protocol, so its config is its own, never a fork of `LlmOpenaiConfig`, with no
+ * fallback to `LLM_OPENAI_*` and none of the OpenAI library's keys (`dsr.5.7`).
  */
 @Config(LLM_QWEN_CONFIG, { prefix: 'LLM_QWEN', onDemand: true })
 export class LlmQwenConfig extends LlmConfig implements LlmQwenOptions {

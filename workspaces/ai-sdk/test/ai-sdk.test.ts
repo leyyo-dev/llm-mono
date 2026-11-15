@@ -6,12 +6,18 @@ import type {
 } from '@ai-sdk/provider';
 import { DeveloperError } from '@leyyo/core';
 import { testTool } from '@leyyo/core/testing';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import {
   LlmCancelledError,
   LlmMemory,
+  LlmMemorySetup,
   LlmRequestError,
   llms,
   type LlmChatResponse,
+  type LlmDelta,
+  type LlmPrompt,
+  type MemoryLlmData,
 } from '@leyyo/llm';
 import { LeyyoEmbeddingModel, LeyyoLanguageModel, LeyyoProvider } from '@leyyo/llm-ai-sdk';
 import {
@@ -27,6 +33,39 @@ import {
 
 /** The memory model of the tests, open. */
 let llm: LlmMemory;
+
+/** A memory model whose streams give one piece, then wait until their signal aborts. */
+class StallingLlm extends LlmMemory {
+  /** The signals of the streams, in order. */
+  readonly signals: AbortSignal[] = [];
+
+  static stalling(name: string): LlmMemorySetup {
+    return new LlmMemorySetup(
+      name,
+      (settings, n, _library, hooks) => new StallingLlm(n, settings, hooks),
+      undefined,
+    );
+  }
+
+  protected override async *streamReply(
+    _native: MemoryLlmData,
+    prompt: LlmPrompt,
+  ): AsyncIterable<LlmDelta> {
+    this.signals.push(prompt.signal);
+    yield { type: 'text', text: 'Hel' };
+    await new Promise<void>((_resolve, reject) => {
+      prompt.signal.addEventListener('abort', () => {
+        reject(new Error('aborted'));
+      });
+    });
+  }
+}
+
+/** The garbage collector of V8, for the test of a dropped stream. */
+function gcOf(): () => void {
+  setFlagsFromString('--expose-gc');
+  return runInNewContext('gc') as () => void;
+}
 
 /** The parts of a stream. */
 async function partsOf(
@@ -334,6 +373,54 @@ describe('[2.1] language model', () => {
     expect(new LeyyoLanguageModel({ llm: 'mem' }).modelId).toBe('memory');
     expect(new LeyyoLanguageModel({ llm, model: 'other' }).modelId).toBe('other');
     expect(() => new LeyyoLanguageModel().llm).toThrow(DeveloperError);
+  });
+
+  it('[2.1.11] cancelling a stream aborts its request at once, also while a piece is pending', async () => {
+    const stalling = StallingLlm.stalling('stalling').configure({ model: 'memory' }).attach();
+    await stalling.connect();
+    const model = new LeyyoLanguageModel({ llm: 'stalling' });
+    const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
+    const { stream } = await model.doStream({ prompt: [user] });
+    const reader = stream.getReader();
+    const types: string[] = [];
+    for (let index = 0; index < 3; index++) {
+      const next = await reader.read();
+      types.push(next.value?.type ?? 'done');
+    }
+    expect(types).toEqual(['stream-start', 'text-start', 'text-delta']);
+    // The next read waits for a piece the provider never sends.
+    void reader.read().catch(() => undefined);
+    const signals = (stalling as StallingLlm).signals;
+    expect(signals.at(-1)?.aborted).toBe(false);
+    const cancelled = await Promise.race([
+      reader.cancel().then(() => 'cancelled'),
+      new Promise((resolve) => setTimeout(resolve, 1000, 'hung')),
+    ]);
+    expect(cancelled).toBe('cancelled');
+    expect(signals.at(-1)?.aborted).toBe(true);
+    await stalling.close();
+  });
+
+  it('[2.1.12] a stream dropped unread aborts its request once it is collected', async () => {
+    const gc = gcOf();
+    const stalling = StallingLlm.stalling('dropped').configure({ model: 'memory' }).attach();
+    await stalling.connect();
+    const model = new LeyyoLanguageModel({ llm: 'dropped' });
+    const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
+    await (async () => {
+      await model.doStream({ prompt: [user] });
+    })();
+    const signals = (stalling as StallingLlm).signals;
+    expect(signals).toHaveLength(1);
+    await vi.waitFor(
+      async () => {
+        gc();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(signals[0]?.aborted).toBe(true);
+      },
+      { timeout: 3000, interval: 20 },
+    );
+    await stalling.close();
   });
 });
 

@@ -12,10 +12,25 @@ export interface LlmOptions {
   /** The most tokens an answer may have when the call gives no `maxTokens`. */
   readonly maxTokens?: number | undefined;
   /**
-   * How long a call may take; it fails with `LlmTimeoutError` after that. A stream may wait
-   * this long for each of its chunks.
+   * How long a chat or an embedding may take as a whole; it fails with `LlmTimeoutError` after
+   * that. A ceiling that only stops waiting forever (a half-open connection, a server that stalls
+   * after its headers): 10 minutes (`LLM_DEFAULT_TIMEOUT_MS`) when not given, as long answers
+   * exist; 0 turns it off. A stream is bounded by `streamIdleTimeoutMs` instead.
    */
   readonly timeoutMs?: number | undefined;
+  /**
+   * How long a stream may wait for its next chunk from the provider; it fails with
+   * `LlmTimeoutError` after that. Only the wait for the provider counts, never the time the
+   * caller takes with a chunk. 2 minutes (`LLM_DEFAULT_STREAM_IDLE_TIMEOUT_MS`) when not given; 0
+   * turns it off.
+   */
+  readonly streamIdleTimeoutMs?: number | undefined;
+  /**
+   * How long the health check (`ping`) may take; it fails with `LlmTimeoutError` after that, so
+   * the probe of an optional connection always comes back. 15 seconds
+   * (`LLM_DEFAULT_PING_TIMEOUT_MS`) when not given; 0 turns it off.
+   */
+  readonly pingTimeoutMs?: number | undefined;
   /**
    * How many times the library retries a call that failed for a reason worth retrying (a
    * connection error, 408, 429, 5xx), with its own backoff; the library's default (2 for most)

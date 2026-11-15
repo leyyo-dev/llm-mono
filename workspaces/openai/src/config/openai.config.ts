@@ -40,10 +40,10 @@ export interface LlmOpenaiOptions extends LlmOptions {
 /**
  * The config of an OpenAI connection, `LLM_OPENAI_*` (`_API_KEY`, `_BASE_URL`, `_ORGANIZATION`,
  * `_PROJECT`, `_API`, `_WEB_SEARCH`, `_FILE_SEARCH_STORES`, `_MODEL`, `_EMBEDDING_MODEL`,
- * `_MAX_TOKENS`, `_TIMEOUT_MS`, `_MAX_RETRIES`), read only when a connection uses it
- * (`.configure(LLM_OPENAI_CONFIG)`). The address, the organization and the project fall back to the
- * keys the OpenAI library reads itself (`OPENAI_BASE_URL`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`);
- * the API key has no fallback.
+ * `_MAX_TOKENS`, `_TIMEOUT_MS`, `_STREAM_IDLE_TIMEOUT_MS`, `_PING_TIMEOUT_MS`, `_MAX_RETRIES`),
+ * read only when a connection uses it (`.configure(LLM_OPENAI_CONFIG)`). The address, the
+ * organization and the project fall back to the keys the OpenAI library reads itself
+ * (`OPENAI_BASE_URL`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`); the API key has no fallback.
  */
 @Config(LLM_OPENAI_CONFIG, { prefix: 'LLM_OPENAI', onDemand: true })
 export class LlmOpenaiConfig extends LlmConfig implements LlmOpenaiOptions {

@@ -21,6 +21,7 @@ import {
   LlmSetup,
   LlmUnavailableError,
   type LlmAssistantPart,
+  type LlmCheck,
   type LlmDelta,
   type LlmEmbedded,
   type LlmEmbedding,
@@ -232,12 +233,18 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
     return Promise.resolve();
   }
 
-  protected async check(native: GoogleGenAI): Promise<void> {
-    await native.models.list({ config: { pageSize: 1 } });
+  protected async check(native: GoogleGenAI, check: LlmCheck): Promise<void> {
+    await native.models.list({
+      config: { pageSize: 1, abortSignal: check.signal, ...this._httpTimeoutOf(check) },
+    });
   }
 
   protected async complete(native: GoogleGenAI, prompt: LlmPrompt): Promise<LlmReply> {
-    const response = await native.models.generateContent(this._paramsOf(prompt));
+    const params = this._paramsOf(prompt);
+    const response = await native.models.generateContent({
+      ...params,
+      config: { ...params.config, ...this._httpTimeoutOf(prompt) },
+    });
     const collected: Collected = { content: [] };
     this._collect(response, collected);
     return {
@@ -262,7 +269,12 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
       yield* this._collect(chunk, collected);
       state = this._stateOf(chunk, state);
     }
-    const finish = state === undefined ? 'other' : this._finishOf(state, collected);
+    // A candidate ends with its finish reason (a blocked prompt has no candidate); a body closed
+    // before it, or before any chunk, is a cut answer, never STOP.
+    if (state === undefined || (state.hasCandidate && state.reason === undefined)) {
+      throw this.truncated();
+    }
+    const finish = this._finishOf(state, collected);
     yield { type: 'reply', reply: { model, content: collected.content, finish, usage } };
   }
 
@@ -270,6 +282,7 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
     const { model, inputs, dimensions, signal } = embedding;
     const config = {
       abortSignal: signal,
+      ...this._httpTimeoutOf(embedding),
       ...(dimensions === undefined ? {} : { outputDimensionality: dimensions }),
     };
     const embed = async (texts: readonly string[]): Promise<ContentEmbedding[]> => {
@@ -331,6 +344,16 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
       error = (error as { cause?: unknown }).cause;
     }
     return false;
+  }
+
+  /**
+   * The timeout of a call for the library, when one is on, as `httpOptions` of the request (over
+   * those of the client). The SDK keeps it running while the body is read, so it bounds a whole
+   * call and is never given to a stream; the SDK has no timeout otherwise and turns off the
+   * timeouts of Node's fetch.
+   */
+  private _httpTimeoutOf(call: { timeoutMs?: number }): { httpOptions?: { timeout: number } } {
+    return call.timeoutMs === undefined ? {} : { httpOptions: { timeout: call.timeoutMs } };
   }
 
   /** The request of `generateContent`. */

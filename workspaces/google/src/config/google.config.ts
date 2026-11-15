@@ -24,10 +24,10 @@ export interface LlmGoogleOptions extends LlmOptions {
 /**
  * The config of a Google connection, `LLM_GOOGLE_*` (`_API_KEY`, `_IS_VERTEX`, `_PROJECT`,
  * `_LOCATION`, `_BASE_URL`, `_MODEL`, `_EMBEDDING_MODEL`, `_MAX_TOKENS`, `_TIMEOUT_MS`,
- * `_MAX_RETRIES`), read only when a connection uses it (`.configure(LLM_GOOGLE_CONFIG)`). The
- * Vertex AI fields fall back to the keys the Google Gen AI library reads itself
- * (`GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION`); the API key has
- * no fallback.
+ * `_STREAM_IDLE_TIMEOUT_MS`, `_PING_TIMEOUT_MS`, `_MAX_RETRIES`), read only when a connection uses
+ * it (`.configure(LLM_GOOGLE_CONFIG)`). The Vertex AI fields fall back to the keys the Google Gen
+ * AI library reads itself (`GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`,
+ * `GOOGLE_CLOUD_LOCATION`); the API key has no fallback.
  */
 @Config(LLM_GOOGLE_CONFIG, { prefix: 'LLM_GOOGLE', onDemand: true })
 export class LlmGoogleConfig extends LlmConfig implements LlmGoogleOptions {

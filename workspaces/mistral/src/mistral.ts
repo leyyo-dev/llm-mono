@@ -22,6 +22,7 @@ import {
   LlmTimeoutError,
   LlmUnavailableError,
   type LlmAssistantPart,
+  type LlmCheck,
   type LlmDelta,
   type LlmEmbedded,
   type LlmEmbedding,
@@ -184,8 +185,10 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
     return Promise.resolve();
   }
 
-  protected async check(native: Mistral): Promise<void> {
-    await native.models.list();
+  // The SDK's own `timeoutMs` is skipped when a signal is given, as it always is here; the signal
+  // of the base carries the timeouts.
+  protected async check(native: Mistral, check: LlmCheck): Promise<void> {
+    await native.models.list(undefined, { signal: check.signal });
   }
 
   protected async complete(native: Mistral, prompt: LlmPrompt): Promise<LlmReply> {
@@ -227,6 +230,7 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
     let finish: string | null | undefined;
     let usage = { inputTokens: 0, outputTokens: 0 };
     const calls: PendingCall[] = [];
+    const slots = new Map<number, PendingCall>();
     for await (const event of stream) {
       const chunk = event.data;
       model = chunk.model === '' ? model : chunk.model;
@@ -252,8 +256,11 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
         yield { type: 'text', text: piece };
       }
       for (const [position, delta] of (choice.delta.toolCalls ?? []).entries()) {
-        this._addDelta(calls, delta.index ?? position, delta);
+        this._addDelta(calls, slots, delta.index ?? position, delta);
       }
+    }
+    if (finish == null) {
+      throw this.truncated();
     }
     const content: LlmAssistantPart[] = [
       ...(reasoning === '' ? [] : [{ type: 'reasoning', text: reasoning } as const]),
@@ -408,11 +415,35 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
     return choice === 'required' ? 'any' : choice;
   }
 
-  /** Adds a streamed piece of a tool call to the calls collected so far. */
-  private _addDelta(calls: PendingCall[], index: number, delta: ToolCall): void {
-    const call = (calls[index] ??= { id: '', name: '', arguments: '' });
-    call.id = delta.id === undefined || delta.id === MISSING_ID ? call.id : delta.id;
-    call.name += delta.function.name;
+  /**
+   * Adds a streamed piece of a tool call to the calls collected so far. The SDK fills in index 0
+   * for a piece without one, so pieces of several calls can share an index: a piece with another
+   * id than the call at its index, or with a name while that call has another one already, starts
+   * a new call. A name the call already has is not added again.
+   */
+  private _addDelta(
+    calls: PendingCall[],
+    slots: Map<number, PendingCall>,
+    index: number,
+    delta: ToolCall,
+  ): void {
+    const id = delta.id === undefined || delta.id === MISSING_ID ? '' : delta.id;
+    const name = delta.function.name;
+    let call = slots.get(index);
+    const isOther =
+      call !== undefined &&
+      (id !== '' && call.id !== ''
+        ? id !== call.id
+        : name !== '' && call.name !== '' && name !== call.name);
+    if (call === undefined || isOther) {
+      call = { id: '', name: '', arguments: '' };
+      calls.push(call);
+      slots.set(index, call);
+    }
+    call.id = id === '' ? call.id : id;
+    if (name !== call.name) {
+      call.name += name;
+    }
     const args = delta.function.arguments;
     if (typeof args !== 'string') {
       call.arguments = args;
