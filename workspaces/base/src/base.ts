@@ -906,7 +906,16 @@ export abstract class LlmBase<
     try {
       return await this._raced(call(native, signal, timeoutMs), signal, op, given, timeoutMs);
     } catch (e) {
-      throw signal.aborted ? this._abortedError(op, given, timeoutMs) : this.mapError(e, op);
+      const error = signal.aborted
+        ? this._abortedError(op, given, timeoutMs)
+        : this.mapError(e, op);
+      // The library is given the same time: when its own timer runs out first, the timeout is still
+      // this call's, with its time.
+      throw error instanceof LlmTimeoutError &&
+        timeoutMs !== undefined &&
+        !('timeoutMs' in error.params)
+        ? this._abortedError(op, given, timeoutMs)
+        : error;
     } finally {
       clearTimeout(timer);
     }
