@@ -8,7 +8,7 @@ import {
   type Tool,
   type ToolCall,
 } from 'ollama';
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, networkErrors, type HookSet } from '@leyyo/core';
 import {
   LlmBase,
   LlmSetup,
@@ -41,18 +41,12 @@ export class LlmOllamaSetup extends LlmSetup<
   Partial<Config>
 > {}
 
-/** Codes of Node.js for a server that cannot be reached or a connection that broke. */
-const NETWORK_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'EAI_AGAIN',
-  'ETIMEDOUT',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'EPIPE',
-  'UND_ERR_SOCKET',
-  'UND_ERR_CONNECT_TIMEOUT',
+/**
+ * Codes of undici for an answer whose headers or body did not come in time. They are timeouts, not
+ * an unreachable server, so `networkErrors.codes` lacks them; this driver counts them as an
+ * unavailable server too.
+ */
+const STALL_CODES: ReadonlySet<string> = new Set([
   'UND_ERR_HEADERS_TIMEOUT',
   'UND_ERR_BODY_TIMEOUT',
 ]);
@@ -257,7 +251,7 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
         name?: unknown;
         message?: unknown;
       };
-      if (typeof code === 'string' && NETWORK_CODES.has(code)) {
+      if (typeof code === 'string' && (networkErrors.codes.has(code) || STALL_CODES.has(code))) {
         return true;
       }
       if (name === 'TypeError' && message === 'fetch failed') {

@@ -2,6 +2,7 @@ import {
   connections,
   Injectable,
   type Connection,
+  logger,
   OnBootstrap,
   OnShutdown,
   packageGuard,
@@ -9,6 +10,8 @@ import {
 import { LlmUnavailableError } from './llm-unavailable.error.ts';
 import { llmMetrics } from './metrics.ts';
 import { healthChecks, llms, type LlmPoolImpl } from './pool.ts';
+
+const log = logger.named('leyyo.llm.LlmHost');
 
 // The pool with the methods the package uses itself.
 const modelPool = llms as LlmPoolImpl;
@@ -46,7 +49,13 @@ export class LlmHost {
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('llm');
-    await Promise.allSettled(modelPool.list().map((d) => d.close()));
+    await Promise.all(
+      modelPool.list().map((d) =>
+        d.close().catch((e: unknown) => {
+          log.warn('an llm connection could not be closed', e, { llm: d.name });
+        }),
+      ),
+    );
   }
 
   /**

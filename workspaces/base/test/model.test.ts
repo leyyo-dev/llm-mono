@@ -1236,3 +1236,60 @@ describe('[3.16] timeouts and abandoned streams', () => {
     assert.equal(llm.native.prompts.at(-1)?.signal.aborted, false);
   });
 });
+
+describe('[3.17] opening and closing under way', () => {
+  /** A fake model whose `open` waits until the returned function is called. */
+  function held(name: string): { llm: FakeLlm; release: () => void } {
+    const llm = FakeLlm.create(name).configure({ model: 'fake-1' }).attach();
+    let release = (): void => undefined;
+    llm.openHold = new Promise((resolve) => {
+      release = resolve;
+    });
+    return { llm, release };
+  }
+
+  test('[3.17.1] connect calls under way share one open: one client is made', async () => {
+    const { llm, release } = held('shared');
+    const first = llm.connect();
+    const second = llm.connect();
+    release();
+    await Promise.all([first, second]);
+    assert.equal(llm.opens, 1);
+    assert.equal(llm.isConnected, true);
+  });
+
+  test('[3.17.2] a close during a connect waits for it and closes the client it made', async () => {
+    const { llm, release } = held('late');
+    const connecting = llm.connect();
+    const closing = llm.close();
+    release();
+    await connecting;
+    await closing;
+    assert.equal(llm.opens, 1);
+    assert.equal(llm.isConnected, false);
+  });
+
+  test('[3.17.3] a close during a connect that fails ends without its error', async () => {
+    const { llm, release } = held('failing');
+    llm.failOpen = fakeLibraryError('unavailable');
+    const connecting = testTool.rejectionOf(llm.connect());
+    const closing = llm.close();
+    release();
+    assert.ok((await connecting) instanceof LlmUnavailableError);
+    await closing;
+    assert.equal(llm.isConnected, false);
+  });
+
+  test('[3.17.4] a connection that fails to close is logged as a warning; the others still close', async () => {
+    const broken = await opened('broken-close');
+    const other = await opened('other-close');
+    broken.failClose = fakeLibraryError('other', 'cannot close');
+    const lines = logger.$testCapture();
+    await new LlmHost().close();
+    assert.equal(other.isConnected, false);
+    const warned = lines.filter((l) => l.message === 'an llm connection could not be closed');
+    assert.equal(warned.length, 1);
+    testMatch.like(warned[0]?.fields, { llm: 'broken-close' });
+    logger.$testReset();
+  });
+});

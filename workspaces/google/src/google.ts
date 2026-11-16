@@ -14,7 +14,7 @@ import {
   type ThinkingConfig,
   type ToolConfig,
 } from '@google/genai';
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, networkErrors, type HookSet } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmBase,
@@ -89,19 +89,6 @@ const MAX_EMBED_INPUTS = 100;
 
 /** The most single-text embedding requests sent at once. */
 const MAX_EMBED_PARALLEL = 10;
-
-/** Network errors of `fetch` that mean the server could not be reached. */
-const NETWORK_CODES = new Set([
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'ENOTFOUND',
-  'ETIMEDOUT',
-  'EAI_AGAIN',
-  'EHOSTUNREACH',
-  'ENETUNREACH',
-  'UND_ERR_SOCKET',
-  'UND_ERR_CONNECT_TIMEOUT',
-]);
 
 /** What the parts of answers give, collected in order. */
 interface Collected {
@@ -336,7 +323,7 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
       }
       const { code, message } = error as { code?: unknown; message?: unknown };
       if (
-        (typeof code === 'string' && NETWORK_CODES.has(code)) ||
+        (typeof code === 'string' && networkErrors.codes.has(code)) ||
         (error instanceof TypeError && typeof message === 'string' && message === 'fetch failed')
       ) {
         return true;

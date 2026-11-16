@@ -96,6 +96,8 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
   override readonly hasEmbeddings: boolean;
   /** `open` fails with it. */
   failOpen: Error | undefined;
+  /** The error `shut` rejects with, when set. */
+  failClose: Error | undefined;
 
   /** `toolCallOf` of the base, for its tests. */
   callOf(id: string, name: string, args: unknown, signature?: string): LlmToolCallPart {
@@ -162,16 +164,25 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
     return this.libraryOptionsOf<FakeLibraryOptions>({ model: this.model }, { label: 'default' });
   }
 
-  protected open(): Promise<FakeClient> {
-    if (this.failOpen !== undefined) {
-      return Promise.reject(this.failOpen);
+  /** How many clients `open` made. */
+  opens = 0;
+  /** `open` waits for it, when set. */
+  openHold: Promise<void> | undefined;
+
+  protected async open(): Promise<FakeClient> {
+    if (this.openHold !== undefined) {
+      await this.openHold;
     }
-    return Promise.resolve({ calls: [], prompts: [], checks: [], replies: [], isClosed: false });
+    if (this.failOpen !== undefined) {
+      throw this.failOpen;
+    }
+    this.opens++;
+    return { calls: [], prompts: [], checks: [], replies: [], isClosed: false };
   }
 
   protected shut(native: FakeClient): Promise<void> {
     native.isClosed = true;
-    return Promise.resolve();
+    return this.failClose === undefined ? Promise.resolve() : Promise.reject(this.failClose);
   }
 
   protected async check(native: FakeClient, check: LlmCheck): Promise<void> {

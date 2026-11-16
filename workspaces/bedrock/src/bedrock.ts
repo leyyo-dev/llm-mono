@@ -1,4 +1,4 @@
-import { DeveloperError, type HookSet } from '@leyyo/core';
+import { DeveloperError, networkErrors, type HookSet } from '@leyyo/core';
 import {
   BedrockRuntimeClient,
   ConverseCommand,
@@ -132,12 +132,6 @@ const ERROR_NAMES: readonly (readonly [LlmErrorClass, readonly string[]])[] = [
       'ServiceUnavailableException',
       'InternalServerException',
       'ModelNotReadyException',
-      'ECONNREFUSED',
-      'ECONNRESET',
-      'ENOTFOUND',
-      'ETIMEDOUT',
-      'EAI_AGAIN',
-      'EPIPE',
       'ERR_HTTP2_STREAM_CANCEL',
       'ERR_HTTP2_SESSION_ERROR',
       'ERR_HTTP2_GOAWAY_SESSION',
@@ -479,6 +473,9 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
       if (names.includes(String(error.name)) || names.includes(String(error.code))) {
         return cls;
       }
+    }
+    if (typeof error.code === 'string' && networkErrors.codes.has(error.code)) {
+      return LlmUnavailableError;
     }
     const status = error.$metadata?.httpStatusCode;
     if (typeof status !== 'number') {

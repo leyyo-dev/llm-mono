@@ -249,6 +249,8 @@ export abstract class LlmBase<
     return false;
   }
   private _native: N | undefined;
+  /** The open under way, which concurrent `connect` calls and `close` wait for. */
+  private _llmConnecting: Promise<void> | undefined;
   private readonly _llmSettings: LlmSettings<O, C>;
   private readonly _llmLibrary: unknown;
   private readonly _llmHooks: HookSet<LlmHook> | undefined;
@@ -344,6 +346,16 @@ export abstract class LlmBase<
     if (this._native !== undefined) {
       return;
     }
+    // One open at a time: a probe and an explicit call share it, so no client is made twice and
+    // left open.
+    this._llmConnecting ??= this._open().finally(() => {
+      this._llmConnecting = undefined;
+    });
+    await this._llmConnecting;
+  }
+
+  /** Makes the client and tells the hooks; `connect` runs it once at a time. */
+  private async _open(): Promise<void> {
     // A missing or wrong config is the config's error, never one of the provider.
     this.resolved();
     await this._measured('connect', async () => {
@@ -372,6 +384,9 @@ export abstract class LlmBase<
    * @throws {LlmProviderError} and the other error classes, mapped from the library's error.
    */
   async close(): Promise<void> {
+    // A connect still under way (another connection failed the start meanwhile) ends first, so the
+    // client it makes is closed here instead of staying open; its failure is the connect's own.
+    await this._llmConnecting?.catch(() => undefined);
     const native = this._native;
     if (native === undefined) {
       return;
