@@ -259,8 +259,11 @@ shows `required: false`, and `usedBy` lists the classes that inject it (`@Inject
 
 ## Health and metrics
 
-When the application has imported `@leyyo/app-infra`, `LlmHost` gives every connection a
-non-critical health check, `llm-<name>` (`ping()`), and `llmMetrics` measures:
+`LlmHost` gives every connection a non-critical health check, `llm-<name>` (`ping()`), in
+`healthChecks` of `@leyyo/core`, and `llmMetrics` measures through `metricFactory` of
+`@leyyo/core`; they reach the infra endpoints when the application has imported
+`@leyyo/app-infra`, which plugs itself into the core (`@leyyo/llm` never depends on it). Tests read
+both from the recorder of `testTool.infra()` (`@leyyo/core/testing`).
 
 | Metric                           | Labels                        |
 | -------------------------------- | ----------------------------- |

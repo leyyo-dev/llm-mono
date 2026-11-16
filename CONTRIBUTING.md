@@ -65,12 +65,13 @@ defaults)`: the defaults, then `.native(...)`, then the options, a warning where
   `hasPromptCache`) are getters, `false` or empty in the base; a driver overrides what its
   provider takes, and the base refuses the rest before the driver sees it. A driver gives
   `maxRetries` to its library's own retry.
-- When the application has imported `@leyyo/app-infra`, `LlmHost` registers a non-critical health
-  check per model (`llm-<name>`, running `ping()`) and attaches `llmMetrics`
+- `LlmHost` registers a non-critical health check per model (`llm-<name>`, running `ping()`) in
+  `healthChecks` of `@leyyo/core`, and `llmMetrics` creates its metrics through `metricFactory`
   (`llm_operations_total{connection, op, result}`, `llm_operation_duration_seconds{connection,
 op}`, `llm_tokens_total{connection, model, kind}`, `llm_cost_total{connection, model}`); labels
   never hold a prompt or an answer
-  (`inf.4.3`). The package never loads it itself.
+  (`inf.4.3`). `@leyyo/app-infra` plugs itself into the core contracts; the package never depends
+  on it (`inf.8.1`), and tests use the recorder of `testTool.infra()`.
 - Hooks (`docs/hooks.md` of leyyo/common-mono): `llms.hook(...)` attaches an `LlmHook`
   (`SourceHook` of `@leyyo/core`) or a transport to `llmHooks` (`src/hooks.ts`, not exported).
   `LlmBase.connect()` calls `sourceHookTool.opened(...)` after a successful open and `close()`

@@ -1,28 +1,4 @@
-import { testResets } from '@leyyo/core';
-
-/** A counter of `@leyyo/app-infra`, as far as the LLM base uses it. */
-interface MetricCounter {
-  inc(labels: Readonly<Record<string, string>>, value?: number): void;
-}
-
-/** A histogram of `@leyyo/app-infra`, as far as the LLM base uses it. */
-interface MetricHistogram {
-  observe(labels: Readonly<Record<string, string>>, value: number): void;
-}
-
-/** The part of `metrics` of `@leyyo/app-infra` the LLM base needs. */
-export interface MetricFactory {
-  createCounter(config: {
-    name: string;
-    help: string;
-    labelNames: readonly string[];
-  }): MetricCounter;
-  createHistogram(config: {
-    name: string;
-    help: string;
-    labelNames: readonly string[];
-  }): MetricHistogram;
-}
+import { metricFactory, testResets, type MetricCounter, type MetricHistogram } from '@leyyo/core';
 
 /** An operation of an LLM model that is measured; `run` is measured as the chats it makes. */
 export type LlmOperation = 'connect' | 'ping' | 'chat' | 'stream' | 'embed';
@@ -34,76 +10,79 @@ export type OperationResult = 'ok' | 'error';
 export type TokenKind = 'input' | 'output';
 
 /**
- * The Prometheus metrics of the LLM models. Nothing is measured until the host attaches them,
- * which it does only when the application has imported `@leyyo/app-infra`.
+ * The Prometheus metrics of the LLM models, created through `metricFactory` of `@leyyo/core` at
+ * their first use. Nothing is measured until the application plugs a metrics package into the
+ * core.
  */
 export interface LlmMetrics {
-  /** Creates the metrics once; later calls do nothing. */
-  attach(factory: MetricFactory): void;
   /** Counts an operation by how it ended and records how long it took. */
   measured(connection: string, op: LlmOperation, result: OperationResult, seconds: number): void;
   /** Counts the tokens a call used, by the model that answered. */
   counted(connection: string, model: string, kind: TokenKind, tokens: number): void;
   /** Counts what a call of a priced model cost, by the model that answered. */
   costed(connection: string, model: string, cost: number): void;
-  /** Only for tests: forgets the metrics, so another factory can be attached. */
+  /** Only for tests: forgets the metrics; they are created again at their first use. */
   $testReset(): void;
 }
 
-class LlmMetricsImpl implements LlmMetrics {
-  private _operations: MetricCounter | undefined;
-  private _duration: MetricHistogram | undefined;
-  private _tokens: MetricCounter | undefined;
-  private _cost: MetricCounter | undefined;
+/** The metrics, once created. */
+interface LlmMetricSet {
+  readonly operations: MetricCounter;
+  readonly duration: MetricHistogram;
+  readonly tokens: MetricCounter;
+  readonly cost: MetricCounter;
+}
 
-  attach(factory: MetricFactory): void {
-    if (this._operations !== undefined) {
-      return;
-    }
-    this._operations = factory.createCounter({
-      name: 'llm_operations_total',
-      help: 'Operations of an LLM model, by how they ended',
-      labelNames: ['connection', 'op', 'result'],
-    });
-    this._duration = factory.createHistogram({
-      name: 'llm_operation_duration_seconds',
-      help: 'How long an operation of an LLM model took',
-      labelNames: ['connection', 'op'],
-    });
-    this._tokens = factory.createCounter({
-      name: 'llm_tokens_total',
-      help: 'Tokens used by the calls of an LLM model, by the model that answered',
-      labelNames: ['connection', 'model', 'kind'],
-    });
-    this._cost = factory.createCounter({
-      name: 'llm_cost_total',
-      help: 'What the calls of an LLM model cost by the prices of its options, by the model that answered',
-      labelNames: ['connection', 'model'],
-    });
-  }
+class LlmMetricsImpl implements LlmMetrics {
+  private _metrics: LlmMetricSet | undefined;
 
   measured(connection: string, op: LlmOperation, result: OperationResult, seconds: number): void {
-    this._operations?.inc({ connection, op, result });
-    this._duration?.observe({ connection, op }, seconds);
+    const metrics = this._create();
+    metrics.operations.inc({ connection, op, result });
+    metrics.duration.observe({ connection, op }, seconds);
   }
 
   counted(connection: string, model: string, kind: TokenKind, tokens: number): void {
     if (tokens > 0) {
-      this._tokens?.inc({ connection, model, kind }, tokens);
+      this._create().tokens.inc({ connection, model, kind }, tokens);
     }
   }
 
   costed(connection: string, model: string, cost: number): void {
     if (cost > 0) {
-      this._cost?.inc({ connection, model }, cost);
+      this._create().cost.inc({ connection, model }, cost);
     }
   }
 
   $testReset(): void {
-    this._cost = undefined;
-    this._operations = undefined;
-    this._duration = undefined;
-    this._tokens = undefined;
+    this._metrics = undefined;
+  }
+
+  /** Creates the metrics in `metricFactory` once. */
+  private _create(): LlmMetricSet {
+    this._metrics ??= {
+      operations: metricFactory.createCounter({
+        name: 'llm_operations_total',
+        help: 'Operations of an LLM model, by how they ended',
+        labelNames: ['connection', 'op', 'result'],
+      }),
+      duration: metricFactory.createHistogram({
+        name: 'llm_operation_duration_seconds',
+        help: 'How long an operation of an LLM model took',
+        labelNames: ['connection', 'op'],
+      }),
+      tokens: metricFactory.createCounter({
+        name: 'llm_tokens_total',
+        help: 'Tokens used by the calls of an LLM model, by the model that answered',
+        labelNames: ['connection', 'model', 'kind'],
+      }),
+      cost: metricFactory.createCounter({
+        name: 'llm_cost_total',
+        help: 'What the calls of an LLM model cost by the prices of its options, by the model that answered',
+        labelNames: ['connection', 'model'],
+      }),
+    };
+    return this._metrics;
   }
 }
 

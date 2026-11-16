@@ -43,7 +43,6 @@ export {
   llmMetrics,
   type LlmMetrics,
   type LlmOperation,
-  type MetricFactory,
   type OperationResult,
   type TokenKind,
 } from './metrics.ts';

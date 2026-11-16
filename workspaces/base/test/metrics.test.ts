@@ -1,23 +1,41 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
-import { MetricsService } from '@leyyo/app-infra';
+import { config, testResets } from '@leyyo/core';
+import { testTool, type RecordingInfra } from '@leyyo/core/testing';
 import { llmMetrics, llms } from '@leyyo/llm';
 import { fakeLibraryError, FakeLlm } from './fake.ts';
 
-afterEach(() => {
+afterEach(async () => {
   llmMetrics.$testReset();
   llms.$testReset();
   config.$testReset();
+  // Unplugs the recorder of the core contracts (healthChecks, metricFactory, drainNeeds).
+  await testResets.$testRun();
 });
+
+/**
+ * The measurements of the recorder as lines of the Prometheus text format, `name{labels} value`;
+ * a histogram counts its observations as `name_count`.
+ */
+function render(infra: RecordingInfra): string {
+  const values = new Map<string, number>();
+  for (const metric of infra.metrics.values()) {
+    const name = metric.kind === 'histogram' ? `${metric.spec.name}_count` : metric.spec.name;
+    for (const call of metric.calls) {
+      const text = Object.entries(call.labels)
+        .map(([k, v]) => `${k}="${v}"`)
+        .join(',');
+      const key = `${name}{${text}}`;
+      values.set(key, (values.get(key) ?? 0) + (call.op === 'observe' ? 1 : call.value));
+    }
+  }
+  return [...values].map(([key, value]) => `${key} ${String(value)}`).join('\n');
+}
 
 describe('[7.1] metrics', () => {
   test('[7.1.1] operations are counted by result and timed, tokens counted by model', async () => {
     config.load({ sources: [testTool.source()] });
-    const service = new MetricsService();
-    llmMetrics.attach(service);
-    llmMetrics.attach(service);
+    const infra = testTool.infra();
     const llm = FakeLlm.create('main')
       .configure({ model: 'fake-1', embeddingModel: 'fake-e' })
       .attach();
@@ -32,7 +50,7 @@ describe('[7.1] metrics', () => {
     }
     assert.equal(chunks.length, 2);
     await llm.embed({ inputs: ['a', 'b'] });
-    const text = await service.render();
+    const text = render(infra);
     for (const op of ['connect', 'ping', 'chat', 'stream', 'embed']) {
       assert.ok(text.includes(`llm_operations_total{connection="main",op="${op}",result="ok"} 1`));
     }
@@ -48,15 +66,14 @@ describe('[7.1] metrics', () => {
 
   test('[7.1.3] the cost of a priced model is counted by the model that answered', async () => {
     config.load({ sources: [testTool.source()] });
-    const service = new MetricsService();
-    llmMetrics.attach(service);
+    const infra = testTool.infra();
     const llm = FakeLlm.create('priced')
       .configure({ model: 'fake-1', prices: { 'fake-1': { input: 1_000_000, output: 2_000_000 } } })
       .attach();
     await llm.connect();
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });
     await llm.chat({ model: 'free', messages: [{ role: 'user', content: 'Hi' }] });
-    const text = await service.render();
+    const text = render(infra);
     assert.ok(text.includes('llm_cost_total{connection="priced",model="fake-1"} 5'));
     assert.ok(!text.includes('model="free"} '));
     await llm.close();

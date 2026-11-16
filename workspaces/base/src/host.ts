@@ -1,15 +1,14 @@
 import {
   connections,
+  healthChecks,
   Injectable,
   type Connection,
   logger,
   OnBootstrap,
   OnShutdown,
-  packageGuard,
 } from '@leyyo/core';
 import { LlmUnavailableError } from './llm-unavailable.error.ts';
-import { llmMetrics } from './metrics.ts';
-import { healthChecks, llms, type LlmPoolImpl } from './pool.ts';
+import { llms, type LlmPoolImpl } from './pool.ts';
 
 const log = logger.named('leyyo.llm.LlmHost');
 
@@ -18,9 +17,10 @@ const modelPool = llms as LlmPoolImpl;
 
 /**
  * Puts the LLM connections into the lifecycle: they open at bootstrap and close at shutdown.
- * When the application has imported `@leyyo/app-infra`, every connection gets a non-critical
- * health check, `llm-<name>`, and `llmMetrics` measures the operations. Joins the
- * application when the package is imported; never call it yourself.
+ * Every connection gets a non-critical health check, `llm-<name>`, in `healthChecks` of
+ * `@leyyo/core`, and `llmMetrics` measures the operations through `metricFactory`; both report
+ * once the application plugs in its infra package. Joins the application when the package is
+ * imported; never call it yourself.
  */
 @Injectable()
 export class LlmHost {
@@ -42,7 +42,7 @@ export class LlmHost {
         }),
       ),
     );
-    await this._attachInfra();
+    this._registerChecks();
   }
 
   /** Closes every connection; one that fails to close does not keep the others open. */
@@ -58,27 +58,17 @@ export class LlmHost {
     );
   }
 
-  /**
-   * A check per connection and the metrics of `llmMetrics`, when the application has imported
-   * `@leyyo/app-infra`; it is never loaded from here, so an application without it gets no infra
-   * endpoints.
-   */
-  private async _attachInfra(): Promise<void> {
-    if (!packageGuard.has('@leyyo/app-infra')) {
-      return;
-    }
-    const infra = await import('@leyyo/app-infra');
-    llmMetrics.attach(infra.metrics);
+  /** A check per connection in `healthChecks` of `@leyyo/core`, once per process. */
+  private _registerChecks(): void {
     for (const connection of modelPool.list()) {
       const name = `llm-${connection.name}`;
       if (!healthChecks.has(name)) {
-        infra.health.register({
+        healthChecks.register({
           name,
           critical: false,
           ...this._connectionOf(connection.name),
           check: () => connection.ping(),
         });
-        healthChecks.add(name);
       }
     }
   }
