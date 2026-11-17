@@ -10,3 +10,8 @@
 
 - [9][nth] **More drivers**: DeepSeek, Groq, xAI and Together run through `@leyyo/llm-openai` with
   a `baseUrl` today; own packages if their differences grow. Cohere, Vertex AI's Anthropic models.
+
+## From the notes (user, 2026-11-17)
+
+- [12][low] `base/src/host.ts` near 34 opens with `Promise.all`, so a failed start can leave
+  connects running (audit 3, 1.8).
