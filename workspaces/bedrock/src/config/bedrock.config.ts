@@ -35,16 +35,20 @@ export interface LlmBedrockOptions extends LlmOptions {
 @Config(LLM_BEDROCK_CONFIG, { prefix: 'LLM_BEDROCK', onDemand: true })
 export class LlmBedrockConfig extends LlmConfig implements LlmBedrockOptions {
   /** `LLM_BEDROCK_REGION`, or `AWS_REGION`: the region. */
-  @Field('text | undefined') @Alias('AWS_REGION') @Sealed() region: string | undefined;
-  /** `LLM_BEDROCK_ENDPOINT`, or `AWS_ENDPOINT_URL_BEDROCK_RUNTIME`: another endpoint. */
-  @Field('text | undefined') @Alias('AWS_ENDPOINT_URL_BEDROCK_RUNTIME') @Sealed() endpoint:
+  @Field('leyyo.core.PlainText | undefined') @Alias('AWS_REGION') @Sealed() region:
     string | undefined;
+  /** `LLM_BEDROCK_ENDPOINT`, or `AWS_ENDPOINT_URL_BEDROCK_RUNTIME`: another endpoint. */
+  @Field('leyyo.core.PlainText | undefined')
+  @Alias('AWS_ENDPOINT_URL_BEDROCK_RUNTIME')
+  @Sealed()
+  endpoint: string | undefined;
   /** `LLM_BEDROCK_ACCESS_KEY_ID`: the access key id. */
-  @Field('text | undefined') @Secret() @Sealed() accessKeyId: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() accessKeyId: string | undefined;
   /** `LLM_BEDROCK_SECRET_ACCESS_KEY`: the secret access key. */
-  @Field('text | undefined') @Secret() @Sealed() secretAccessKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() secretAccessKey:
+    string | undefined;
   /** `LLM_BEDROCK_SESSION_TOKEN`: the session token. */
-  @Field('text | undefined') @Secret() @Sealed() sessionToken: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() sessionToken: string | undefined;
   /** `LLM_BEDROCK_API_KEY`: a Bedrock API key. */
-  @Field('text | undefined') @Secret() @Sealed() apiKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() apiKey: string | undefined;
 }

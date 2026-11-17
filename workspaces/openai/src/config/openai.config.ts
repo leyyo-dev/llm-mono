@@ -48,17 +48,20 @@ export interface LlmOpenaiOptions extends LlmOptions {
 @Config(LLM_OPENAI_CONFIG, { prefix: 'LLM_OPENAI', onDemand: true })
 export class LlmOpenaiConfig extends LlmConfig implements LlmOpenaiOptions {
   /** `LLM_OPENAI_API_KEY`: the API key. */
-  @Field('text | undefined') @Secret() @Sealed() apiKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() apiKey: string | undefined;
   /** `LLM_OPENAI_BASE_URL`, or `OPENAI_BASE_URL`: the address of the API. */
-  @Field('text | undefined') @Alias('OPENAI_BASE_URL') @Sealed() baseUrl: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Alias('OPENAI_BASE_URL') @Sealed() baseUrl:
+    string | undefined;
   /** `LLM_OPENAI_ORGANIZATION`, or `OPENAI_ORG_ID`: the organization. */
-  @Field('text | undefined') @Alias('OPENAI_ORG_ID') @Sealed() organization: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Alias('OPENAI_ORG_ID') @Sealed() organization:
+    string | undefined;
   /** `LLM_OPENAI_PROJECT`, or `OPENAI_PROJECT_ID`: the project. */
-  @Field('text | undefined') @Alias('OPENAI_PROJECT_ID') @Sealed() project: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Alias('OPENAI_PROJECT_ID') @Sealed() project:
+    string | undefined;
   /** `LLM_OPENAI_API`: `chat-completions` or `responses`. */
   @Field('leyyo.llm.openai.OpenaiApi | undefined') @Sealed() api: OpenaiApi | undefined;
   /** `LLM_OPENAI_WEB_SEARCH`: the web search tool of the Responses API. */
   @Field('boolean | undefined') webSearch: boolean | undefined;
   /** `LLM_OPENAI_FILE_SEARCH_STORES`: the vector stores of file search, separated by `;`. */
-  @Field('List<text> | undefined') fileSearchStores: string[] | undefined;
+  @Field('List<leyyo.core.PlainText> | undefined') fileSearchStores: string[] | undefined;
 }

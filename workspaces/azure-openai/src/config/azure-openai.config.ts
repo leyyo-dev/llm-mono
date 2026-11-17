@@ -31,15 +31,17 @@ export interface LlmAzureOpenaiOptions extends LlmOpenaiOptions {
 @Config(LLM_AZURE_OPENAI_CONFIG, { prefix: 'LLM_AZURE_OPENAI', onDemand: true })
 export class LlmAzureOpenaiConfig extends LlmConfig implements LlmAzureOpenaiOptions {
   /** `LLM_AZURE_OPENAI_API_KEY`: the API key of the resource. */
-  @Field('text | undefined') @Secret() @Sealed() apiKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() apiKey: string | undefined;
   /** `LLM_AZURE_OPENAI_ENDPOINT`, or `AZURE_OPENAI_ENDPOINT`: the endpoint of the resource. */
-  @Field('text | undefined') @Alias('AZURE_OPENAI_ENDPOINT') @Sealed() endpoint: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Alias('AZURE_OPENAI_ENDPOINT') @Sealed() endpoint:
+    string | undefined;
   /** `LLM_AZURE_OPENAI_API_VERSION`, or `OPENAI_API_VERSION`: the version of the API. */
-  @Field('text | undefined') @Alias('OPENAI_API_VERSION') @Sealed() apiVersion: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Alias('OPENAI_API_VERSION') @Sealed() apiVersion:
+    string | undefined;
   /** `LLM_AZURE_OPENAI_DEPLOYMENT`: the deployment of every call. */
-  @Field('text | undefined') @Sealed() deployment: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() deployment: string | undefined;
   /** `LLM_AZURE_OPENAI_BASE_URL`: another address of the API, in place of the endpoint. */
-  @Field('text | undefined') @Sealed() baseUrl: string | undefined;
+  @Field('leyyo.core.PlainText | undefined') @Sealed() baseUrl: string | undefined;
   /** `LLM_AZURE_OPENAI_API`: `chat-completions` (the default) or `responses`. */
   @Field('leyyo.llm.openai.OpenaiApi | undefined') @Sealed() api: OpenaiApi | undefined;
 }
