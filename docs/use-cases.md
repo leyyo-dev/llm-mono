@@ -1,0 +1,337 @@
+# Use cases
+
+The reasons behind features, written down when they were decided, so the examples, the tutorials
+and the getting-started guide (Phase 6 of `todo.md` of leyyo/common-mono) can tell the story behind
+each API. One section per feature: the situation, what NestJS offers, what Leyyo offers, what it
+brings and why it is shaped this way.
+
+## One API over nine providers (2026-11-07)
+
+**Situation.** A team starts with OpenAI, then a customer wants Azure OpenAI in its own region,
+another wants Bedrock, the developers want a local model on Ollama, and the cheap summaries should
+go to Gemini. Every provider has its own SDK, its own message shape, its own way of tools,
+structured output, reasoning and usage, and its own errors.
+
+**In NestJS.** Nest has no LLM package. A Nest team installs the Vercel AI SDK or LangChain.js and
+wraps it in a provider by hand. Both are good at this: the AI SDK covers more providers than Leyyo
+does today, and LangChain has far more integrations. What they don't give is the rest of this file:
+named connections in DI, the lifecycle, one error set of the framework, health and metrics.
+
+**What Leyyo offers.** `@leyyo/llm` is the base; each provider is a driver (`@leyyo/llm-openai`,
+`-azure-openai`, `-qwen`, `-anthropic`, `-google`, `-mistral`, `-bedrock`, `-ollama`). Every driver
+chats, streams, calls tools, gives structured output, runs the tool loop and makes embeddings with
+the same request and answer:
+
+```ts
+import { LlmOpenai } from '@leyyo/llm-openai';
+
+const chat = LlmOpenai.create('chat')
+  .configure({ apiKey, model: 'gpt-5-mini', embeddingModel: 'text-embedding-3-small' })
+  .attach();
+
+const answer = await chat.chat({
+  system: 'You answer briefly.',
+  messages: [{ role: 'user', content: 'What is the capital of France?' }],
+  reasoning: { effort: 'low' },
+});
+// { model, message, text, toolCalls, finish, usage, output? }
+
+const { vectors } = await chat.embed({ inputs: ['a text', 'another'] });
+```
+
+**What it brings.**
+
+- Changing the provider is a change of the setup line, not of the code that chats.
+- One `reasoning` setting (`effort` or `budgetTokens`) and one `promptCache: true`, mapped to each
+  provider's own form (Anthropic's `cache_control`, Bedrock's `cachePoint`, ...).
+- One shape of usage (`inputTokens`, `outputTokens`, cached and reasoning tokens) and finish
+  (`stop`, `length`, `tool-calls`, `content-filter`, `other`) on every provider.
+- Everything the base does not cover stays reachable through the driver's own client (`native`).
+
+**Why it is shaped this way.** The drivers are model providers, not agent frameworks: the tool loop
+lives in the base and runs on every driver. Qwen and Azure OpenAI speak OpenAI's protocol, so they
+extend `LlmOpenai`, but each has its own config (`LLM_QWEN_*`, `LLM_AZURE_OPENAI_*`) because they
+are other providers with other keys. Agent frameworks, prompt templates, conversation memory and
+retrieval stay out; vectors go to leyyo/vector-mono.
+
+## Named connections with DI, lifecycle and config (2026-11-08)
+
+**Situation.** A service has a cheap model for summaries and a strong one for answers, maybe on two
+accounts. The keys come from the environment in production and from code in tests. The clients
+should exist before the first request and be closed on shutdown, and a provider that is down
+should not stop the service from starting.
+
+**In NestJS.** The team writes a custom provider per client (`useFactory` with `ConfigService`), an
+injection token per model and its own shutdown hook. The AI SDK and LangChain have no notion of a
+named, managed connection.
+
+**What Leyyo offers.** A connection is attached under a name, configured from options or from its
+driver's on-demand config (`LLM_{DRIVER}_*`), opened at bootstrap and closed at shutdown by
+`LlmHost`, and injected lazily:
+
+```ts
+import { InjectLlm, type LlmBase } from '@leyyo/llm';
+import { LLM_OPENAI_CONFIG, LlmOpenai } from '@leyyo/llm-openai';
+
+LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach(); // `main`, from LLM_OPENAI_*
+LlmOpenai.create('summary').configure({ apiKey, model: 'gpt-5-mini' }).optional().attach();
+
+class ReportService {
+  @InjectLlm('summary') accessor llm!: LlmBase;
+
+  async summarize(text: string): Promise<string> {
+    return (await this.llm.chat({ messages: [{ role: 'user', content: text }] })).text;
+  }
+}
+```
+
+**What it brings.**
+
+- No hand-written factory, token or shutdown hook per model; `@InjectLlm(LlmOpenai, 'summary')`
+  types the connection with its driver.
+- `connect` makes no call, so a provider that is down never stops the start; `.optional()` lets
+  the service run without the connection and retries it in the background.
+- No driver reads `process.env` behind the config: every value goes to the library explicitly,
+  and the fields that say where and as whom a call goes (keys, endpoints) are sealed while
+  running.
+- `llms.hook(...)` tells hooks when a connection opened or closed, the API keys as digests.
+
+## One set of errors and timeouts that always end (2026-11-15)
+
+**Situation.** A provider is overloaded, a key is revoked, a quota runs out, a model answers
+something that is not JSON, or a stream stalls after its headers and hangs forever. Each SDK throws
+its own error classes for these, and some never time out a stalled body.
+
+**In NestJS.** The SDK's errors reach Nest's exception filter as they are; the team maps them by
+hand, per provider. The AI SDK unifies some errors and takes an `abortSignal`, but a limit on the
+wait for each chunk of a stream is for the team to build.
+
+**What Leyyo offers.** Every driver maps its library's errors to the same classes:
+`LlmUnavailableError` (503), `LlmTimeoutError` (504), `LlmQuotaError` (429, `retryAfterMs` in its
+params),
+`LlmAuthenticationError`, `LlmRequestError`, `LlmOutputError`, `LlmStepLimitError`,
+`LlmCancelledError`, `LlmProviderError`. Every call has a ceiling: `timeoutMs` (10 minutes),
+`streamIdleTimeoutMs` (2 minutes per chunk) and `pingTimeoutMs` (15 seconds).
+
+```ts
+try {
+  for await (const chunk of chat.stream({ messages, signal })) {
+    if (chunk.type === 'text') write(chunk.text);
+  }
+} catch (e) {
+  if (e instanceof LlmQuotaError) return later(e.params.retryAfterMs);
+  throw e;
+}
+```
+
+**What it brings.**
+
+- One `catch` for nine providers; the front end recognizes the error by its class name.
+- A stalled stream ends with `LlmTimeoutError`; a stream cut halfway by a proxy is
+  `LlmProviderError` with `reason: 'truncated'`, never a cut answer reported as `stop`.
+- A caller that leaves the stream (`break`) aborts the request, so the provider stops generating
+  and billing.
+- The idle timer runs only while waiting for the provider, so a slow consumer never aborts a
+  healthy stream.
+
+**Why it is shaped this way.** None of the libraries bounds a call that stalls after its headers on
+its own, so the base races every call and aborts its signal. The limits are generous ceilings, not
+tuning: they only stop waiting forever. A timeout never marks an optional connection down; one
+slow call says nothing of the provider.
+
+## A tool loop with checked arguments (2026-11-13)
+
+**Situation.** The model calls `get_weather`, the code runs it, sends the result back, and the model
+may call again. The arguments may be truncated, may not fit the schema, or the tool may throw with a
+message that holds private data.
+
+**In NestJS.** The AI SDK (`maxSteps` / `stopWhen`) and LangChain's agents run such loops well. A
+Nest team picks one of them and writes the glue to its own errors and logs.
+
+**What Leyyo offers.** `run` sends the chat, runs every called tool that has `execute`, sends the
+results back, and stops when the model answers without tools, calls a tool without code, or after
+`maxSteps` (10) with `LlmStepLimitError`. A zod schema of `@leyyo/rule-zod` checks the arguments
+before `execute` sees them:
+
+```ts
+import { z } from '@leyyo/rule-zod';
+import type { LlmToolHandler } from '@leyyo/llm';
+
+const Weather = z.object({ city: z.string(), days: z.number().int().min(1) });
+
+const weather: LlmToolHandler<z.output<typeof Weather>> = {
+  name: 'weather',
+  description: 'The weather of a city',
+  parameters: Weather,
+  execute: ({ city, days }) => forecastOf(city, days),
+};
+
+const { response, steps, usage } = await chat.run({ messages, tools: [weather] });
+```
+
+**What it brings.**
+
+- Arguments that don't fit the schema never reach `execute`; the model gets every violation with
+  its path and can call again.
+- A tool that throws is logged and sent back as `The tool failed.`: its message never reaches the
+  provider.
+- Arguments a driver cannot read as JSON fail with `LlmOutputError`, so no tool runs with `{}`.
+- The same zod schema validates structured output (`output: { schema }`); a misfit is
+  `LlmOutputError` with the `ValidationError` as its cause.
+
+## Refused, never dropped (2026-11-13)
+
+**Situation.** An application sends an image by URL, a PDF or a recording to a model, or asks for
+reasoning or prompt caching. A provider that cannot take one of them often ignores it silently, and
+the answer is wrong without anyone knowing why.
+
+**In NestJS.** Whatever the chosen SDK does: some drop an unsupported part, some throw a provider
+error at call time.
+
+**What Leyyo offers.** Each driver declares what it takes with the flags of `LlmBase`
+(`hasImageUrls`, `fileTypes`, `hasFileUrls`, `audioTypes`, `hasAudioUrls`, `hasReasoning`,
+`hasReasoningBudget`, `hasPromptCache`, `hasEmbeddings`), and the base refuses the rest with
+`leyyo.llm.not-supported` before the call.
+
+```ts
+if (llm.audioTypes.includes('audio/wav')) {
+  await llm.chat({
+    messages: [{ role: 'user', content: [{ type: 'audio', mediaType: 'audio/wav', data }] }],
+  });
+}
+```
+
+**What it brings.**
+
+- A missing capability fails loudly in development, not as a wrong answer in production.
+- Code can choose a path by the flags instead of by the provider's name.
+- Images, files and recordings are message parts of the base; each driver maps them to its
+  provider (OpenAI `input_audio`, Gemini `inlineData`, Bedrock `audio` blocks, ...).
+
+## Cost, metrics and health per connection (2026-11-13)
+
+**Situation.** Finance asks what the summaries cost last month, per model. Operations want to know
+when a provider is slow or failing.
+
+**In NestJS.** Usage comes back from the SDK; the cost table, the Prometheus counters and a
+Terminus health indicator per provider are the team's code.
+
+**What Leyyo offers.** `prices` in the options (per million tokens) gives every answer a `cost`, and
+`run` adds up the usage of its steps. With `@leyyo/app-infra` loaded, `LlmHost` registers a
+non-critical health check `llm-<name>` and the metrics `llm_operations_total`,
+`llm_operation_duration_seconds`, `llm_tokens_total` and `llm_cost_total`.
+
+```ts
+LlmOpenai.create('summary')
+  .configure({ apiKey, model: 'gpt-5-mini', prices: { 'gpt-5-mini': { input: 0.25, output: 2 } } })
+  .attach();
+```
+
+**What it brings.**
+
+- Cost per connection and model on a dashboard without code.
+- Labels never hold a prompt, an answer or a tool argument.
+- `ping` checks the provider and the credentials with a cheap call (listing the models), never a
+  chat.
+
+## A memory model and a shared suite (2026-11-08)
+
+**Situation.** Tests of a service that chats must not call a paid provider, and a new driver must
+behave like the others in the small things: cut answers, cancelled calls, unknown models, a closed
+connection.
+
+**In NestJS.** The AI SDK has `MockLanguageModel`, which is good for unit tests. A shared suite that
+every provider integration must pass does not exist; each one is tested its own way.
+
+**What Leyyo offers.** `LlmMemory` answers in the process: first the replies pushed to
+`native.replies`, then on its own (JSON of the schema, a call of a forced tool, the user's text),
+and it keeps every prompt in `native.prompts`. `llmSuite` of `@leyyo/llm/testing` is the suite every
+driver runs, against the memory model and against the real provider when its keys are set.
+
+```ts
+const llm = LlmMemory.create('summary').configure({ model: 'memory' }).attach();
+await llm.connect();
+llm.native.replies.push('A short summary.');
+// ... call the service ...
+assert.equal(llm.native.prompts.length, 1);
+```
+
+**What it brings.**
+
+- Services are tested with the same `LlmBase` they use in production, attached under the same
+  name.
+- Every driver passes the same checks: ping, chat, a cut answer, a stream, tools, the loop,
+  structured output, embeddings, cancel, a closed model, zod tools and output.
+- Each driver also has offline tests on a fake HTTP server of its API.
+- The suites against the real providers (OpenAI, Qwen, Anthropic, Google, Mistral, Bedrock, Azure
+  OpenAI) are written but not yet run on accounts (todo [1], `acc`).
+
+## Bridges to LangChain and the Vercel AI SDK (2026-11-13)
+
+**Situation.** A team wants LangChain's retrievers or the AI SDK's `streamText` and UI helpers, but
+keep the connections, keys, errors and metrics of the service in one place.
+
+**In NestJS.** The team uses LangChain or the AI SDK directly, with their own setup of the provider
+next to the rest of the application.
+
+**What Leyyo offers.** `@leyyo/llm-langchain` turns any Leyyo connection into a LangChain chat
+model and embeddings; `@leyyo/llm-ai-sdk` into an AI SDK language model, embedding model and
+provider.
+
+```ts
+import { LeyyoChatModel } from '@leyyo/llm-langchain';
+import { LeyyoProvider } from '@leyyo/llm-ai-sdk';
+import { createProviderRegistry } from 'ai';
+
+const model = new LeyyoChatModel({ llm: 'summary' });
+const registry = createProviderRegistry({ leyyo: new LeyyoProvider({ llm: 'summary' }) });
+```
+
+**What it brings.**
+
+- The frameworks' ecosystems on top of connections the service already manages.
+- One place for keys, timeouts, prices, health and metrics, whichever framework calls.
+- What an adapter cannot map is refused with a `DeveloperError`, not dropped.
+
+## Computer use of OpenAI (2026-11-14)
+
+**Situation.** An agent should click through a web page: the model asks for actions, the
+application runs them and sends back a screenshot.
+
+**In NestJS.** Nothing in Nest; the team uses OpenAI's SDK directly, or tools such as Stagehand or
+browser-use.
+
+**What Leyyo offers.** Computer use is a tool of one provider, so it lives in its driver.
+`computerUse: { displayWidth, displayHeight, environment }` of `@leyyo/llm-openai` (Responses API)
+adds the tool; a computer call comes back as a tool call named `openaiComputer.toolName`, and
+`openaiComputer.resultOf(call, screenshot, acknowledged)` makes its result. `run` stops at a
+computer call, and the application drives the computer.
+
+**What it brings.**
+
+- The computer calls go through the same chat and tool loop as everything else.
+- The reasoning items keep their ids and go back in the order the API needs.
+- The driver stays light; nothing of a browser is installed with it.
+
+## Driving the computer: `@leyyo/llm-computer` (planned, todo [6])
+
+**Situation.** Every team that uses computer use writes the same part: take a screenshot, click,
+type, scroll, for the actions of the model.
+
+**In NestJS.** Stagehand, browser-use or code by hand around Playwright.
+
+**What Leyyo offers.** Planned: a workspace that runs the actions of the computer calls of
+`@leyyo/llm-openai` and takes the screenshots (Playwright for the `browser` environment), and gives
+`run` a handler for them, so the loop no longer stops at a computer call. It is not built yet.
+
+**What it brings.**
+
+- Computer use end to end in a few lines, once it exists.
+- The browser stays an opt-in dependency of its own package.
+
+## At parity with NestJS
+
+Retries go to each library's own retry (`maxRetries`); a shared retry policy comes from
+`@leyyo/util-retry` and a durable one is a queue job. Extra OpenAI-compatible servers (DeepSeek,
+Groq, xAI, Together, vLLM, LM Studio) run through `@leyyo/llm-openai` with a `baseUrl`, as they do
+with the OpenAI SDK in any framework.

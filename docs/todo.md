@@ -15,3 +15,10 @@
 
 - [12][low] `base/src/host.ts` near 34 opens with `Promise.all`, so a failed start can leave
   connects running (audit 3, 1.8).
+
+## Docs out of date (user, 2026-11-17)
+
+Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
+
+- [13][mid] `workspaces.md` writes `baseURL`; the config field is `baseUrl`.
+- [14][mid] `docs/design.md` puts `retryAfterMs` on `LlmQuotaError` itself; it is in `e.params`.
