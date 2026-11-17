@@ -22,3 +22,9 @@ Found while writing `docs/use-cases.md`; the code is right, the docs follow it.
 
 - [13][mid] `workspaces.md` writes `baseURL`; the config field is `baseUrl`.
 - [14][mid] `docs/design.md` puts `retryAfterMs` on `LlmQuotaError` itself; it is in `e.params`.
+
+## From the SDK list (user, 2026-11-18)
+
+- [15][low] Add **rerank** as a capability (`hasRerank`, `rerank(query, documents)`) with Cohere,
+  Voyage and Jina, and Voyage's embeddings; named presets for the OpenAI-compatible servers of [9]
+  (`baseUrl` and defaults by name: Groq, Together, OpenRouter, DeepSeek, xAI).
