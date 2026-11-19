@@ -58,6 +58,8 @@ import type {
   LlmUsage,
 } from './types.ts';
 
+const log = logger.named('leyyo.llm.LlmBase');
+
 /** One of the error classes a driver maps the errors of its library to. */
 export type LlmErrorClass =
   | typeof LlmUnavailableError
@@ -701,7 +703,7 @@ export abstract class LlmBase<
       (k) => (library as Record<string, unknown>)[k] !== undefined,
     );
     if (overridden.length > 0) {
-      logger.named(this).warn('Options of .native(...) are overridden by the options', {
+      log.warn('Options of .native(...) are overridden by the options', {
         llm: this.name,
         options: overridden,
       });
@@ -1089,7 +1091,7 @@ export abstract class LlmBase<
         typeof value === 'string' ? value : value === undefined ? '' : JSON.stringify(value);
       return { ...base, output };
     } catch (e) {
-      logger.named(this).error('A tool of the model failed', e, {
+      log.error('A tool of the model failed', e, {
         llm: this.name,
         tool: call.name,
         call: call.id,

@@ -1,6 +1,6 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { DeveloperError, Injectable, logger, ValidationError } from '@leyyo/core';
+import { DeveloperError, Injectable, logger, ValidationError, Logger } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { z } from '@leyyo/rule-zod';
 import {
@@ -1004,9 +1004,11 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
   test("[3.15.5] a tool's error message never reaches the provider; it is logged", async () => {
     const llm = await opened();
     const error = vi.fn();
-    vi.spyOn(logger, 'named').mockReturnValue({ error } as unknown as ReturnType<
-      typeof logger.named
-    >);
+    vi.spyOn(
+      Logger.prototype as unknown as Record<'error', unknown>,
+      'error',
+      'get',
+    ).mockReturnValue(error);
     const thrown = fakeLibraryError('other', 'row of user 42: alice@x.io');
     llm.native.replies.push(
       {

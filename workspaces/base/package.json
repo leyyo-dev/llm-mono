@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "description": "The LLM base of the Leyyo platform for Node.js: named models, chats with tools, streaming, structured output and embeddings, a tool loop, one set of errors, a memory model and the shared driver tests",
   "keywords": [
     "leyyo",

@@ -4,10 +4,10 @@ import {
   config,
   DeveloperError,
   envSource,
-  logger,
   registry,
   Sealed,
   type SourceOpened,
+  Logger,
 } from '@leyyo/core';
 import {
   LlmAuthenticationError,
@@ -140,9 +140,9 @@ describe('[3.1] OpenAI', () => {
     vi.stubEnv('OPENAI_BASE_URL', 'http://env.local/v1');
     vi.stubEnv('OPENAI_ORG_ID', 'org-env');
     const warn = vi.fn();
-    vi.spyOn(logger, 'named').mockReturnValue({ warn } as unknown as ReturnType<
-      typeof logger.named
-    >);
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
     const keyless = LlmOpenai.create('keyless').configure({ model: 'm' }).attach();
     await assert.rejects(keyless.connect(), LlmProviderError);
     const plain = LlmOpenai.create('plain').configure({ model: 'm', apiKey: 'sk-own' }).attach();
