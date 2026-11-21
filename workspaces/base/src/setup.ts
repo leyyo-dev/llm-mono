@@ -12,10 +12,9 @@ import {
 import { LLM_DEFAULT_NAME, type LlmBase, type LlmSettings } from './base.ts';
 import type { LlmHook } from './hooks.ts';
 import type { LlmOptions } from './options.ts';
-import { llms, type LlmPoolImpl } from './pool.ts';
+import { llms } from './pool.ts';
 
 // The pool with the methods the package uses itself.
-const modelPool = llms as LlmPoolImpl;
 
 /**
  * Creates an LLM connection from where its settings come from, its name, `.native(...)` and its own
@@ -86,7 +85,7 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
       owner: '@leyyo/llm',
       skipCreator: true,
     });
-    modelPool.track(this);
+    llms.$leyyo.track(this);
   }
 
   /**
@@ -162,7 +161,7 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
       owner: '@leyyo/llm',
     });
     const model = this._build();
-    modelPool.add(this, model);
+    llms.$leyyo.add(this, model);
     return model;
   }
 
@@ -175,7 +174,7 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
       build: () => {
         this._assertOpen();
         const model = this._build();
-        modelPool.untrack(this);
+        llms.$leyyo.untrack(this);
         return model;
       },
     };

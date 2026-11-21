@@ -8,12 +8,11 @@ import {
   OnShutdown,
 } from '@leyyo/core';
 import { LlmUnavailableError } from './llm-unavailable.error.ts';
-import { llms, type LlmPoolImpl } from './pool.ts';
+import { llms } from './pool.ts';
 
 const log = logger.named('leyyo.llm.LlmHost');
 
 // The pool with the methods the package uses itself.
-const modelPool = llms as LlmPoolImpl;
 
 /**
  * Puts the LLM connections into the lifecycle: they open at bootstrap and close at shutdown.
@@ -30,9 +29,9 @@ export class LlmHost {
    */
   @OnBootstrap()
   async connect(): Promise<void> {
-    modelPool.verify();
+    llms.$leyyo.verify();
     await Promise.all(
-      modelPool.list().map((d) =>
+      llms.list().map((d) =>
         connections.open({
           area: 'llm',
           name: d.name,
@@ -50,7 +49,7 @@ export class LlmHost {
   async close(): Promise<void> {
     connections.stop('llm');
     await Promise.all(
-      modelPool.list().map((d) =>
+      llms.list().map((d) =>
         d.close().catch((e: unknown) => {
           log.warn('an llm connection could not be closed', e, { llm: d.name });
         }),
@@ -60,7 +59,7 @@ export class LlmHost {
 
   /** A check per connection in `healthChecks` of `@leyyo/core`, once per process. */
   private _registerChecks(): void {
-    for (const connection of modelPool.list()) {
+    for (const connection of llms.list()) {
       const name = `llm-${connection.name}`;
       if (!healthChecks.has(name)) {
         healthChecks.register({
