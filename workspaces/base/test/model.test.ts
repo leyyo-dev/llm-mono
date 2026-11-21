@@ -70,11 +70,11 @@ describe('[3.2] setup', () => {
   test('[3.2.2] each method is called once', () => {
     assert.equal(
       testTool.codeOf(() => FakeLlm.create('a').configure({}).configure({})),
-      'leyyo.llm.repeated-option',
+      'leyyo.core.setup.repeated-option',
     );
     assert.equal(
       testTool.codeOf(() => FakeLlm.create('b').native({}).native({})),
-      'leyyo.llm.repeated-option',
+      'leyyo.core.setup.repeated-option',
     );
   });
 
