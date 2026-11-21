@@ -1,4 +1,5 @@
-import { DeveloperError, networkErrors, type HookSet } from '@leyyo/core';
+import { networkErrors, type HookSet } from '@leyyo/core';
+import { awsCredentials } from '@leyyo/cloud-aws';
 import {
   BedrockRuntimeClient,
   ConverseCommand,
@@ -229,31 +230,13 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
   }
 
   /**
-   * @throws {DeveloperError} `leyyo.llm.bedrock.partial-credentials` with only one of
-   * `accessKeyId` and `secretAccessKey`.
+   * @throws {DeveloperError} `leyyo.cloud.aws.partial-credentials`, `.conflicting-credentials` or
+   * `.missing-role` when the credential options don't fit together (`@leyyo/cloud-aws`).
    */
   protected open(): Promise<BedrockRuntimeClient> {
-    const { region, endpoint, accessKeyId, secretAccessKey, sessionToken, apiKey, maxRetries } =
-      this.resolved();
-    if ((accessKeyId === undefined) !== (secretAccessKey === undefined)) {
-      throw new DeveloperError(
-        'leyyo.llm.bedrock.partial-credentials',
-        'Bedrock credentials need both accessKeyId and secretAccessKey',
-        {
-          llm: this.name,
-          hint: 'An AWS access key is a pair: the id names the key and the secret signs the requests, so one is useless without the other.',
-          fix: 'Set both LLM_BEDROCK_ACCESS_KEY_ID and LLM_BEDROCK_SECRET_ACCESS_KEY (or both options), or neither to use the default AWS credential chain; a credential provider goes into .native({ credentials }).',
-        },
-      );
-    }
-    const credentials =
-      accessKeyId === undefined || secretAccessKey === undefined
-        ? undefined
-        : {
-            accessKeyId,
-            secretAccessKey,
-            ...(sessionToken === undefined ? {} : { sessionToken }),
-          };
+    const options = this.resolved();
+    const { region, endpoint, apiKey, maxRetries } = options;
+    const credentials = awsCredentials.sdkProviderOf(options);
     return Promise.resolve(
       new BedrockRuntimeClient(
         this.libraryOptionsOf<BedrockRuntimeClientConfig>({

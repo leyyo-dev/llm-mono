@@ -37,6 +37,7 @@ import {
   type LlmReasoning,
   type LlmSettings,
 } from '@leyyo/llm';
+import { gcpCredentials } from '@leyyo/cloud-gcp';
 import { LlmGoogleConfig, type LlmGoogleOptions } from './config/google.config.ts';
 
 /**
@@ -192,12 +193,22 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
     );
   }
 
-  protected open(): Promise<GoogleGenAI> {
-    const { apiKey, isVertex, project, location, baseUrl, maxRetries } = this.resolved();
+  /**
+   * Makes the client. On Vertex AI the credential options of `@leyyo/cloud-gcp` log in, unless
+   * `.native({ googleAuthOptions })` gives a login of its own; without either, Application Default
+   * Credentials.
+   * @throws {DeveloperError} `leyyo.llm.google.repeated-credential` with an `apiKey` and credential
+   * options; `leyyo.llm.google.credentials-without-vertex` with credential options on the Gemini
+   * API; `leyyo.cloud.gcp.invalid-credentials` when the credentials JSON is not a JSON object.
+   */
+  protected async open(): Promise<GoogleGenAI> {
+    const options = this.resolved();
+    const { apiKey, isVertex, project, location, baseUrl, maxRetries } = options;
     const library = this.libraryOptionsOf<GoogleGenAIOptions>(
       { apiKey, vertexai: isVertex, project, location },
       { vertexai: false },
     );
+    const googleAuthOptions = await this._authOf(options, library);
     // The address and the retries go into httpOptions, next to what `.native(...)` gave there.
     const httpOptions =
       baseUrl === undefined && maxRetries === undefined
@@ -211,9 +222,63 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
                   retryOptions: { ...library.httpOptions?.retryOptions, attempts: maxRetries + 1 },
                 }),
           };
-    return Promise.resolve(
-      new GoogleGenAI({ ...library, ...(httpOptions === undefined ? {} : { httpOptions }) }),
-    );
+    return new GoogleGenAI({
+      ...library,
+      ...(httpOptions === undefined ? {} : { httpOptions }),
+      ...(googleAuthOptions === undefined ? {} : { googleAuthOptions }),
+    });
+  }
+
+  /**
+   * The login of Vertex AI from the credential options of `@leyyo/cloud-gcp`; `undefined` without
+   * them or when `.native({ googleAuthOptions })` gives one. The project of the credentials is
+   * `projectId`, else `project`.
+   * @throws {DeveloperError} as `open`.
+   */
+  private async _authOf(
+    options: LlmGoogleOptions,
+    library: GoogleGenAIOptions,
+  ): Promise<GoogleGenAIOptions['googleAuthOptions']> {
+    if (!gcpCredentials.hasSource(options)) {
+      return undefined;
+    }
+    if (options.apiKey !== undefined) {
+      throw new DeveloperError(
+        'leyyo.llm.google.repeated-credential',
+        'A Google model takes an API key or credential options, not both',
+        {
+          llm: this.name,
+          hint: 'The client logs in one way: the API key of the Gemini API (or Vertex AI express mode), or a Google Cloud identity.',
+          fix: `Keep one on the "${this.name}" connection: LLM_GOOGLE_API_KEY, or LLM_GOOGLE_CREDENTIALS_JSON / LLM_GOOGLE_IMPERSONATE_SERVICE_ACCOUNT.`,
+        },
+      );
+    }
+    if (options.isVertex !== true) {
+      throw new DeveloperError(
+        'leyyo.llm.google.credentials-without-vertex',
+        'Google Cloud credentials work only with Vertex AI',
+        {
+          llm: this.name,
+          hint: 'The Gemini API takes only an API key; a Google Cloud identity logs in to Vertex AI.',
+          fix: `Set LLM_GOOGLE_IS_VERTEX=true (or .configure({ isVertex: true })) on the "${this.name}" connection, or use LLM_GOOGLE_API_KEY.`,
+        },
+      );
+    }
+    if (library.googleAuthOptions !== undefined) {
+      return undefined;
+    }
+    const projectId = options.projectId ?? options.project;
+    const auth = await gcpCredentials.authOf({
+      ...options,
+      ...(projectId === undefined ? {} : { projectId }),
+    });
+    // The client of cloud-gcp's google-auth-library; @google/genai may bring another copy of the
+    // library, whose classes are the same shape but not the same type.
+    return {
+      authClient: (await auth.getClient()) as unknown as NonNullable<
+        NonNullable<GoogleGenAIOptions['googleAuthOptions']>['authClient']
+      >,
+    };
   }
 
   protected shut(): Promise<void> {

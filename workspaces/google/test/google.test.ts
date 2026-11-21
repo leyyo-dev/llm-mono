@@ -21,6 +21,7 @@ import {
   type TestHttpServer,
 } from '@leyyo/test';
 import { genai, LLM_GOOGLE_CONFIG, LlmGoogle, LlmGoogleConfig } from '@leyyo/llm-google';
+import { gcpCredentials } from '@leyyo/cloud-gcp';
 
 /** The JSON body of a request of the fake provider; `{}` without one. */
 const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
@@ -737,6 +738,74 @@ describe('[3.1] Google Gemini', () => {
       testMatch.same(closed, ['stream']);
     });
   });
+
+  test('[3.1.16] the credential fields of @leyyo/cloud-gcp are read under LLM_GOOGLE_*', () => {
+    vi.stubEnv('LLM_GOOGLE_IS_VERTEX', 'true');
+    vi.stubEnv('LLM_GOOGLE_PROJECT', 'vertex-project');
+    vi.stubEnv('LLM_GOOGLE_IMPERSONATE_SERVICE_ACCOUNT', 'llm@p.iam.gserviceaccount.com');
+    vi.stubEnv('LLM_GOOGLE_CREDENTIALS_JSON', '{"type":"service_account"}');
+    const llm = LlmGoogle.create().configure(LLM_GOOGLE_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    testMatch.like(llm.$leyyo.options(), {
+      project: 'vertex-project',
+      impersonateServiceAccount: 'llm@p.iam.gserviceaccount.com',
+      credentialsJson: '{"type":"service_account"}',
+    });
+  });
+
+  test('[3.1.17] on Vertex AI cloud-gcp logs in only with a source, with project as the project of the credentials', async () => {
+    const client = { name: 'auth-client' };
+    const authOf = vi
+      .spyOn(gcpCredentials, 'authOf')
+      .mockResolvedValue({ getClient: () => Promise.resolve(client) } as never);
+    try {
+      const adc = LlmGoogle.create('adc')
+        .configure({ isVertex: true, project: 'p', location: 'global', model: 'm' })
+        .attach();
+      await adc.connect();
+      assert.equal(authOf.mock.calls.length, 0);
+      const own = LlmGoogle.create('own')
+        .configure({
+          isVertex: true,
+          project: 'p',
+          location: 'global',
+          model: 'm',
+          impersonateServiceAccount: 'llm@p.iam.gserviceaccount.com',
+        })
+        .attach();
+      await own.connect();
+      assert.equal(authOf.mock.calls.length, 1);
+      testMatch.like(authOf.mock.calls[0]?.[0], {
+        projectId: 'p',
+        impersonateServiceAccount: 'llm@p.iam.gserviceaccount.com',
+      });
+      const withLogin = LlmGoogle.create('native')
+        .configure({ isVertex: true, project: 'p', model: 'm', impersonateServiceAccount: 'a@p' })
+        .native({ googleAuthOptions: { authClient: { name: 'own' } as never } })
+        .attach();
+      await withLogin.connect();
+      assert.equal(authOf.mock.calls.length, 1);
+    } finally {
+      authOf.mockRestore();
+    }
+  });
+
+  test('[3.1.18] credential options with an API key, or on the Gemini API, are developer errors', async () => {
+    const withKey = LlmGoogle.create('with-key')
+      .configure({ isVertex: true, apiKey: 'key', impersonateServiceAccount: 'a@p', model: 'm' })
+      .attach();
+    assert.equal(
+      await testTool.rejectionCodeOf(withKey.connect()),
+      'leyyo.llm.google.repeated-credential',
+    );
+    const gemini = LlmGoogle.create('gemini-credentials')
+      .configure({ credentialsJson: '{"type":"service_account"}', model: 'm' })
+      .attach();
+    assert.equal(
+      await testTool.rejectionCodeOf(gemini.connect()),
+      'leyyo.llm.google.credentials-without-vertex',
+    );
+  });
 });
 
 describe('[3.2] sealed fields', () => {
@@ -745,6 +814,15 @@ describe('[3.2] sealed fields', () => {
       .decoratorsOf(LlmGoogleConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['apiKey', 'baseUrl', 'isVertex', 'location', 'project']);
+    testMatch.same(sealed, [
+      'apiKey',
+      'baseUrl',
+      'credentialsJson',
+      'impersonateServiceAccount',
+      'isVertex',
+      'location',
+      'project',
+      'projectId',
+    ]);
   });
 });

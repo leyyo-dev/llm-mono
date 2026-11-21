@@ -50,9 +50,13 @@ const chat = LlmBedrock.create('chat')
   .attach();
 ```
 
-Credentials left out come from the default chain of the AWS SDK (environment, profile, web
-identity, container and instance roles); `accessKeyId` and `secretAccessKey` go together, a
-credential provider into `.native({ credentials })`. `apiKey` is a Bedrock API key, sent as a
+The region and the credentials are those of `@leyyo/cloud-aws`: keys (`accessKeyId` and
+`secretAccessKey` together, `sessionToken` for temporary ones), a `profile`, a role (`roleArn`
+with `roleSessionName` and `externalId`) or a `webIdentityTokenFile`. Credentials left out come
+from the default chain of the AWS SDK (environment, profile, web identity, container and instance
+roles); a credential provider of `.native({ credentials })` is used only when the options name
+none. Options that don't fit together (half a key pair, two sources, a role option without
+`roleArn`) fail at connect with a `DeveloperError` of `@leyyo/cloud-aws`. `apiKey` is a Bedrock API key, sent as a
 bearer token. Embeddings run on `InvokeModel` for Amazon Titan Text and Cohere Embed. `ping` makes
 no call to Bedrock: it resolves the credentials (or the token).
 
@@ -69,21 +73,26 @@ message before the last; the input tokens include those of the cache. `maxRetrie
 
 ## Environment variables
 
-| Key                                  | Type                 | Default    | Secret | Aliases                            |
-| ------------------------------------ | -------------------- | ---------- | ------ | ---------------------------------- |
-| `LLM_BEDROCK_REGION`                 | text \| undefined    | (optional) |        | `AWS_REGION`                       |
-| `LLM_BEDROCK_ENDPOINT`               | text \| undefined    | (optional) |        | `AWS_ENDPOINT_URL_BEDROCK_RUNTIME` |
-| `LLM_BEDROCK_ACCESS_KEY_ID`          | text \| undefined    | (optional) | secret |                                    |
-| `LLM_BEDROCK_SECRET_ACCESS_KEY`      | text \| undefined    | (optional) | secret |                                    |
-| `LLM_BEDROCK_SESSION_TOKEN`          | text \| undefined    | (optional) | secret |                                    |
-| `LLM_BEDROCK_API_KEY`                | text \| undefined    | (optional) | secret |                                    |
-| `LLM_BEDROCK_MODEL`                  | text \| undefined    | (optional) |        |                                    |
-| `LLM_BEDROCK_EMBEDDING_MODEL`        | text \| undefined    | (optional) |        |                                    |
-| `LLM_BEDROCK_MAX_TOKENS`             | integer \| undefined | (optional) |        |                                    |
-| `LLM_BEDROCK_TIMEOUT_MS`             | integer \| undefined | (optional) |        |                                    |
-| `LLM_BEDROCK_STREAM_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |                                    |
-| `LLM_BEDROCK_PING_TIMEOUT_MS`        | integer \| undefined | (optional) |        |                                    |
-| `LLM_BEDROCK_MAX_RETRIES`            | integer \| undefined | (optional) |        |                                    |
+| Key                                   | Type                 | Default    | Secret | Aliases                            |
+| ------------------------------------- | -------------------- | ---------- | ------ | ---------------------------------- |
+| `LLM_BEDROCK_REGION`                  | text \| undefined    | (optional) |        | `AWS_REGION`                       |
+| `LLM_BEDROCK_ENDPOINT`                | text \| undefined    | (optional) |        | `AWS_ENDPOINT_URL_BEDROCK_RUNTIME` |
+| `LLM_BEDROCK_ACCESS_KEY_ID`           | text \| undefined    | (optional) | secret |                                    |
+| `LLM_BEDROCK_SECRET_ACCESS_KEY`       | text \| undefined    | (optional) | secret |                                    |
+| `LLM_BEDROCK_SESSION_TOKEN`           | text \| undefined    | (optional) | secret |                                    |
+| `LLM_BEDROCK_PROFILE`                 | text \| undefined    | (optional) |        |                                    |
+| `LLM_BEDROCK_ROLE_ARN`                | text \| undefined    | (optional) |        |                                    |
+| `LLM_BEDROCK_ROLE_SESSION_NAME`       | text \| undefined    | (optional) |        |                                    |
+| `LLM_BEDROCK_EXTERNAL_ID`             | text \| undefined    | (optional) |        |                                    |
+| `LLM_BEDROCK_WEB_IDENTITY_TOKEN_FILE` | text \| undefined    | (optional) |        |                                    |
+| `LLM_BEDROCK_API_KEY`                 | text \| undefined    | (optional) | secret |                                    |
+| `LLM_BEDROCK_MODEL`                   | text \| undefined    | (optional) |        |                                    |
+| `LLM_BEDROCK_EMBEDDING_MODEL`         | text \| undefined    | (optional) |        |                                    |
+| `LLM_BEDROCK_MAX_TOKENS`              | integer \| undefined | (optional) |        |                                    |
+| `LLM_BEDROCK_TIMEOUT_MS`              | integer \| undefined | (optional) |        |                                    |
+| `LLM_BEDROCK_STREAM_IDLE_TIMEOUT_MS`  | integer \| undefined | (optional) |        |                                    |
+| `LLM_BEDROCK_PING_TIMEOUT_MS`         | integer \| undefined | (optional) |        |                                    |
+| `LLM_BEDROCK_MAX_RETRIES`             | integer \| undefined | (optional) |        |                                    |
 
 The timeouts are ceilings that only stop a call from waiting forever: `LLM_BEDROCK_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_BEDROCK_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_BEDROCK_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off.
 

@@ -1,14 +1,18 @@
 import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
+import { gcpCredentials, type GcpCredentialsOptions } from '@leyyo/cloud-gcp';
 
 /** The FQN of `LlmGoogleConfig`, its token in `.configure(...)`. */
 export const LLM_GOOGLE_CONFIG = 'leyyo.llm.google.LlmGoogleConfig';
 
 /**
  * The options of a Google connection: those of every driver, and the Gemini API (`apiKey`) or
- * Vertex AI (`isVertex`, `project`, `location`; an `apiKey` there is the express mode).
+ * Vertex AI (`isVertex`, `project`, `location`; an `apiKey` there is the express mode). On Vertex
+ * AI the credential options of `@leyyo/cloud-gcp` (`credentialsJson`, `impersonateServiceAccount`)
+ * log in instead of Application Default Credentials; its `projectId` is the project of the
+ * credentials, `project` when missing.
  */
-export interface LlmGoogleOptions extends LlmOptions {
+export interface LlmGoogleOptions extends LlmOptions, GcpCredentialsOptions {
   /** The API key of the Gemini API, or of Vertex AI's express mode. */
   readonly apiKey?: string | undefined;
   /** Whether the calls go to Vertex AI instead of the Gemini API; `false` when missing. */
@@ -27,10 +31,15 @@ export interface LlmGoogleOptions extends LlmOptions {
  * `_STREAM_IDLE_TIMEOUT_MS`, `_PING_TIMEOUT_MS`, `_MAX_RETRIES`), read only when a connection uses
  * it (`.configure(LLM_GOOGLE_CONFIG)`). The Vertex AI fields fall back to the keys the Google Gen
  * AI library reads itself (`GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`,
- * `GOOGLE_CLOUD_LOCATION`); the API key has no fallback.
+ * `GOOGLE_CLOUD_LOCATION`); the API key has no fallback. The credential fields come from
+ * `@leyyo/cloud-gcp`: `LLM_GOOGLE_CREDENTIALS_JSON`, `_IMPERSONATE_SERVICE_ACCOUNT` and
+ * `_PROJECT_ID` (or `GOOGLE_CLOUD_PROJECT`), the project of the credentials.
  */
 @Config(LLM_GOOGLE_CONFIG, { prefix: 'LLM_GOOGLE', onDemand: true })
-export class LlmGoogleConfig extends LlmConfig implements LlmGoogleOptions {
+export class LlmGoogleConfig
+  extends gcpCredentials.fieldsOf(LlmConfig)
+  implements LlmGoogleOptions
+{
   /** `LLM_GOOGLE_API_KEY`: the API key. */
   @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() apiKey: string | undefined;
   /** `LLM_GOOGLE_IS_VERTEX`, or `GOOGLE_GENAI_USE_VERTEXAI`: the calls go to Vertex AI. */

@@ -581,7 +581,7 @@ describe('[3.1] Amazon Bedrock', () => {
       .configure({ region: 'us-east-1', accessKeyId: 'AKIDTEST' })
       .attach();
     const error = await testTool.rejectionOf(partial.connect());
-    assert.equal((error as DeveloperError).code, 'leyyo.llm.bedrock.partial-credentials');
+    assert.equal((error as DeveloperError).code, 'leyyo.cloud.aws.partial-credentials');
   });
 
   test('[3.1.10] sends documents; refuses images by URL and documents of other types', async () => {
@@ -808,6 +808,34 @@ describe('[3.1] Amazon Bedrock', () => {
       testMatch.same(closed, ['converse-stream']);
     });
   });
+
+  test('[3.1.16] reads the credential fields of @leyyo/cloud-aws under LLM_BEDROCK_*', () => {
+    vi.stubEnv('LLM_BEDROCK_PROFILE', 'dev');
+    vi.stubEnv('LLM_BEDROCK_ROLE_ARN', 'arn:aws:iam::1:role/llm');
+    vi.stubEnv('LLM_BEDROCK_ROLE_SESSION_NAME', 'llm');
+    vi.stubEnv('LLM_BEDROCK_MODEL', 'amazon.nova-lite-v1:0');
+    const llm = LlmBedrock.create().configure(LLM_BEDROCK_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    testMatch.like(llm.$leyyo.options(), {
+      profile: 'dev',
+      roleArn: 'arn:aws:iam::1:role/llm',
+      roleSessionName: 'llm',
+    });
+  });
+
+  test('[3.1.17] credential options that do not fit together fail at connect, before Bedrock', async () => {
+    const llm = LlmBedrock.create('misfit')
+      .configure({
+        region: 'us-east-1',
+        accessKeyId: 'AKIDTEST',
+        secretAccessKey: 'secret',
+        profile: 'dev',
+        model: 'amazon.nova-lite-v1:0',
+      })
+      .attach();
+    const error = await testTool.rejectionOf(llm.connect());
+    assert.equal((error as DeveloperError).code, 'leyyo.cloud.aws.conflicting-credentials');
+  });
 });
 
 describe('[3.2] sealed fields', () => {
@@ -820,9 +848,14 @@ describe('[3.2] sealed fields', () => {
       'accessKeyId',
       'apiKey',
       'endpoint',
+      'externalId',
+      'profile',
       'region',
+      'roleArn',
+      'roleSessionName',
       'secretAccessKey',
       'sessionToken',
+      'webIdentityTokenFile',
     ]);
   });
 });

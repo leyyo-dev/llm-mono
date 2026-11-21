@@ -52,10 +52,19 @@ const vertex = LlmGoogle.create('vertex')
     project: 'my-project',
     location: 'europe-west4',
     model: 'gemini-2.5-pro',
+    impersonateServiceAccount: 'llm@my-project.iam.gserviceaccount.com', // @leyyo/cloud-gcp
   })
-  .native({ googleAuthOptions: { keyFile } }) // the options of the GoogleGenAI client
   .attach();
 ```
+
+On Vertex AI the credentials are those of `@leyyo/cloud-gcp`: `LLM_GOOGLE_CREDENTIALS_JSON` (a
+service account key or a Workload Identity Federation configuration, secret) and
+`LLM_GOOGLE_IMPERSONATE_SERVICE_ACCOUNT`; without them Application Default Credentials. Its
+`LLM_GOOGLE_PROJECT_ID` (else `GOOGLE_CLOUD_PROJECT`) is the project of the credentials, `project`
+when missing; `project` stays the project of Vertex AI. A login of the client's own
+(`.native({ googleAuthOptions })`) wins over the credential options. Credential options together
+with an `apiKey` are `leyyo.llm.google.repeated-credential`; on the Gemini API (no `isVertex`)
+they are `leyyo.llm.google.credentials-without-vertex`.
 
 Vertex AI is a mode of the same client and the same models, so it is a field of this driver's
 config (`isVertex`), not a driver of its own. Tool results are `functionResponse` parts; Gemini
@@ -75,20 +84,23 @@ prompts on its own, so `promptCache` changes nothing; the cached tokens come in 
 
 ## Environment variables
 
-| Key                                 | Type                 | Default    | Secret | Aliases                     |
-| ----------------------------------- | -------------------- | ---------- | ------ | --------------------------- |
-| `LLM_GOOGLE_API_KEY`                | text \| undefined    | (optional) | secret |                             |
-| `LLM_GOOGLE_IS_VERTEX`              | boolean \| undefined | (optional) |        | `GOOGLE_GENAI_USE_VERTEXAI` |
-| `LLM_GOOGLE_PROJECT`                | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT`      |
-| `LLM_GOOGLE_LOCATION`               | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_LOCATION`     |
-| `LLM_GOOGLE_BASE_URL`               | text \| undefined    | (optional) |        |                             |
-| `LLM_GOOGLE_MODEL`                  | text \| undefined    | (optional) |        |                             |
-| `LLM_GOOGLE_EMBEDDING_MODEL`        | text \| undefined    | (optional) |        |                             |
-| `LLM_GOOGLE_MAX_TOKENS`             | integer \| undefined | (optional) |        |                             |
-| `LLM_GOOGLE_TIMEOUT_MS`             | integer \| undefined | (optional) |        |                             |
-| `LLM_GOOGLE_STREAM_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |                             |
-| `LLM_GOOGLE_PING_TIMEOUT_MS`        | integer \| undefined | (optional) |        |                             |
-| `LLM_GOOGLE_MAX_RETRIES`            | integer \| undefined | (optional) |        |                             |
+| Key                                      | Type                 | Default    | Secret | Aliases                     |
+| ---------------------------------------- | -------------------- | ---------- | ------ | --------------------------- |
+| `LLM_GOOGLE_API_KEY`                     | text \| undefined    | (optional) | secret |                             |
+| `LLM_GOOGLE_IS_VERTEX`                   | boolean \| undefined | (optional) |        | `GOOGLE_GENAI_USE_VERTEXAI` |
+| `LLM_GOOGLE_PROJECT`                     | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT`      |
+| `LLM_GOOGLE_PROJECT_ID`                  | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_PROJECT`      |
+| `LLM_GOOGLE_CREDENTIALS_JSON`            | text \| undefined    | (optional) | secret |                             |
+| `LLM_GOOGLE_IMPERSONATE_SERVICE_ACCOUNT` | text \| undefined    | (optional) |        |                             |
+| `LLM_GOOGLE_LOCATION`                    | text \| undefined    | (optional) |        | `GOOGLE_CLOUD_LOCATION`     |
+| `LLM_GOOGLE_BASE_URL`                    | text \| undefined    | (optional) |        |                             |
+| `LLM_GOOGLE_MODEL`                       | text \| undefined    | (optional) |        |                             |
+| `LLM_GOOGLE_EMBEDDING_MODEL`             | text \| undefined    | (optional) |        |                             |
+| `LLM_GOOGLE_MAX_TOKENS`                  | integer \| undefined | (optional) |        |                             |
+| `LLM_GOOGLE_TIMEOUT_MS`                  | integer \| undefined | (optional) |        |                             |
+| `LLM_GOOGLE_STREAM_IDLE_TIMEOUT_MS`      | integer \| undefined | (optional) |        |                             |
+| `LLM_GOOGLE_PING_TIMEOUT_MS`             | integer \| undefined | (optional) |        |                             |
+| `LLM_GOOGLE_MAX_RETRIES`                 | integer \| undefined | (optional) |        |                             |
 
 The timeouts are ceilings that only stop a call from waiting forever: `LLM_GOOGLE_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_GOOGLE_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_GOOGLE_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off.
 
