@@ -33,7 +33,8 @@ rule): drivers extend `LlmBase`, their setups `LlmSetup`; the application attach
 injects them with `@InjectLlm`.
 
 ```ts
-import { InjectLlm, LlmMemory, type LlmBase } from '@leyyo/llm';
+import { InjectLlm, type LlmBase } from '@leyyo/llm';
+import { LlmMemory } from '@leyyo/llm/testing'; // the memory driver, for tests
 import { LLM_OPENAI_CONFIG, LlmOpenai } from '@leyyo/llm-openai';
 
 LlmOpenai.configure(LLM_OPENAI_CONFIG); // `main`, reads LLM_OPENAI_*
@@ -201,7 +202,7 @@ const tool: LlmToolHandler<z.output<typeof Weather>> = {
   execute: ({ city }) => weatherOf(city),
 };
 const { response } = await llm.run({ messages, tools: [tool] });
-``` The memory implementation is `LlmMemory`: it has no config, so `.configure(...)` takes
+``` The memory implementation is `LlmMemory` of `@leyyo/llm/testing`: it has no config, so `.configure(...)` takes
 only options (with `models` and `dimensions`); it gives the replies pushed to `native.replies`,
 answers on its own otherwise, and keeps every prompt in `native.prompts`.
 

@@ -11,15 +11,13 @@ import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import {
   LlmCancelledError,
-  LlmMemory,
-  LlmMemorySetup,
   LlmRequestError,
   llms,
   type LlmChatResponse,
   type LlmDelta,
   type LlmPrompt,
-  type MemoryLlmData,
 } from '@leyyo/llm';
+import { LlmMemory, LlmMemorySetup, type MemoryLlmData } from '@leyyo/llm/testing';
 import { LeyyoEmbeddingModel, LeyyoLanguageModel, LeyyoProvider } from '@leyyo/llm-ai-sdk';
 import {
   embed,

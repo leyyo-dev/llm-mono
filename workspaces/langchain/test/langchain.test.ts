@@ -12,13 +12,8 @@ import {
 import { tool } from '@langchain/core/tools';
 import { DeveloperError } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import {
-  LlmCancelledError,
-  LlmMemory,
-  LlmRequestError,
-  llms,
-  type LlmChatResponse,
-} from '@leyyo/llm';
+import { LlmCancelledError, LlmRequestError, llms, type LlmChatResponse } from '@leyyo/llm';
+import { LlmMemory } from '@leyyo/llm/testing';
 import { LeyyoChatModel, LeyyoEmbeddings } from '@leyyo/llm-langchain';
 
 /** The memory model of the tests, open. */

@@ -234,7 +234,7 @@ leyyo/common-mono), the API keys as digests.
 
 ## 7. Memory implementation
 
-`LlmMemory` (`prv.6.8`, `dsr.6.1`) has no config: `.configure(...)` takes only options. It answers in the process: the replies pushed to `native.replies` first,
+`LlmMemory` (`prv.6.8`, `dsr.6.1`; in `/testing` by `prv.6.11`) has no config: `.configure(...)` takes only options. It answers in the process: the replies pushed to `native.replies` first,
 then on its own (JSON of the schema for structured output, a call of a tool the user names or that
 is forced, the outputs of the tools after their results, the user's text otherwise). A word is a
 token; its embeddings hash the words, so texts that share words are close. It keeps every prompt

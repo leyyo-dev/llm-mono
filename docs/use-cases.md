@@ -243,7 +243,7 @@ connection.
 **In NestJS.** The AI SDK has `MockLanguageModel`, which is good for unit tests. A shared suite that
 every provider integration must pass does not exist; each one is tested its own way.
 
-**What Leyyo offers.** `LlmMemory` answers in the process: first the replies pushed to
+**What Leyyo offers.** `LlmMemory` (`@leyyo/llm/testing`) answers in the process: first the replies pushed to
 `native.replies`, then on its own (JSON of the schema, a call of a forced tool, the user's text),
 and it keeps every prompt in `native.prompts`. `llmSuite` of `@leyyo/llm/testing` is the suite every
 driver runs, against the memory model and against the real provider when its keys are set.

@@ -2,7 +2,8 @@ import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { sourceHooks, type SourceOpened } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
-import { LlmMemory, llms } from '@leyyo/llm';
+import { llms } from '@leyyo/llm';
+import { LlmMemory } from '@leyyo/llm/testing';
 
 // The hooks of the area and of one connection are in the contract suite (contract.test.ts, [9.7]
 // and [9.8]); this is what the memory model reports.

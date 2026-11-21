@@ -37,7 +37,7 @@ export class LlmHost {
           area: 'llm',
           name: d.name,
           open: () => d.connect(),
-          probe: () => (d.isConnected ? d.ping() : d.connect()),
+          probe: () => connections.probe(d),
           unavailable: () => new LlmUnavailableError({ llm: d.name, op: 'down' }),
         }),
       ),

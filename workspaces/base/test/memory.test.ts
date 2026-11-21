@@ -1,7 +1,8 @@
 import { afterEach, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
-import { LlmRequestError, LlmMemory, llms } from '@leyyo/llm';
+import { LlmRequestError, llms } from '@leyyo/llm';
+import { LlmMemory } from '@leyyo/llm/testing';
 import { llmSuite } from '@leyyo/llm/testing';
 
 describe('[6] the shared suite on the memory model', () => {

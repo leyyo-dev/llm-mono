@@ -33,13 +33,6 @@ export { LlmReasoningEffortItems, type LlmReasoningEffort } from './llm-reasonin
 export { LlmRoleItems, type LlmRole } from './llm-role.ts';
 export { LlmToolModeItems, type LlmToolMode } from './llm-tool-mode.ts';
 export {
-  LlmMemory,
-  LlmMemorySetup,
-  type LlmMemoryOptions,
-  type MemoryLlmData,
-  type MemoryLlmReply,
-} from './memory.ts';
-export {
   llmMetrics,
   type LlmMetrics,
   type LlmOperation,
