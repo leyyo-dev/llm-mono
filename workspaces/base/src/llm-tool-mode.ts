@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['auto', 'none', 'required'] as const;
 /**
  * Whether the model calls tools: when it decides (`auto`), never (`none`) or at least one

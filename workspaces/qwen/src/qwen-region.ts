@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['international', 'china'] as const;
 /** Where the API of Alibaba Cloud Model Studio runs: Singapore, or mainland China. */
 export type QwenRegion = (typeof ITEMS)[number];

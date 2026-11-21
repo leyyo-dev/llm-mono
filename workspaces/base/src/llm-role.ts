@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['user', 'assistant', 'tool'] as const;
 /**
  * Who a message of a chat is from: the `user`, the `assistant` (the model) or a `tool` with the

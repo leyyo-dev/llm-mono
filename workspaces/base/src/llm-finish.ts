@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['stop', 'length', 'tool-calls', 'content-filter', 'other'] as const;
 /**
  * Why the model stopped answering: it was done (`stop`, also at a stop sequence), it reached

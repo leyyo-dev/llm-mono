@@ -1,4 +1,4 @@
-// samet-define:literal
+// leyyo-define:literal
 const ITEMS = ['low', 'medium', 'high'] as const;
 /**
  * How hard a reasoning model thinks before it answers: briefly (`low`), the provider's middle
