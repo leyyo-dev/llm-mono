@@ -55,8 +55,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('[3.1] pool', () => {
-  test('[3.1.3] gets a model typed by its class, and checks the class', () => {
+describe('pool', () => {
+  test('[llm-t100] gets a model typed by its class, and checks the class', () => {
     const main = FakeLlm.create('main').configure({}).attach();
     assert.equal(llms.get(FakeLlm, 'main'), main);
     assert.equal(
@@ -66,8 +66,8 @@ describe('[3.1] pool', () => {
   });
 });
 
-describe('[3.2] setup', () => {
-  test('[3.2.2] each method is called once', () => {
+describe('setup', () => {
+  test('[llm-t101] each method is called once', () => {
     assert.equal(
       testTool.codeOf(() => FakeLlm.create('a').configure({}).configure({})),
       'leyyo.core.setup.repeated-option',
@@ -78,7 +78,7 @@ describe('[3.2] setup', () => {
     );
   });
 
-  test('[3.2.3] .configure() is required; .native() gives the library options under the options', () => {
+  test('[llm-t102] .configure() is required; .native() gives the library options under the options', () => {
     assert.equal(
       testTool.codeOf(() => FakeLlm.create('a').native({}).attach()),
       'leyyo.llm.missing-options',
@@ -99,7 +99,7 @@ describe('[3.2] setup', () => {
     testMatch.same(plain.libraryOptions(), { label: 'default' });
   });
 
-  test('[3.2.4] maxTokens and timeoutMs are positive integers', () => {
+  test('[llm-t103] maxTokens and timeoutMs are positive integers', () => {
     assert.equal(
       testTool.codeOf(() => FakeLlm.create('a').configure({ maxTokens: 0 }).attach()),
       'leyyo.llm.invalid-options',
@@ -111,8 +111,8 @@ describe('[3.2] setup', () => {
   });
 });
 
-describe('[3.3] host', () => {
-  test('[3.3.3] a model that cannot open stops the bootstrap with a mapped error', async () => {
+describe('host', () => {
+  test('[llm-t104] a model that cannot open stops the bootstrap with a mapped error', async () => {
     const llm = FakeLlm.create('broken').configure({}).attach();
     llm.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new LlmHost().connect());
@@ -121,8 +121,8 @@ describe('[3.3] host', () => {
   });
 });
 
-describe('[3.4] calls and errors', () => {
-  test('[3.4.1] runs nothing before connect', async () => {
+describe('calls and errors', () => {
+  test('[llm-t105] runs nothing before connect', async () => {
     const llm = FakeLlm.create().configure({ model: 'm' }).attach();
     await assert.rejects(llm.chat(HELLO), LlmUnavailableError);
     await assert.rejects(chunksOf(llm.stream(HELLO)), LlmUnavailableError);
@@ -132,7 +132,7 @@ describe('[3.4] calls and errors', () => {
     );
   });
 
-  test('[3.4.2] maps the errors of the library, the original as the cause', async () => {
+  test('[llm-t106] maps the errors of the library, the original as the cause', async () => {
     const llm = await opened();
     const original = fakeLibraryError('quota', 'too many requests');
     llm.native.next = original;
@@ -142,7 +142,7 @@ describe('[3.4] calls and errors', () => {
     assert.ok(error.$causes.includes(original));
   });
 
-  test('[3.4.3] an unknown error is LlmProviderError; an error of the platform stays', () => {
+  test('[llm-t107] an unknown error is LlmProviderError; an error of the platform stays', () => {
     const llm = FakeLlm.create().configure({}).attach();
     assert.ok(llm.mapError(fakeLibraryError('other')) instanceof LlmProviderError);
     const own = new LlmRequestError({ llm: 'x', op: 'y' });
@@ -151,7 +151,7 @@ describe('[3.4] calls and errors', () => {
     assert.equal(llm.mapError(developer), developer);
   });
 
-  test('[3.4.4] a call longer than timeoutMs is LlmTimeoutError, and its signal aborts', async () => {
+  test('[llm-t108] a call longer than timeoutMs is LlmTimeoutError, and its signal aborts', async () => {
     const llm = await opened('slow', 20);
     let seen: AbortSignal | undefined;
     llm.native.hold = (signal) => {
@@ -166,7 +166,7 @@ describe('[3.4] calls and errors', () => {
     assert.equal((await llm.chat(HELLO)).text, 'ok');
   });
 
-  test("[3.4.5] the caller's signal cancels a call", async () => {
+  test("[llm-t109] the caller's signal cancels a call", async () => {
     const llm = await opened();
     const controller = new AbortController();
     llm.native.hold = () => new Promise(() => undefined);
@@ -178,7 +178,7 @@ describe('[3.4] calls and errors', () => {
     await assert.rejects(llm.chat({ ...HELLO, signal: aborted }), LlmCancelledError);
   });
 
-  test('[3.4.6] the driver gets the defaults, the content as parts, the tool choice', async () => {
+  test('[llm-t110] the driver gets the defaults, the content as parts, the tool choice', async () => {
     const llm = FakeLlm.create().configure({ model: 'fake-1', maxTokens: 50 }).attach();
     await llm.connect();
     await llm.chat({ ...HELLO, system: 'Be short', temperature: 0, topP: 0.5, stop: ['x'] });
@@ -211,8 +211,8 @@ describe('[3.4] calls and errors', () => {
   });
 });
 
-describe('[3.5] answers', () => {
-  test('[3.5.1] the answer joins its text and lists its tool calls', async () => {
+describe('answers', () => {
+  test('[llm-t111] the answer joins its text and lists its tool calls', async () => {
     const llm = await opened();
     llm.native.replies.push({
       model: 'fake-1',
@@ -231,7 +231,7 @@ describe('[3.5] answers', () => {
     assert.equal(response.output, undefined);
   });
 
-  test('[3.5.2] structured output is parsed, also inside a code fence', async () => {
+  test('[llm-t112] structured output is parsed, also inside a code fence', async () => {
     const llm = await opened();
     const output = { schema: { type: 'object' } } as const;
     llm.native.replies.push(textReply('{"a":1}'), textReply('```json\n{"b":2}\n```'));
@@ -239,7 +239,7 @@ describe('[3.5] answers', () => {
     testMatch.same((await llm.chat({ ...HELLO, output })).output, { b: 2 });
   });
 
-  test('[3.5.3] structured output that is not JSON is LlmOutputError', async () => {
+  test('[llm-t113] structured output that is not JSON is LlmOutputError', async () => {
     const llm = await opened();
     llm.native.replies.push(textReply('Sure! Here it is'));
     const error = await testTool.rejectionOf(
@@ -249,7 +249,7 @@ describe('[3.5] answers', () => {
     testMatch.like(error.params, { model: 'fake-1', finish: 'stop' });
   });
 
-  test('[3.5.4] a stream gives the text chunks and the whole answer', async () => {
+  test('[llm-t114] a stream gives the text chunks and the whole answer', async () => {
     const llm = await opened();
     llm.native.deltas = [
       { type: 'text', text: 'Hel' },
@@ -265,13 +265,13 @@ describe('[3.5] answers', () => {
     testMatch.like(chunks[2], { type: 'done', response: { text: 'Hello' } });
   });
 
-  test('[3.5.5] a stream without a whole answer is LlmProviderError', async () => {
+  test('[llm-t115] a stream without a whole answer is LlmProviderError', async () => {
     const llm = await opened();
     llm.native.deltas = [{ type: 'text', text: 'Hel' }];
     await assert.rejects(chunksOf(llm.stream(HELLO)), LlmProviderError);
   });
 
-  test('[3.5.6] a stream waits streamIdleTimeoutMs for each chunk; errors are mapped', async () => {
+  test('[llm-t116] a stream waits streamIdleTimeoutMs for each chunk; errors are mapped', async () => {
     const llm = FakeLlm.create('slow')
       .configure({ model: 'fake-1', streamIdleTimeoutMs: 20 })
       .attach();
@@ -303,7 +303,7 @@ describe('[3.5] answers', () => {
   });
 });
 
-describe('[3.6] tool loop', () => {
+describe('tool loop', () => {
   /** A reply calling tools. */
   const calling = (...names: string[]): Parameters<FakeLlm['native']['replies']['push']>[0] => ({
     model: 'fake-1',
@@ -317,7 +317,7 @@ describe('[3.6] tool loop', () => {
     usage: { inputTokens: 1, outputTokens: 1 },
   });
 
-  test('[3.6.1] runs the tools until the model answers, results going back', async () => {
+  test('[llm-t117] runs the tools until the model answers, results going back', async () => {
     const llm = await opened();
     llm.native.replies.push(calling('add', 'fail', 'json'), textReply('done'));
     const result = await llm.run({
@@ -354,7 +354,7 @@ describe('[3.6] tool loop', () => {
     testMatch.same(llm.native.prompts[0]?.tools[0], { name: 'add', description: 'Adds' });
   });
 
-  test('[3.6.2] a call of a tool without code ends the loop', async () => {
+  test('[llm-t118] a call of a tool without code ends the loop', async () => {
     const llm = await opened();
     llm.native.replies.push(calling('ask'));
     const result = await llm.run({
@@ -365,7 +365,7 @@ describe('[3.6] tool loop', () => {
     assert.equal(result.response.toolCalls[0]?.name, 'ask');
   });
 
-  test('[3.6.3] the loop stops at maxSteps', async () => {
+  test('[llm-t119] the loop stops at maxSteps', async () => {
     const llm = await opened();
     llm.native.replies.push(calling('add'), calling('add'));
     const error = await testTool.rejectionOf(
@@ -379,7 +379,7 @@ describe('[3.6] tool loop', () => {
     testMatch.like(error.params, { maxSteps: 2 });
   });
 
-  test('[3.6.4] maxSteps is 1 to 100 and execute a function', async () => {
+  test('[llm-t120] maxSteps is 1 to 100 and execute a function', async () => {
     const llm = await opened();
     assert.equal(
       await testTool.rejectionCodeOf(llm.run({ ...HELLO, tools: [], maxSteps: 0 })),
@@ -393,8 +393,8 @@ describe('[3.6] tool loop', () => {
   });
 });
 
-describe('[3.7] embeddings', () => {
-  test('[3.7.1] gives the vectors of the default embedding model', async () => {
+describe('embeddings', () => {
+  test('[llm-t121] gives the vectors of the default embedding model', async () => {
     const llm = FakeLlm.create().configure({ embeddingModel: 'emb' }).attach();
     await llm.connect();
     llm.native.vectors = [
@@ -413,14 +413,14 @@ describe('[3.7] embeddings', () => {
     testMatch.same(llm.native.calls, ['embed emb']);
   });
 
-  test('[3.7.2] a wrong number of vectors is LlmProviderError', async () => {
+  test('[llm-t122] a wrong number of vectors is LlmProviderError', async () => {
     const llm = FakeLlm.create().configure({ embeddingModel: 'emb' }).attach();
     await llm.connect();
     llm.native.vectors = [[1]];
     await assert.rejects(llm.embed({ inputs: ['a', 'b'] }), LlmProviderError);
   });
 
-  test('[3.7.3] checks the request and whether the provider makes embeddings', async () => {
+  test('[llm-t123] checks the request and whether the provider makes embeddings', async () => {
     const llm = FakeLlm.create().configure({ embeddingModel: 'emb' }).attach();
     await llm.connect();
     assert.equal(
@@ -448,8 +448,8 @@ describe('[3.7] embeddings', () => {
   });
 });
 
-describe('[3.8] checks of the request', () => {
-  test('[3.8.1] a chat needs a model and messages starting from the user', async () => {
+describe('checks of the request', () => {
+  test('[llm-t124] a chat needs a model and messages starting from the user', async () => {
     const unnamed = FakeLlm.create('none').configure({}).attach();
     assert.equal(await testTool.rejectionCodeOf(unnamed.chat(HELLO)), 'leyyo.llm.no-model');
     const llm = await opened();
@@ -471,7 +471,7 @@ describe('[3.8] checks of the request', () => {
     assert.equal(await invalid({ ...HELLO, system: 1 }), 'leyyo.llm.invalid-request');
   });
 
-  test('[3.8.2] every part is of its role and well formed', async () => {
+  test('[llm-t125] every part is of its role and well formed', async () => {
     const llm = await opened();
     const invalid = (content: unknown, role = 'user'): Promise<string | undefined> =>
       testTool.rejectionCodeOf(
@@ -503,7 +503,7 @@ describe('[3.8] checks of the request', () => {
     );
   });
 
-  test('[3.8.3] tools, the tool choice and the sampling options are checked', async () => {
+  test('[llm-t126] tools, the tool choice and the sampling options are checked', async () => {
     const llm = await opened();
     const invalid = (extra: Record<string, unknown>): Promise<string | undefined> =>
       testTool.rejectionCodeOf(llm.chat({ ...HELLO, ...extra }));
@@ -543,8 +543,8 @@ describe('[3.8] checks of the request', () => {
   });
 });
 
-describe('[3.9] injection', () => {
-  test('[3.9.1] injects a model by its name and by its class', () => {
+describe('injection', () => {
+  test('[llm-t127] injects a model by its name and by its class', () => {
     @Injectable()
     class ChatService {
       @InjectLlm() accessor main!: LlmBase;
@@ -565,8 +565,8 @@ describe('[3.9] injection', () => {
   });
 });
 
-describe('[3.10] images and files', () => {
-  test('[3.10.1] images by URL and files go only to a driver that takes them', async () => {
+describe('images and files', () => {
+  test('[llm-t128] images by URL and files go only to a driver that takes them', async () => {
     const plain = await opened('plain');
     const url = { type: 'image', url: 'https://example.com/a.png' } as const;
     const pdf = { type: 'file', mediaType: 'application/pdf', data: 'JVBERi0=' } as const;
@@ -603,7 +603,7 @@ describe('[3.10] images and files', () => {
     assert.equal(await ask(unlinked, linked), 'leyyo.llm.not-supported');
   });
 
-  test('[3.10.2] image and file parts are well formed', async () => {
+  test('[llm-t129] image and file parts are well formed', async () => {
     const llm = FakeLlm.create('formed')
       .configure({
         model: 'fake-1',
@@ -646,8 +646,8 @@ describe('[3.10] images and files', () => {
   });
 });
 
-describe('[3.11] reasoning and prompt caching', () => {
-  test('[3.11.1] reasoning and caching go only to a driver that takes them', async () => {
+describe('reasoning and prompt caching', () => {
+  test('[llm-t130] reasoning and caching go only to a driver that takes them', async () => {
     const plain = await opened('plain');
     assert.equal(
       await testTool.rejectionCodeOf(plain.chat({ ...HELLO, reasoning: { effort: 'low' } })),
@@ -700,7 +700,7 @@ describe('[3.11] reasoning and prompt caching', () => {
     assert.equal(budget.budgetFor({ budgetTokens: 3000 }), 3000);
   });
 
-  test('[3.11.2] the reasoning of the answer is joined, streamed and kept in its message', async () => {
+  test('[llm-t131] the reasoning of the answer is joined, streamed and kept in its message', async () => {
     const llm = await opened();
     const reply: LlmReply = {
       model: 'fake-1',
@@ -738,13 +738,13 @@ describe('[3.11] reasoning and prompt caching', () => {
   });
 });
 
-describe('[3.12] zod schemas', () => {
+describe('zod schemas', () => {
   const Weather = z.object({
     city: z.string().describe('The city'),
     days: z.number().int().min(1),
   });
 
-  test('[3.12.1] tools and structured output take a zod schema, sent as JSON Schema', async () => {
+  test('[llm-t132] tools and structured output take a zod schema, sent as JSON Schema', async () => {
     const llm = await opened();
     llm.native.replies.push(textReply('{"city":"Paris","days":2}'));
     const response = await llm.chat({
@@ -771,7 +771,7 @@ describe('[3.12] zod schemas', () => {
     );
   });
 
-  test('[3.12.2] structured output that does not fit the zod schema is LlmOutputError', async () => {
+  test('[llm-t133] structured output that does not fit the zod schema is LlmOutputError', async () => {
     const llm = await opened();
     llm.native.replies.push(textReply('{"city":"Paris","days":0}'));
     const error = await testTool.rejectionOf(llm.chat({ ...HELLO, output: { schema: Weather } }));
@@ -783,7 +783,7 @@ describe('[3.12] zod schemas', () => {
     );
   });
 
-  test('[3.12.3] run validates the arguments; a misfit goes back as a failed result', async () => {
+  test('[llm-t134] run validates the arguments; a misfit goes back as a failed result', async () => {
     const llm = await opened();
     const call = (id: string, input: Record<string, unknown>): LlmReply => ({
       model: 'fake-1',
@@ -812,8 +812,8 @@ describe('[3.12] zod schemas', () => {
   });
 });
 
-describe('[3.13] retries and prices', () => {
-  test('[3.13.1] maxRetries is a whole number of at least 0, a price has input and output', () => {
+describe('retries and prices', () => {
+  test('[llm-t135] maxRetries is a whole number of at least 0, a price has input and output', () => {
     const make = (options: Record<string, unknown>): string | undefined =>
       testTool.codeOf(() => FakeLlm.create('checked').configure(options).attach());
     assert.equal(make({ maxRetries: -1 }), 'leyyo.llm.invalid-options');
@@ -827,7 +827,7 @@ describe('[3.13] retries and prices', () => {
     assert.equal(make({ maxRetries: 0, prices: { m: { input: 1, output: 2 } } }), undefined);
   });
 
-  test('[3.13.2] the usage of a priced model has its cost; run adds the costs up', async () => {
+  test('[llm-t136] the usage of a priced model has its cost; run adds the costs up', async () => {
     const llm = FakeLlm.create('priced')
       .configure({
         model: 'fake-1',
@@ -863,8 +863,8 @@ describe('[3.13] retries and prices', () => {
   });
 });
 
-describe('[3.14] audio', () => {
-  test('[3.14.1] recordings go only to a driver that takes their type, by URL with hasAudioUrls', async () => {
+describe('audio', () => {
+  test('[llm-t137] recordings go only to a driver that takes their type, by URL with hasAudioUrls', async () => {
     const plain = await opened('plain');
     const wav = { type: 'audio', mediaType: 'audio/wav', data: 'UklGRg==' } as const;
     const ask = (llm: LlmBase, part: unknown): Promise<string | undefined> =>
@@ -899,7 +899,7 @@ describe('[3.14] audio', () => {
     );
   });
 
-  test('[3.14.2] audio parts are well formed and come only from the user', async () => {
+  test('[llm-t138] audio parts are well formed and come only from the user', async () => {
     const llm = FakeLlm.create('formed-audio')
       .configure({ model: 'fake-1', takes: { audioTypes: ['audio/*'], audioUrls: true } })
       .attach();
@@ -931,8 +931,8 @@ describe('[3.14] audio', () => {
   });
 });
 
-describe('[3.15] refusals, tool arguments and leaks', () => {
-  test('[3.15.1] a refusal of structured output is no output and no LlmOutputError', async () => {
+describe('refusals, tool arguments and leaks', () => {
+  test('[llm-t139] a refusal of structured output is no output and no LlmOutputError', async () => {
     const llm = await opened();
     llm.native.replies.push({ ...textReply('I cannot help with that'), finish: 'content-filter' });
     const response = await llm.chat({ ...HELLO, output: { schema: { type: 'object' } } });
@@ -941,7 +941,7 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
     assert.equal(response.output, undefined);
   });
 
-  test('[3.15.2] output that is not JSON keeps no parser error quoting the answer', async () => {
+  test('[llm-t140] output that is not JSON keeps no parser error quoting the answer', async () => {
     const llm = await opened();
     llm.native.replies.push(textReply('My card is 4111 1111'));
     const error = await testTool.rejectionOf(
@@ -953,7 +953,7 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
     assert.ok(!JSON.stringify(error.params).includes('4111'));
   });
 
-  test('[3.15.3] a zod type JSON Schema cannot hold is refused before the call', async () => {
+  test('[llm-t141] a zod type JSON Schema cannot hold is refused before the call', async () => {
     const llm = await opened();
     const calls = llm.native.calls.length;
     for (const schema of [z.object({ at: z.date() }), z.object({ n: z.bigint() })]) {
@@ -971,7 +971,7 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
     assert.equal(llm.native.calls.length, calls);
   });
 
-  test('[3.15.4] tool arguments that are not a JSON object fail the answer; no tool runs', async () => {
+  test('[llm-t142] tool arguments that are not a JSON object fail the answer; no tool runs', async () => {
     const llm = await opened();
     let runs = 0;
     const tools = [
@@ -1001,7 +1001,7 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
     assert.equal(runs, 1);
   });
 
-  test("[3.15.5] a tool's error message never reaches the provider; it is logged", async () => {
+  test("[llm-t143] a tool's error message never reaches the provider; it is logged", async () => {
     const llm = await opened();
     const error = vi.fn();
     vi.spyOn(
@@ -1051,7 +1051,7 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
     );
   });
 
-  test('[3.15.6] a quota error carries retryAfterMs from retry-after-ms or Retry-After', () => {
+  test('[llm-t144] a quota error carries retryAfterMs from retry-after-ms or Retry-After', () => {
     const llm = FakeLlm.create().configure({}).attach();
     const quota = (headers: unknown): unknown =>
       llm.mapError(Object.assign(fakeLibraryError('quota'), { headers }));
@@ -1069,7 +1069,7 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
     assert.ok(!('retryAfterMs' in paramsOf(quota({ 'retry-after': 'soon' }))));
   });
 
-  test('[3.15.7] toolCallOf keeps a signature and takes an object or no arguments', () => {
+  test('[llm-t145] toolCallOf keeps a signature and takes an object or no arguments', () => {
     const llm = FakeLlm.create().configure({}).attach();
     testMatch.same(llm.callOf('c1', 'f', { a: 1 }, 'sig'), {
       type: 'tool-call',
@@ -1087,7 +1087,7 @@ describe('[3.15] refusals, tool arguments and leaks', () => {
   });
 });
 
-describe('[3.16] timeouts and abandoned streams', () => {
+describe('timeouts and abandoned streams', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -1095,7 +1095,7 @@ describe('[3.16] timeouts and abandoned streams', () => {
   /** Never settles; the fake provider stalls after its headers. */
   const stall = (): Promise<void> => new Promise(() => undefined);
 
-  test('[3.16.1] by default a chat stops after 10 minutes, a ping after 15 s, a stream after 2 idle minutes', async () => {
+  test('[llm-t146] by default a chat stops after 10 minutes, a ping after 15 s, a stream after 2 idle minutes', async () => {
     vi.useFakeTimers();
     const llm = await opened('stalled');
     llm.native.hold = stall;
@@ -1124,7 +1124,7 @@ describe('[3.16] timeouts and abandoned streams', () => {
     assert.equal(llm.native.prompts.at(-1)?.timeoutMs, 120_000);
   });
 
-  test('[3.16.2] 0 turns a timeout off; a timeout is a whole number of at least 0', async () => {
+  test('[llm-t147] 0 turns a timeout off; a timeout is a whole number of at least 0', async () => {
     vi.useFakeTimers();
     const llm = FakeLlm.create('patient')
       .configure({ model: 'fake-1', timeoutMs: 0, streamIdleTimeoutMs: 0, pingTimeoutMs: 0 })
@@ -1167,7 +1167,7 @@ describe('[3.16] timeouts and abandoned streams', () => {
     }
   });
 
-  test('[3.16.3] the time the caller takes with a chunk never counts toward the idle timeout', async () => {
+  test('[llm-t148] the time the caller takes with a chunk never counts toward the idle timeout', async () => {
     vi.useFakeTimers();
     const llm = FakeLlm.create('slow-reader')
       .configure({ model: 'fake-1', streamIdleTimeoutMs: 30_000 })
@@ -1204,7 +1204,7 @@ describe('[3.16] timeouts and abandoned streams', () => {
     assert.equal(llm.native.prompts.at(-1)?.signal.aborted, false);
   });
 
-  test('[3.16.4] an error the caller throws into a stream comes back as it is, never mapped or counted', async () => {
+  test('[llm-t149] an error the caller throws into a stream comes back as it is, never mapped or counted', async () => {
     const llm = await opened('thrower');
     const mapError = vi.spyOn(llm, 'mapError');
     const measured = vi.spyOn(llmMetrics, 'measured');
@@ -1222,7 +1222,7 @@ describe('[3.16] timeouts and abandoned streams', () => {
     assert.equal(llm.native.prompts.at(-1)?.signal.aborted, true);
   });
 
-  test('[3.16.5] a caller that stops reading cancels the request; a finished stream does not', async () => {
+  test('[llm-t150] a caller that stops reading cancels the request; a finished stream does not', async () => {
     const llm = await opened('quitter');
     llm.native.deltas = [
       { type: 'text', text: 'a' },
@@ -1239,7 +1239,7 @@ describe('[3.16] timeouts and abandoned streams', () => {
   });
 });
 
-describe('[3.17] opening and closing under way', () => {
+describe('opening and closing under way', () => {
   /** A fake model whose `open` waits until the returned function is called. */
   function held(name: string): { llm: FakeLlm; release: () => void } {
     const llm = FakeLlm.create(name).configure({ model: 'fake-1' }).attach();
@@ -1250,7 +1250,7 @@ describe('[3.17] opening and closing under way', () => {
     return { llm, release };
   }
 
-  test('[3.17.1] connect calls under way share one open: one client is made', async () => {
+  test('[llm-t151] connect calls under way share one open: one client is made', async () => {
     const { llm, release } = held('shared');
     const first = llm.connect();
     const second = llm.connect();
@@ -1260,7 +1260,7 @@ describe('[3.17] opening and closing under way', () => {
     assert.equal(llm.isConnected, true);
   });
 
-  test('[3.17.2] a close during a connect waits for it and closes the client it made', async () => {
+  test('[llm-t152] a close during a connect waits for it and closes the client it made', async () => {
     const { llm, release } = held('late');
     const connecting = llm.connect();
     const closing = llm.close();
@@ -1271,7 +1271,7 @@ describe('[3.17] opening and closing under way', () => {
     assert.equal(llm.isConnected, false);
   });
 
-  test('[3.17.3] a close during a connect that fails ends without its error', async () => {
+  test('[llm-t153] a close during a connect that fails ends without its error', async () => {
     const { llm, release } = held('failing');
     llm.failOpen = fakeLibraryError('unavailable');
     const connecting = testTool.rejectionOf(llm.connect());
@@ -1282,7 +1282,7 @@ describe('[3.17] opening and closing under way', () => {
     assert.equal(llm.isConnected, false);
   });
 
-  test('[3.17.4] a connection that fails to close is logged as a warning; the others still close', async () => {
+  test('[llm-t154] a connection that fails to close is logged as a warning; the others still close', async () => {
     const broken = await opened('broken-close');
     const other = await opened('other-close');
     broken.failClose = fakeLibraryError('other', 'cannot close');

@@ -30,7 +30,7 @@ const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =
 // Runs against Anthropic when LLM_ANTHROPIC_API_KEY is set; skipped otherwise.
 const env = testTool.envOf('LLM_ANTHROPIC');
 
-describe.skipIf(env['apiKey'] === undefined)('[2] the shared suite on Anthropic', () => {
+describe.skipIf(env['apiKey'] === undefined)('the shared suite on Anthropic', () => {
   llmSuite(2, {
     attach: (name) =>
       LlmAnthropic.create(name)
@@ -55,7 +55,7 @@ const message = (
   usage,
 });
 
-describe('[3.1] Anthropic', () => {
+describe('Anthropic', () => {
   const bodies: Record<string, unknown>[] = [];
   const paths: string[] = [];
   let reply: Record<string, unknown> = {};
@@ -115,7 +115,7 @@ describe('[3.1] Anthropic', () => {
     return llm;
   };
 
-  test('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+  test('[llm-t51] a server that cannot be reached is LlmUnavailableError', async () => {
     const llm = await connected('missing', 'http://127.0.0.1:1');
     assert.equal(llm.isConnected, true);
     assert.ok(llm.native instanceof anthropic.Anthropic);
@@ -127,7 +127,7 @@ describe('[3.1] Anthropic', () => {
     );
   });
 
-  test('[3.1.2] maps the API errors by their status', async () => {
+  test('[llm-t52] maps the API errors by their status', async () => {
     const llm = await connected('errors');
     const of = (code: number): unknown =>
       llm.mapError(
@@ -153,7 +153,7 @@ describe('[3.1] Anthropic', () => {
     );
   });
 
-  test('[3.1.3] ping lists one model; embeddings are refused', async () => {
+  test('[llm-t53] ping lists one model; embeddings are refused', async () => {
     const llm = await connected('ping');
     await llm.ping();
     assert.equal(paths.at(-1), 'GET /v1/models?limit=1');
@@ -163,7 +163,7 @@ describe('[3.1] Anthropic', () => {
     await llm.close();
   });
 
-  test('[3.1.4] sends the system prompt, the default max_tokens and the options', async () => {
+  test('[llm-t54] sends the system prompt, the default max_tokens and the options', async () => {
     const llm = await connected('request');
     reply = message([{ type: 'text', text: 'pong', citations: null }], 'end_turn', {
       input_tokens: 7,
@@ -201,7 +201,7 @@ describe('[3.1] Anthropic', () => {
     assert.equal(bodies.at(-1)?.['system'], undefined);
   });
 
-  test('[3.1.5] sends tools, tool choices, tool calls, tool results and images', async () => {
+  test('[llm-t55] sends tools, tool choices, tool calls, tool results and images', async () => {
     const llm = await connected('tools');
     reply = message(
       [
@@ -305,7 +305,7 @@ describe('[3.1] Anthropic', () => {
     testMatch.same(await choiceOf({ name: 'get_time' }), { type: 'tool', name: 'get_time' });
   });
 
-  test('[3.1.6] asks for structured output with output_config and parses the JSON', async () => {
+  test('[llm-t56] asks for structured output with output_config and parses the JSON', async () => {
     const llm = await connected('output');
     reply = message([{ type: 'text', text: '{"city":"Paris"}', citations: null }], 'end_turn');
     const schema = { type: 'object', properties: { city: { type: 'string' } } };
@@ -319,7 +319,7 @@ describe('[3.1] Anthropic', () => {
     testMatch.same(response.output, { city: 'Paris' });
   });
 
-  test('[3.1.7] maps the stop reasons and a tool call without input', async () => {
+  test('[llm-t57] maps the stop reasons and a tool call without input', async () => {
     const llm = await connected('finish');
     const finishOf = async (reason: string | null): Promise<LlmChatResponse> => {
       reply = message([{ type: 'tool_use', id: 'toolu_1', name: 'get_time', input: {} }], reason);
@@ -334,7 +334,7 @@ describe('[3.1] Anthropic', () => {
     testMatch.same(response.toolCalls[0]?.input, {});
   });
 
-  test('[3.1.8] a stream gives the text deltas, then the whole answer with its tool calls', async () => {
+  test('[llm-t58] a stream gives the text deltas, then the whole answer with its tool calls', async () => {
     const llm = await connected('stream');
     events = [
       {
@@ -422,7 +422,7 @@ describe('[3.1] Anthropic', () => {
     assert.equal(last?.type === 'done' ? last.response.finish : undefined, 'stop');
   });
 
-  test('[3.1.9] reads LLM_ANTHROPIC_*; the client reads no variable of its own', async () => {
+  test('[llm-t59] reads LLM_ANTHROPIC_*; the client reads no variable of its own', async () => {
     vi.stubEnv('LLM_ANTHROPIC_API_KEY', 'sk-ant');
     vi.stubEnv('LLM_ANTHROPIC_MODEL', 'claude-opus');
     vi.stubEnv('ANTHROPIC_BASE_URL', 'http://anthropic.local');
@@ -450,7 +450,7 @@ describe('[3.1] Anthropic', () => {
     assert.equal(plain.native.baseURL, 'https://api.anthropic.com');
   });
 
-  test('[3.1.10] sends images by URL and documents; caches the prefix on request', async () => {
+  test('[llm-t60] sends images by URL and documents; caches the prefix on request', async () => {
     const llm = await connected('documents');
     reply = message([{ type: 'text', text: 'Read', citations: null }], 'end_turn');
     await llm.chat({
@@ -507,7 +507,7 @@ describe('[3.1] Anthropic', () => {
     ]);
   });
 
-  test('[3.1.11] thinking: a budget or an effort, signed reasoning back and forth', async () => {
+  test('[llm-t61] thinking: a budget or an effort, signed reasoning back and forth', async () => {
     const llm = await connected('thinking');
     reply = message(
       [
@@ -559,7 +559,7 @@ describe('[3.1] Anthropic', () => {
     });
   });
 
-  test('[3.1.12] a stream gives the thinking as reasoning chunks, signed', async () => {
+  test('[llm-t62] a stream gives the thinking as reasoning chunks, signed', async () => {
     const llm = await connected('thinking-stream');
     events = [
       { type: 'message_start', message: message([], null, { input_tokens: 3, output_tokens: 1 }) },
@@ -610,7 +610,7 @@ describe('[3.1] Anthropic', () => {
     });
   });
 
-  test('[3.1.13] maxRetries reaches the client', async () => {
+  test('[llm-t63] maxRetries reaches the client', async () => {
     const llm = LlmAnthropic.create('retries')
       .configure({ model: 'claude-haiku-5-5', apiKey: 'none', baseUrl: url, maxRetries: 1 })
       .attach();
@@ -618,7 +618,7 @@ describe('[3.1] Anthropic', () => {
     assert.equal(llm.native.maxRetries, 1);
   });
 
-  test('[3.1.14] audio is refused before a call', async () => {
+  test('[llm-t64] audio is refused before a call', async () => {
     const llm = await connected('audio');
     testMatch.same(llm.audioTypes, []);
     const count = paths.length;
@@ -633,7 +633,7 @@ describe('[3.1] Anthropic', () => {
     assert.equal(paths.length, count);
   });
 
-  test('[3.1.15] errors of a stream by their type; bad tool input fails; Retry-After', async () => {
+  test('[llm-t65] errors of a stream by their type; bad tool input fails; Retry-After', async () => {
     const llm = await connected('types');
     const seen: unknown[] = [];
     const streamed = async (): Promise<unknown> => {
@@ -694,7 +694,7 @@ describe('[3.1] Anthropic', () => {
     assert.ok(llm.mapError(new anthropic.APIConnectionTimeoutError()) instanceof LlmTimeoutError);
   });
 
-  test('[3.1.16] a stream that ends without its stop reason is cut, never a finished answer', async () => {
+  test('[llm-t66] a stream that ends without its stop reason is cut, never a finished answer', async () => {
     const llm = await connected('cut');
     events = [
       { type: 'message_start', message: message([], null) },
@@ -714,7 +714,7 @@ describe('[3.1] Anthropic', () => {
     testMatch.like(cut.params, { op: 'stream', reason: 'truncated' });
   });
 
-  test('[3.1.17] a server that stalls after its headers times out; a stream the caller leaves ends its request', async () => {
+  test('[llm-t67] a server that stalls after its headers times out; a stream the caller leaves ends its request', async () => {
     const closed: string[] = [];
     const stalling = await testKit.httpServer((request, response) => {
       const isStream = bodyOf(request)['stream'] === true;
@@ -771,8 +771,8 @@ describe('[3.1] Anthropic', () => {
   });
 });
 
-describe('[3.2] sealed fields', () => {
-  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[llm-t68] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmAnthropicConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

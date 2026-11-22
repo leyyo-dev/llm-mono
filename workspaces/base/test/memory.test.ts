@@ -5,7 +5,7 @@ import { LlmRequestError, llms } from '@leyyo/llm';
 import { LlmMemory } from '@leyyo/llm/testing';
 import { llmSuite } from '@leyyo/llm/testing';
 
-describe('[6] the shared suite on the memory model', () => {
+describe('the shared suite on the memory model', () => {
   llmSuite(6, {
     attach: (name) =>
       LlmMemory.create(name)
@@ -18,7 +18,7 @@ describe('[6] the shared suite on the memory model', () => {
   });
 });
 
-describe('[6.3] memory model', () => {
+describe('memory model', () => {
   afterEach(() => {
     llms.$testReset();
   });
@@ -30,7 +30,7 @@ describe('[6.3] memory model', () => {
     return llm;
   };
 
-  test('[6.3.1] gives the pushed replies first, and keeps every prompt', async () => {
+  test('[llm-t93] gives the pushed replies first, and keeps every prompt', async () => {
     const llm = await opened();
     llm.native.replies.push('first', {
       text: 'calling',
@@ -48,7 +48,7 @@ describe('[6.3] memory model', () => {
     assert.equal(llm.native.prompts.length, 3);
   });
 
-  test('[6.3.2] stops at a stop text; a forced tool is called with a sample input', async () => {
+  test('[llm-t94] stops at a stop text; a forced tool is called with a sample input', async () => {
     const llm = await opened();
     const stopped = await llm.chat({
       messages: [{ role: 'user', content: 'one two. three' }],
@@ -95,7 +95,7 @@ describe('[6.3] memory model', () => {
     assert.equal(required.toolCalls[0]?.name, 'a');
   });
 
-  test('[6.3.3] refuses a model it does not answer as', async () => {
+  test('[llm-t95] refuses a model it does not answer as', async () => {
     const llm = LlmMemory.create('strict')
       .configure({ model: 'm', models: ['m'] })
       .attach();
@@ -112,7 +112,7 @@ describe('[6.3] memory model', () => {
     await llm.close();
   });
 
-  test('[6.3.4] takes images and files by URL, reasons and caches on request', async () => {
+  test('[llm-t96] takes images and files by URL, reasons and caches on request', async () => {
     const llm = await opened();
     const response = await llm.chat({
       messages: [
@@ -150,7 +150,7 @@ describe('[6.3] memory model', () => {
     );
   });
 
-  test('[6.3.5] takes recordings of every audio type, inline and by URL', async () => {
+  test('[llm-t97] takes recordings of every audio type, inline and by URL', async () => {
     const llm = await opened();
     testMatch.same(llm.audioTypes, ['audio/*']);
     assert.equal(llm.hasAudioUrls, true);

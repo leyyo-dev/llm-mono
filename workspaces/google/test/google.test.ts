@@ -33,7 +33,7 @@ const apiKey = env['apiKey'];
 const model = env['model'] ?? 'gemini-2.5-flash';
 const embeddingModel = env['embeddingModel'] ?? 'gemini-embedding-001';
 
-describe.skipIf(apiKey === undefined)('[2] the shared suite on Google Gemini', () => {
+describe.skipIf(apiKey === undefined)('the shared suite on Google Gemini', () => {
   llmSuite(2, {
     attach: (name) => LlmGoogle.create(name).configure({ model, embeddingModel, apiKey }).attach(),
   });
@@ -55,7 +55,7 @@ const answerOf = (parts: unknown[], finishReason?: string): Record<string, unkno
   modelVersion: 'gemini-2.5-flash-001',
 });
 
-describe('[3.1] Google Gemini', () => {
+describe('Google Gemini', () => {
   let handler: TestHttpHandler = (_request, response) => {
     json(response, answerOf([{ text: 'Hello' }], 'STOP'));
   };
@@ -91,7 +91,7 @@ describe('[3.1] Google Gemini', () => {
     return llm;
   };
 
-  test('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+  test('[llm-t175] a server that cannot be reached is LlmUnavailableError', async () => {
     const llm = await opened('missing', 'http://127.0.0.1:1');
     assert.ok(llm.native instanceof genai.GoogleGenAI);
     assert.equal(llm.tech, 'google');
@@ -102,7 +102,7 @@ describe('[3.1] Google Gemini', () => {
     );
   });
 
-  test('[3.1.2] maps the errors by their status and message', async () => {
+  test('[llm-t176] maps the errors by their status and message', async () => {
     const llm = await opened('errors');
     const statuses: [number, string, abstract new (...args: never[]) => object][] = [
       [401, 'no', LlmAuthenticationError],
@@ -133,7 +133,7 @@ describe('[3.1] Google Gemini', () => {
     assert.ok(llm.mapError('plain') instanceof LlmProviderError);
   });
 
-  test('[3.1.3] ping lists the models', async () => {
+  test('[llm-t177] ping lists the models', async () => {
     const llm = await opened('ping');
     handler = (_request, response) => {
       json(response, { models: [] });
@@ -143,7 +143,7 @@ describe('[3.1] Google Gemini', () => {
     assert.match(server.requests.at(-1)?.url ?? '', /\/models\?pageSize=1$/);
   });
 
-  test('[3.1.4] maps the request: system, images, tool calls, tool results, options', async () => {
+  test('[llm-t178] maps the request: system, images, tool calls, tool results, options', async () => {
     const llm = await opened('request');
     handler = (_request, response) => {
       json(response, answerOf([{ text: '{"city":"Paris"}' }], 'STOP'));
@@ -253,7 +253,7 @@ describe('[3.1] Google Gemini', () => {
     ]);
   });
 
-  test('[3.1.5] the tool choice of a name, auto and none', async () => {
+  test('[llm-t179] the tool choice of a name, auto and none', async () => {
     const llm = await opened('choice');
     handler = (_request, response) => {
       json(response, answerOf([{ text: 'ok' }], 'STOP'));
@@ -277,7 +277,7 @@ describe('[3.1] Google Gemini', () => {
     assert.equal(bodyOf(server.requests.at(-1))['toolConfig'], undefined);
   });
 
-  test('[3.1.6] maps the answer: calls with and without ids, signatures, thoughts, finishes', async () => {
+  test('[llm-t180] maps the answer: calls with and without ids, signatures, thoughts, finishes', async () => {
     const llm = await opened('answer');
     handler = (_request, response) => {
       json(
@@ -359,7 +359,7 @@ describe('[3.1] Google Gemini', () => {
     assert.equal((await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] })).finish, 'other');
   });
 
-  test('[3.1.7] streams text, tool calls and the usage', async () => {
+  test('[llm-t181] streams text, tool calls and the usage', async () => {
     const llm = await opened('stream');
     handler = (request, response) => {
       assert.match(request.url, /:streamGenerateContent\?alt=sse$/);
@@ -407,7 +407,7 @@ describe('[3.1] Google Gemini', () => {
     );
   });
 
-  test('[3.1.8] embeds texts in one batch request', async () => {
+  test('[llm-t182] embeds texts in one batch request', async () => {
     const llm = await opened('embed');
     handler = (_request, response) => {
       json(response, { embeddings: [{ values: [1, 0] }, { values: [0, 1] }] });
@@ -426,7 +426,7 @@ describe('[3.1] Google Gemini', () => {
     assert.ok(JSON.stringify(requests[0]).includes('"outputDimensionality":2'));
   });
 
-  test('[3.1.9] reads LLM_GOOGLE_* with the keys of Vertex AI; the flag is always given', async () => {
+  test('[llm-t183] reads LLM_GOOGLE_* with the keys of Vertex AI; the flag is always given', async () => {
     vi.stubEnv('LLM_GOOGLE_IS_VERTEX', 'true');
     vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'my-project');
     vi.stubEnv('LLM_GOOGLE_LOCATION', 'europe-west4');
@@ -447,7 +447,7 @@ describe('[3.1] Google Gemini', () => {
     assert.equal(gemini.native.vertexai, false);
   });
 
-  test('[3.1.10] images and files inline or by address; thinking with its thoughts', async () => {
+  test('[llm-t184] images and files inline or by address; thinking with its thoughts', async () => {
     const llm = await opened('media');
     handler = (_request, response) => {
       json(response, {
@@ -519,7 +519,7 @@ describe('[3.1] Google Gemini', () => {
     );
   });
 
-  test('[3.1.11] streams the thoughts as reasoning; maxRetries sets the attempts', async () => {
+  test('[llm-t185] streams the thoughts as reasoning; maxRetries sets the attempts', async () => {
     const llm = await opened('thoughts');
     handler = (_request, response) => {
       response.setHeader('content-type', 'text/event-stream');
@@ -569,7 +569,7 @@ describe('[3.1] Google Gemini', () => {
     assert.equal(server.requests.length - count, 3);
   });
 
-  test('[3.1.12] recordings inline or by address; another audio type is refused', async () => {
+  test('[llm-t186] recordings inline or by address; another audio type is refused', async () => {
     const llm = await opened('audio');
     handler = (_request, response) => {
       json(response, answerOf([{ text: 'Heard' }], 'STOP'));
@@ -608,7 +608,7 @@ describe('[3.1] Google Gemini', () => {
     assert.equal(server.requests.length, count);
   });
 
-  test('[3.1.13] the thought signature travels in the message, so another process sends it back', async () => {
+  test('[llm-t187] the thought signature travels in the message, so another process sends it back', async () => {
     const first = await opened('first');
     handler = (_request, response) => {
       json(
@@ -661,7 +661,7 @@ describe('[3.1] Google Gemini', () => {
     testMatch.like(contents[1]?.parts, [{ thoughtSignature: 's1' }, { thoughtSignature: 's2' }]);
   });
 
-  test('[3.1.14] a stream that ends without a finish reason is cut, never STOP', async () => {
+  test('[llm-t188] a stream that ends without a finish reason is cut, never STOP', async () => {
     const llm = await opened('cut');
     handler = (_request, response) => {
       response.setHeader('content-type', 'text/event-stream');
@@ -685,7 +685,7 @@ describe('[3.1] Google Gemini', () => {
     testMatch.like((empty as LlmProviderError).params, { reason: 'truncated' });
   });
 
-  test('[3.1.15] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
+  test('[llm-t189] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
     const closed: string[] = [];
     handler = (request, response) => {
       const isStream = request.url.includes(':streamGenerateContent');
@@ -739,7 +739,7 @@ describe('[3.1] Google Gemini', () => {
     });
   });
 
-  test('[3.1.16] the credential fields of @leyyo/cloud-gcp are read under LLM_GOOGLE_*', () => {
+  test('[llm-t190] the credential fields of @leyyo/cloud-gcp are read under LLM_GOOGLE_*', () => {
     vi.stubEnv('LLM_GOOGLE_IS_VERTEX', 'true');
     vi.stubEnv('LLM_GOOGLE_PROJECT', 'vertex-project');
     vi.stubEnv('LLM_GOOGLE_IMPERSONATE_SERVICE_ACCOUNT', 'llm@p.iam.gserviceaccount.com');
@@ -753,7 +753,7 @@ describe('[3.1] Google Gemini', () => {
     });
   });
 
-  test('[3.1.17] on Vertex AI cloud-gcp logs in only with a source, with project as the project of the credentials', async () => {
+  test('[llm-t191] on Vertex AI cloud-gcp logs in only with a source, with project as the project of the credentials', async () => {
     const client = { name: 'auth-client' };
     const authOf = vi
       .spyOn(gcpCredentials, 'authOf')
@@ -790,7 +790,7 @@ describe('[3.1] Google Gemini', () => {
     }
   });
 
-  test('[3.1.18] credential options with an API key, or on the Gemini API, are developer errors', async () => {
+  test('[llm-t192] credential options with an API key, or on the Gemini API, are developer errors', async () => {
     const withKey = LlmGoogle.create('with-key')
       .configure({ isVertex: true, apiKey: 'key', impersonateServiceAccount: 'a@p', model: 'm' })
       .attach();
@@ -808,8 +808,8 @@ describe('[3.1] Google Gemini', () => {
   });
 });
 
-describe('[3.2] sealed fields', () => {
-  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[llm-t193] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmGoogleConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

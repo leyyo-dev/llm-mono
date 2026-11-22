@@ -23,8 +23,8 @@ afterEach(async () => {
   await testResets.$testRun();
 });
 
-describe('[5.1] health checks', () => {
-  test('[5.1.1] every connection gets a non-critical check in healthChecks of the core', async () => {
+describe('health checks', () => {
+  test('[llm-t88] every connection gets a non-critical check in healthChecks of the core', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const main = FakeLlm.create('main').configure({}).attach();
@@ -38,11 +38,11 @@ describe('[5.1] health checks', () => {
     await host.close();
   });
 
-  test('[5.1.2] ping fails on a closed model', async () => {
+  test('[llm-t89] ping fails on a closed model', async () => {
     const llm = FakeLlm.create('closed').configure({}).attach();
     await assert.rejects(llm.ping(), LlmUnavailableError);
   });
-  test('[5.1.4] an optional provider found unavailable by a call fails fast until a ping answers', async () => {
+  test('[llm-t90] an optional provider found unavailable by a call fails fast until a ping answers', async () => {
     vi.useFakeTimers();
     config.load({ sources: [testTool.source()] });
     const remote = FakeLlm.create('remote').configure({ model: 'fake-1' }).optional().attach();
@@ -61,7 +61,7 @@ describe('[5.1] health checks', () => {
     await host.close();
   });
 
-  test('[5.1.7] a timeout or refused credentials leave an optional connection up', async () => {
+  test('[llm-t91] a timeout or refused credentials leave an optional connection up', async () => {
     config.load({ sources: [testTool.source()] });
     const remote = FakeLlm.create('slow')
       .configure({ model: 'fake-1', timeoutMs: 20 })

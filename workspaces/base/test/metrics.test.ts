@@ -32,8 +32,8 @@ function render(infra: RecordingInfra): string {
   return [...values].map(([key, value]) => `${key} ${String(value)}`).join('\n');
 }
 
-describe('[7.1] metrics', () => {
-  test('[7.1.1] operations are counted by result and timed, tokens counted by model', async () => {
+describe('metrics', () => {
+  test('[llm-t98] operations are counted by result and timed, tokens counted by model', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const llm = FakeLlm.create('main')
@@ -64,7 +64,7 @@ describe('[7.1] metrics', () => {
     await llm.close();
   });
 
-  test('[7.1.3] the cost of a priced model is counted by the model that answered', async () => {
+  test('[llm-t99] the cost of a priced model is counted by the model that answered', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const llm = FakeLlm.create('priced')

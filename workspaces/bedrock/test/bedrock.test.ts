@@ -32,7 +32,7 @@ import {
 // otherwise.
 const env = testTool.envOf('LLM_BEDROCK');
 
-describe.skipIf(env['region'] === undefined)('[2] the shared suite on Amazon Bedrock', () => {
+describe.skipIf(env['region'] === undefined)('the shared suite on Amazon Bedrock', () => {
   llmSuite(2, {
     attach: (name) =>
       LlmBedrock.create(name)
@@ -237,7 +237,7 @@ const answer = (stream: ServerHttp2Stream, path: string, body: Record<string, un
   );
 };
 
-describe('[3.1] Amazon Bedrock', () => {
+describe('Amazon Bedrock', () => {
   const bodies: Record<string, unknown>[] = [];
   let server: ReturnType<typeof createServer>;
   let url = '';
@@ -291,7 +291,7 @@ describe('[3.1] Amazon Bedrock', () => {
     return llm;
   };
 
-  test('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+  test('[llm-t157] a server that cannot be reached is LlmUnavailableError', async () => {
     const llm = await opened('missing', { endpoint: 'http://127.0.0.1:1' });
     assert.ok(llm.native instanceof bedrock.BedrockRuntimeClient);
     await assert.rejects(
@@ -302,7 +302,7 @@ describe('[3.1] Amazon Bedrock', () => {
     assert.equal(llm.isConnected, false);
   });
 
-  test('[3.1.2] maps the errors by their name, their code and their status', async () => {
+  test('[llm-t158] maps the errors by their name, their code and their status', async () => {
     const llm = await opened('errors');
     const of = (name: string, status?: number, code?: string): unknown =>
       llm.mapError({
@@ -346,7 +346,7 @@ describe('[3.1] Amazon Bedrock', () => {
     );
   });
 
-  test('[3.1.3] ping resolves the credentials or the token', async () => {
+  test('[llm-t159] ping resolves the credentials or the token', async () => {
     await (await opened('ping')).ping();
     await (await opened('token', { apiKey: 'key' })).ping();
     const broken = await opened(
@@ -360,7 +360,7 @@ describe('[3.1] Amazon Bedrock', () => {
     await assert.rejects(broken.ping(), LlmAuthenticationError);
   });
 
-  test('[3.1.4] sends a Converse request and reads its answer', async () => {
+  test('[llm-t160] sends a Converse request and reads its answer', async () => {
     const llm = await opened('chat');
     const response = await llm.chat({
       system: 'Be short.',
@@ -388,7 +388,7 @@ describe('[3.1] Amazon Bedrock', () => {
     assert.equal(await finishOf('model-odd'), 'other');
   });
 
-  test('[3.1.5] maps tools, tool choices, tool results and images', async () => {
+  test('[llm-t161] maps tools, tool choices, tool results and images', async () => {
     const llm = await opened('tools');
     const response = await llm.chat({
       messages: [
@@ -487,7 +487,7 @@ describe('[3.1] Amazon Bedrock', () => {
     );
   });
 
-  test('[3.1.6] asks for structured output with the native JSON schema format', async () => {
+  test('[llm-t162] asks for structured output with the native JSON schema format', async () => {
     const llm = await opened('output');
     const schema = { type: 'object', properties: { city: { type: 'string' } } };
     const response = await llm.chat({
@@ -503,7 +503,7 @@ describe('[3.1] Amazon Bedrock', () => {
     });
   });
 
-  test('[3.1.7] streams text, then the whole answer with its tool calls', async () => {
+  test('[llm-t163] streams text, then the whole answer with its tool calls', async () => {
     const llm = await opened('stream');
     const texts: string[] = [];
     let done: LlmChatResponse | undefined;
@@ -527,7 +527,7 @@ describe('[3.1] Amazon Bedrock', () => {
     });
   });
 
-  test('[3.1.8] embeds with Titan per text and with Cohere in batches', async () => {
+  test('[llm-t164] embeds with Titan per text and with Cohere in batches', async () => {
     const llm = await opened('embed');
     const titan = await llm.embed({ inputs: ['ab', 'abc'], dimensions: 256 });
     testMatch.same(titan, {
@@ -560,7 +560,7 @@ describe('[3.1] Amazon Bedrock', () => {
     await assert.rejects(llm.embed({ model: 'other.embed', inputs: ['a'] }), LlmRequestError);
   });
 
-  test('[3.1.9] reads LLM_BEDROCK_* and AWS_REGION; credentials need both keys', async () => {
+  test('[llm-t165] reads LLM_BEDROCK_* and AWS_REGION; credentials need both keys', async () => {
     vi.stubEnv('AWS_REGION', 'eu-central-1');
     vi.stubEnv('LLM_BEDROCK_ACCESS_KEY_ID', 'AKIDTEST');
     vi.stubEnv('LLM_BEDROCK_SECRET_ACCESS_KEY', 'secret');
@@ -584,7 +584,7 @@ describe('[3.1] Amazon Bedrock', () => {
     assert.equal((error as DeveloperError).code, 'leyyo.cloud.aws.partial-credentials');
   });
 
-  test('[3.1.10] sends documents; refuses images by URL and documents of other types', async () => {
+  test('[llm-t166] sends documents; refuses images by URL and documents of other types', async () => {
     const llm = await opened('documents');
     await llm.chat({
       messages: [
@@ -632,7 +632,7 @@ describe('[3.1] Amazon Bedrock', () => {
     );
   });
 
-  test('[3.1.11] thinking of the Anthropic models, signed reasoning back, the cache points', async () => {
+  test('[llm-t167] thinking of the Anthropic models, signed reasoning back, the cache points', async () => {
     const llm = await opened('thinking', { model: 'anthropic.claude-x' }, { maxAttempts: 3 });
     const response = await llm.chat({
       system: 'Be short.',
@@ -691,7 +691,7 @@ describe('[3.1] Amazon Bedrock', () => {
     );
   });
 
-  test('[3.1.12] a stream gives the reasoning chunks; maxRetries is maxAttempts', async () => {
+  test('[llm-t168] a stream gives the reasoning chunks; maxRetries is maxAttempts', async () => {
     const llm = await opened('thinking-stream', { model: 'anthropic.claude-x' });
     const chunks: LlmChunk[] = [];
     for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
@@ -720,7 +720,7 @@ describe('[3.1] Amazon Bedrock', () => {
     assert.equal(await retrying.native.config.maxAttempts(), 5);
   });
 
-  test('[3.1.13] sends recordings as audio blocks, inline only', async () => {
+  test('[llm-t169] sends recordings as audio blocks, inline only', async () => {
     const llm = await opened('audio');
     assert.equal(llm.hasAudioUrls, false);
     await llm.chat({
@@ -762,7 +762,7 @@ describe('[3.1] Amazon Bedrock', () => {
     );
   });
 
-  test('[3.1.14] a stream that ends without messageStop is cut, never a finished answer', async () => {
+  test('[llm-t170] a stream that ends without messageStop is cut, never a finished answer', async () => {
     const llm = await opened('cut', { model: 'cut' });
     const chunks: unknown[] = [];
     const cut = await testTool.rejectionOf(
@@ -777,7 +777,7 @@ describe('[3.1] Amazon Bedrock', () => {
     testMatch.like(cut.params, { op: 'stream', reason: 'truncated' });
   });
 
-  test('[3.1.15] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
+  test('[llm-t171] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
     const llm = await opened('stalling', {
       model: 'stall-a',
       timeoutMs: 300,
@@ -809,7 +809,7 @@ describe('[3.1] Amazon Bedrock', () => {
     });
   });
 
-  test('[3.1.16] reads the credential fields of @leyyo/cloud-aws under LLM_BEDROCK_*', () => {
+  test('[llm-t172] reads the credential fields of @leyyo/cloud-aws under LLM_BEDROCK_*', () => {
     vi.stubEnv('LLM_BEDROCK_PROFILE', 'dev');
     vi.stubEnv('LLM_BEDROCK_ROLE_ARN', 'arn:aws:iam::1:role/llm');
     vi.stubEnv('LLM_BEDROCK_ROLE_SESSION_NAME', 'llm');
@@ -823,7 +823,7 @@ describe('[3.1] Amazon Bedrock', () => {
     });
   });
 
-  test('[3.1.17] credential options that do not fit together fail at connect, before Bedrock', async () => {
+  test('[llm-t173] credential options that do not fit together fail at connect, before Bedrock', async () => {
     const llm = LlmBedrock.create('misfit')
       .configure({
         region: 'us-east-1',
@@ -838,8 +838,8 @@ describe('[3.1] Amazon Bedrock', () => {
   });
 });
 
-describe('[3.2] sealed fields', () => {
-  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[llm-t174] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmBedrockConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

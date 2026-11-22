@@ -38,7 +38,7 @@ const apiKey = env['apiKey'];
 const model = env['model'] ?? 'mistral-small-latest';
 const embeddingModel = env['embeddingModel'] ?? 'mistral-embed';
 
-describe.skipIf(apiKey === undefined)('[2] the shared suite on Mistral', () => {
+describe.skipIf(apiKey === undefined)('the shared suite on Mistral', () => {
   llmSuite(2, {
     attach: (name) => LlmMistral.create(name).configure({ model, embeddingModel, apiKey }).attach(),
   });
@@ -61,7 +61,7 @@ const completion = (message: Record<string, unknown>, finishReason: string): unk
   usage: { prompt_tokens: 7, completion_tokens: 4, total_tokens: 11 },
 });
 
-describe('[3.1] Mistral', () => {
+describe('Mistral', () => {
   let handler: TestHttpHandler = (_request, response) => {
     json(response, completion({ content: 'Hello' }, 'stop'));
   };
@@ -98,7 +98,7 @@ describe('[3.1] Mistral', () => {
     return llm;
   };
 
-  test('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+  test('[llm-t210] a server that cannot be reached is LlmUnavailableError', async () => {
     const llm = await opened('missing', 'http://127.0.0.1:1');
     assert.ok(llm.native instanceof mistral.Mistral);
     assert.equal(llm.tech, 'mistral');
@@ -109,7 +109,7 @@ describe('[3.1] Mistral', () => {
     );
   });
 
-  test('[3.1.2] maps the errors by their status and class', async () => {
+  test('[llm-t211] maps the errors by their status and class', async () => {
     const llm = await opened('errors');
     const statuses: [number, abstract new (...args: never[]) => object][] = [
       [401, LlmAuthenticationError],
@@ -133,7 +133,7 @@ describe('[3.1] Mistral', () => {
     assert.ok(llm.mapError(new InvalidRequestError('x')) instanceof LlmRequestError);
   });
 
-  test('[3.1.3] ping lists the models', async () => {
+  test('[llm-t212] ping lists the models', async () => {
     const llm = await opened('ping');
     handler = (_request, response) => {
       json(response, { object: 'list', data: [] });
@@ -142,7 +142,7 @@ describe('[3.1] Mistral', () => {
     testMatch.like(server.requests.at(-1), { method: 'GET', path: '/v1/models' });
   });
 
-  test('[3.1.4] maps the request: system, images, tool calls, tool results, options', async () => {
+  test('[llm-t213] maps the request: system, images, tool calls, tool results, options', async () => {
     const llm = await opened('request');
     handler = (_request, response) => {
       json(response, completion({ content: '{"city":"Paris"}' }, 'stop'));
@@ -245,7 +245,7 @@ describe('[3.1] Mistral', () => {
     ]);
   });
 
-  test('[3.1.5] the tool choice of a name, auto and none', async () => {
+  test('[llm-t214] the tool choice of a name, auto and none', async () => {
     const llm = await opened('choice');
     handler = (_request, response) => {
       json(response, completion({ content: 'ok' }, 'stop'));
@@ -266,7 +266,7 @@ describe('[3.1] Mistral', () => {
     assert.equal(bodyOf(server.requests.at(-1))['response_format'], undefined);
   });
 
-  test('[3.1.6] maps the answer: tool calls with string, object or no arguments, text chunks, finishes', async () => {
+  test('[llm-t215] maps the answer: tool calls with string, object or no arguments, text chunks, finishes', async () => {
     const llm = await opened('answer');
     handler = (_request, response) => {
       json(
@@ -323,7 +323,7 @@ describe('[3.1] Mistral', () => {
     }
   });
 
-  test('[3.1.7] streams text, tool calls and the usage', async () => {
+  test('[llm-t216] streams text, tool calls and the usage', async () => {
     const llm = await opened('stream');
     handler = (request, response) => {
       assert.equal(bodyOf(request)['stream'], true);
@@ -393,7 +393,7 @@ describe('[3.1] Mistral', () => {
     );
   });
 
-  test('[3.1.8] embeds texts in the order of the inputs', async () => {
+  test('[llm-t217] embeds texts in the order of the inputs', async () => {
     const llm = await opened('embed');
     handler = (_request, response) => {
       json(response, {
@@ -419,7 +419,7 @@ describe('[3.1] Mistral', () => {
     });
   });
 
-  test('[3.1.9] reads LLM_MISTRAL_*, another name its own keys', () => {
+  test('[llm-t218] reads LLM_MISTRAL_*, another name its own keys', () => {
     vi.stubEnv('LLM_MISTRAL_API_KEY', 'key-main');
     vi.stubEnv('LLM_MISTRAL_MODEL', 'mistral-large-latest');
     vi.stubEnv('LLM_MISTRAL_CODE_API_KEY', 'key-code');
@@ -435,7 +435,7 @@ describe('[3.1] Mistral', () => {
     assert.equal(code.model, 'codestral-latest');
   });
 
-  test('[3.1.10] images by URL, PDFs as document chunks, the effort and the thinking', async () => {
+  test('[llm-t219] images by URL, PDFs as document chunks, the effort and the thinking', async () => {
     const llm = await opened('documents');
     handler = (_request, response) => {
       json(
@@ -488,7 +488,7 @@ describe('[3.1] Mistral', () => {
     );
   });
 
-  test('[3.1.11] maxRetries 0 turns the retries off, more retries a failed call', async () => {
+  test('[llm-t220] maxRetries 0 turns the retries off, more retries a failed call', async () => {
     const retrying = LlmMistral.create('retrying')
       .configure({ model: 'mistral-small-latest', apiKey: 'none', baseUrl: url, maxRetries: 2 })
       .attach();
@@ -519,7 +519,7 @@ describe('[3.1] Mistral', () => {
     );
   });
 
-  test('[3.1.12] recordings as input_audio chunks, inline only', async () => {
+  test('[llm-t221] recordings as input_audio chunks, inline only', async () => {
     const llm = await opened('audio');
     handler = (_request, response) => {
       json(response, completion({ content: 'Heard' }, 'stop'));
@@ -560,7 +560,7 @@ describe('[3.1] Mistral', () => {
     assert.equal(server.requests.length, count);
   });
 
-  test('[3.1.13] tool arguments that are not a JSON object fail the answer', async () => {
+  test('[llm-t222] tool arguments that are not a JSON object fail the answer', async () => {
     const llm = await opened('bad-args');
     handler = (_request, response) => {
       json(
@@ -603,7 +603,7 @@ describe('[3.1] Mistral', () => {
     return chunks;
   };
 
-  test('[3.1.14] streamed tool calls without an index stay apart: by their id, or by their name', async () => {
+  test('[llm-t223] streamed tool calls without an index stay apart: by their id, or by their name', async () => {
     const llm = await opened('no-index');
     let pieces: string[] = [];
     handler = (_request, response) => {
@@ -654,7 +654,7 @@ describe('[3.1] Mistral', () => {
     });
   });
 
-  test('[3.1.15] a stream that ends without a finish reason is cut, never a finished answer', async () => {
+  test('[llm-t224] a stream that ends without a finish reason is cut, never a finished answer', async () => {
     const llm = await opened('cut');
     handler = (_request, response) => {
       response.setHeader('content-type', 'text/event-stream');
@@ -665,7 +665,7 @@ describe('[3.1] Mistral', () => {
     testMatch.like(cut.params, { op: 'stream', reason: 'truncated' });
   });
 
-  test('[3.1.16] a server that stalls after its headers times out; a stream the caller leaves ends its request', async () => {
+  test('[llm-t225] a server that stalls after its headers times out; a stream the caller leaves ends its request', async () => {
     const closed: string[] = [];
     handler = (request, response) => {
       const isStream = bodyOf(request)['stream'] === true;
@@ -711,8 +711,8 @@ describe('[3.1] Mistral', () => {
   });
 });
 
-describe('[3.2] sealed fields', () => {
-  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[llm-t226] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmMistralConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

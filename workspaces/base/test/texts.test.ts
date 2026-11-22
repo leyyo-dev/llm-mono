@@ -25,8 +25,8 @@ function keysOf(key: string): string[] {
   return Object.keys(texts[key] ?? {}).sort();
 }
 
-describe('[2.1] en texts', () => {
-  test('[2.1.1] every error class has a text', () => {
+describe('en texts', () => {
+  test('[llm-t155] every error class has a text', () => {
     const classes = [
       LlmAuthenticationError,
       LlmCancelledError,
@@ -41,7 +41,7 @@ describe('[2.1] en texts', () => {
     testMatch.same(keysOf('leyyo.llm.error'), classes.map((c) => c.name).sort());
   });
 
-  test('[2.1.2] every value of every literal has a text', () => {
+  test('[llm-t156] every value of every literal has a text', () => {
     testMatch.same(keysOf('leyyo.llm.LlmRole'), [...LlmRoleItems].sort());
     testMatch.same(keysOf('leyyo.llm.LlmFinish'), [...LlmFinishItems].sort());
     testMatch.same(keysOf('leyyo.llm.LlmToolMode'), [...LlmToolModeItems].sort());

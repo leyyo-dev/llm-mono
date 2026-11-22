@@ -51,8 +51,8 @@ afterEach(async () => {
   llms.$testReset();
 });
 
-describe('[2.1] chat model', () => {
-  test('[2.1.1] answers with the text, the finish reason and the usage', async () => {
+describe('chat model', () => {
+  test('[llm-t194] answers with the text, the finish reason and the usage', async () => {
     const model = new LeyyoChatModel({ llm: 'mem', maxTokens: 5, temperature: 0.5, topP: 0.9 });
     const answer = await model.invoke([
       new SystemMessage('Be short.'),
@@ -69,7 +69,7 @@ describe('[2.1] chat model', () => {
     assert.equal(prompt.topP, 0.9);
   });
 
-  test('[2.1.2] streams the text, then the usage and the finish reason', async () => {
+  test('[llm-t195] streams the text, then the usage and the finish reason', async () => {
     const model = new LeyyoChatModel({ llm, model: 'memory', stop: ['three'] });
     let whole: AIMessageChunk | undefined;
     const texts: string[] = [];
@@ -83,7 +83,7 @@ describe('[2.1] chat model', () => {
     testMatch.same(llm.native.prompts[0]?.stop, ['three']);
   });
 
-  test('[2.1.3] calls bound tools and sends their results back', async () => {
+  test('[llm-t196] calls bound tools and sends their results back', async () => {
     const model = new LeyyoChatModel({ llm: 'mem' }).bindTools([lookup], { tool_choice: 'any' });
     const human = new HumanMessage('find it');
     const call = await model.invoke([human]);
@@ -108,7 +108,7 @@ describe('[2.1] chat model', () => {
     });
   });
 
-  test('[2.1.4] takes the tool choice by name and in the shape of OpenAI', async () => {
+  test('[llm-t197] takes the tool choice by name and in the shape of OpenAI', async () => {
     const other = {
       type: 'function',
       function: { name: 'other', description: 'Other', parameters: { type: 'object' } },
@@ -126,7 +126,7 @@ describe('[2.1] chat model', () => {
     testMatch.same(none.tool_calls, []);
   });
 
-  test('[2.1.5] gives structured output, with the raw message when asked', async () => {
+  test('[llm-t198] gives structured output, with the raw message when asked', async () => {
     const schema = {
       title: 'city',
       type: 'object',
@@ -149,7 +149,7 @@ describe('[2.1] chat model', () => {
     testMatch.same(llm.native.prompts[2]?.toolChoice, { name: 'city' });
   });
 
-  test('[2.1.6] sends images and files of the blocks LangChain has', async () => {
+  test('[llm-t199] sends images and files of the blocks LangChain has', async () => {
     const chat = vi.spyOn(llm, 'chat');
     const model = new LeyyoChatModel({ llm: 'mem' });
     await model
@@ -178,7 +178,7 @@ describe('[2.1] chat model', () => {
     ]);
   });
 
-  test('[2.1.7] lets the errors of the LLM through unchanged', async () => {
+  test('[llm-t200] lets the errors of the LLM through unchanged', async () => {
     const unknown = new LeyyoChatModel({ llm: 'mem', model: 'unknown' });
     assert.ok((await testTool.rejectionOf(unknown.invoke('hi'))) instanceof LlmRequestError);
     const streamed = async (): Promise<void> => {
@@ -189,7 +189,7 @@ describe('[2.1] chat model', () => {
     assert.ok((await testTool.rejectionOf(streamed())) instanceof LlmRequestError);
   });
 
-  test('[2.1.8] refuses what a Leyyo request has no place for', async () => {
+  test('[llm-t201] refuses what a Leyyo request has no place for', async () => {
     const model = new LeyyoChatModel({ llm: 'mem' });
     assert.equal(
       await refusedOf(model.invoke([new HumanMessage('a'), new SystemMessage('late')])),
@@ -227,7 +227,7 @@ describe('[2.1] chat model', () => {
     assert.throws(() => new LeyyoChatModel().llm, DeveloperError);
   });
 
-  test('[2.1.9] gives reasoning and sends it back with its signature', async () => {
+  test('[llm-t202] gives reasoning and sends it back with its signature', async () => {
     const response: LlmChatResponse = {
       model: 'memory',
       message: {
@@ -265,7 +265,7 @@ describe('[2.1] chat model', () => {
     ]);
   });
 
-  test('[2.1.10] streams reasoning blocks, then the text, and signs the reasoning last', async () => {
+  test('[llm-t203] streams reasoning blocks, then the text, and signs the reasoning last', async () => {
     const response: LlmChatResponse = {
       model: 'memory',
       message: {
@@ -300,8 +300,8 @@ describe('[2.1] chat model', () => {
   });
 });
 
-describe('[2.4] more shapes', () => {
-  test('[2.4.1] takes system blocks, error results, Anthropic tool choices and tool_use blocks', async () => {
+describe('more shapes', () => {
+  test('[llm-t204] takes system blocks, error results, Anthropic tool choices and tool_use blocks', async () => {
     const chat = vi.spyOn(llm, 'chat');
     const model = new LeyyoChatModel();
     const named = new LeyyoChatModel({ llm: 'mem' });
@@ -344,7 +344,7 @@ describe('[2.4] more shapes', () => {
     ]);
   });
 
-  test('[2.4.2] refuses other blocks, tool choices and invalid calls', async () => {
+  test('[llm-t205] refuses other blocks, tool choices and invalid calls', async () => {
     const model = new LeyyoChatModel({ llm: 'mem' });
     assert.equal(
       await refusedOf(model.bindTools([lookup], { tool_choice: { kind: 'x' } }).invoke('hi')),
@@ -392,7 +392,7 @@ describe('[2.4] more shapes', () => {
       'a web_search tool',
     );
   });
-  test('[2.4.3] sends recordings of audio, input_audio and audio file blocks', async () => {
+  test('[llm-t206] sends recordings of audio, input_audio and audio file blocks', async () => {
     const chat = vi.spyOn(llm, 'chat');
     const model = new LeyyoChatModel({ llm: 'mem' });
     await model.invoke([
@@ -422,8 +422,8 @@ describe('[2.4] more shapes', () => {
   });
 });
 
-describe('[2.2] embeddings', () => {
-  test('[2.2.1] embeds documents and a query, with the dimensions', async () => {
+describe('embeddings', () => {
+  test('[llm-t207] embeds documents and a query, with the dimensions', async () => {
     const embeddings = new LeyyoEmbeddings({ llm: 'mem' });
     const vectors = await embeddings.embedDocuments(['red apple', 'car']);
     assert.equal(vectors.length, 2);
@@ -434,7 +434,7 @@ describe('[2.2] embeddings', () => {
     assert.equal((await short.embedQuery('a b')).length, 4);
   });
 
-  test('[2.2.2] lets the errors of the LLM through unchanged', async () => {
+  test('[llm-t208] lets the errors of the LLM through unchanged', async () => {
     const embeddings = new LeyyoEmbeddings({ llm: 'mem', model: 'unknown' });
     assert.ok((await testTool.rejectionOf(embeddings.embedQuery('x'))) instanceof LlmRequestError);
     const empty = new LeyyoEmbeddings({ llm: 'mem' });
@@ -442,8 +442,8 @@ describe('[2.2] embeddings', () => {
   });
 });
 
-describe('[2.3] cancellation', () => {
-  test('[2.3.1] the signal reaches the LLM; LangChain fails with its own abort error first', async () => {
+describe('cancellation', () => {
+  test('[llm-t209] the signal reaches the LLM; LangChain fails with its own abort error first', async () => {
     const controller = new AbortController();
     const stream = vi.spyOn(llm, 'stream');
     const model = new LeyyoChatModel({ llm: 'mem' });

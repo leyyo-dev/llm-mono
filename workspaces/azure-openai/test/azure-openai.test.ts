@@ -18,7 +18,7 @@ import { LlmOpenai, openai } from '@leyyo/llm-openai';
 const env = testTool.envOf('LLM_AZURE_OPENAI');
 
 describe.skipIf(env['endpoint'] === undefined || env['apiKey'] === undefined)(
-  '[2] the shared suite on Azure OpenAI',
+  'the shared suite on Azure OpenAI',
   () => {
     llmSuite(2, {
       attach: (name) =>
@@ -35,7 +35,7 @@ describe.skipIf(env['endpoint'] === undefined || env['apiKey'] === undefined)(
   },
 );
 
-describe('[3.1] Azure OpenAI', () => {
+describe('Azure OpenAI', () => {
   const requests: { url: string; apiKey: string | undefined }[] = [];
   let server: TestHttpServer;
   let url = '';
@@ -73,7 +73,7 @@ describe('[3.1] Azure OpenAI', () => {
     vi.unstubAllEnvs();
   });
 
-  test('[3.1.1] a model runs on the AzureOpenAI client of the OpenAI driver', async () => {
+  test('[llm-t69] a model runs on the AzureOpenAI client of the OpenAI driver', async () => {
     const llm = LlmAzureOpenai.create('azure')
       .configure({
         model: 'gpt-5-mini',
@@ -89,7 +89,7 @@ describe('[3.1] Azure OpenAI', () => {
     assert.equal(llms.get(LlmAzureOpenai, 'azure'), llm);
   });
 
-  test('[3.1.2] sends the API version, the key and the deployment of the model', async () => {
+  test('[llm-t70] sends the API version, the key and the deployment of the model', async () => {
     const llm = LlmAzureOpenai.create()
       .configure({
         model: 'chat-deployment',
@@ -108,7 +108,7 @@ describe('[3.1] Azure OpenAI', () => {
     });
   });
 
-  test('[3.1.3] reads LLM_AZURE_OPENAI_* and the keys of the AzureOpenAI client', async () => {
+  test('[llm-t71] reads LLM_AZURE_OPENAI_* and the keys of the AzureOpenAI client', async () => {
     vi.stubEnv('AZURE_OPENAI_ENDPOINT', url);
     vi.stubEnv('OPENAI_API_VERSION', '2025-04-01-preview');
     vi.stubEnv('LLM_AZURE_OPENAI_API_KEY', 'key-azure');
@@ -132,7 +132,7 @@ describe('[3.1] Azure OpenAI', () => {
     );
   });
 
-  test('[3.1.4] the client never reads the API version or the key itself', async () => {
+  test('[llm-t72] the client never reads the API version or the key itself', async () => {
     vi.stubEnv('OPENAI_API_VERSION', '2025-04-01-preview');
     vi.stubEnv('AZURE_OPENAI_API_KEY', 'key-env');
     const noVersion = LlmAzureOpenai.create('no-version')
@@ -145,7 +145,7 @@ describe('[3.1] Azure OpenAI', () => {
     await assert.rejects(noKey.connect(), LlmProviderError);
   });
 
-  test('[3.1.5] reads LLM_AZURE_OPENAI_API and _MAX_RETRIES; maxRetries reaches the client', async () => {
+  test('[llm-t73] reads LLM_AZURE_OPENAI_API and _MAX_RETRIES; maxRetries reaches the client', async () => {
     vi.stubEnv('LLM_AZURE_OPENAI_ENDPOINT', url);
     vi.stubEnv('LLM_AZURE_OPENAI_API_VERSION', '2025-04-01-preview');
     vi.stubEnv('LLM_AZURE_OPENAI_API_KEY', 'key-azure');
@@ -160,8 +160,8 @@ describe('[3.1] Azure OpenAI', () => {
   });
 });
 
-describe('[3.2] sealed fields', () => {
-  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[llm-t74] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmAzureOpenaiConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

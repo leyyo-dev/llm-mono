@@ -22,7 +22,7 @@ export interface LlmSuiteTarget {
   /** A model name the provider does not have; `leyyo-no-such-model` by default. */
   readonly unknownModel?: string;
   /**
-   * Tests the target cannot pass, by their id within the file (`'1.5'` for `[2.1.5]`), with the
+   * Tests the target cannot pass, by the key the suite gives them (`'1.5'`), with the
    * reason. They are skipped.
    */
   readonly gaps?: Readonly<Record<string, string>>;
@@ -49,8 +49,7 @@ const ASK_WEATHER = 'What is the weather in Paris now? Use the get_weather tool.
  * model, sends a few short chats and closes it at the end. The prompts ask for answers that
  * every capable model gives the same way; the checks are loose about the wording.
  */
-export function llmSuite(file: number, target: LlmSuiteTarget): void {
-  const n = String(file);
+export function llmSuite(_file: number, target: LlmSuiteTarget): void {
   const suffix = `${String(process.pid)}-${String(Date.now())}`;
   let llm: LlmBase;
 
@@ -61,7 +60,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       (target.gaps?.[id] === undefined ? vitestTest : vitestTest.skip)(title, run, TIMEOUT_MS);
     };
 
-  describe(`[${n}.1] chats`, () => {
+  describe(`chats`, () => {
     beforeAll(async () => {
       llm = target.attach(`suite-${suffix}`);
       await llm.connect();
@@ -71,11 +70,11 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       await llm.close();
     });
 
-    test('1.1')(`[${n}.1.1] ping answers`, async () => {
+    test('1.1')(`[llm-t75] ping answers`, async () => {
       await assert.doesNotReject(llm.ping());
     });
 
-    test('1.2')(`[${n}.1.2] a chat gives text, the reason it stopped and the tokens`, async () => {
+    test('1.2')(`[llm-t76] a chat gives text, the reason it stopped and the tokens`, async () => {
       const response = await llm.chat({
         system: 'You answer with one word, in lowercase, without punctuation.',
         messages: [{ role: 'user', content: 'Reply with exactly this word: pong' }],
@@ -90,7 +89,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       assert.equal(typeof response.model, 'string');
     });
 
-    test('1.3')(`[${n}.1.3] maxTokens cuts the answer with length`, async () => {
+    test('1.3')(`[llm-t77] maxTokens cuts the answer with length`, async () => {
       const response = await llm.chat({
         messages: [
           {
@@ -103,7 +102,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       assert.equal(response.finish, 'length');
     });
 
-    test('1.4')(`[${n}.1.4] a stream gives text chunks, then the whole answer`, async () => {
+    test('1.4')(`[llm-t78] a stream gives text chunks, then the whole answer`, async () => {
       const texts: string[] = [];
       let done: LlmChatResponse | undefined;
       for await (const chunk of llm.stream({
@@ -121,7 +120,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       assert.equal(done.finish, 'stop');
     });
 
-    test('1.5')(`[${n}.1.5] the model calls a tool`, async () => {
+    test('1.5')(`[llm-t79] the model calls a tool`, async () => {
       const response = await llm.chat({
         messages: [{ role: 'user', content: ASK_WEATHER }],
         tools: [WEATHER],
@@ -133,7 +132,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       assert.equal(typeof response.toolCalls[0]?.input, 'object');
     });
 
-    test('1.6')(`[${n}.1.6] run gives the tool result back and the model answers`, async () => {
+    test('1.6')(`[llm-t80] run gives the tool result back and the model answers`, async () => {
       const result = await llm.run({
         messages: [{ role: 'user', content: ASK_WEATHER }],
         tools: [{ ...WEATHER, execute: () => 'Sunny, 21 degrees Celsius' }],
@@ -148,7 +147,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       assert.ok(result.usage.inputTokens > 0);
     });
 
-    test('1.7')(`[${n}.1.7] structured output is parsed JSON of the schema`, async () => {
+    test('1.7')(`[llm-t81] structured output is parsed JSON of the schema`, async () => {
       const response = await llm.chat({
         messages: [
           {
@@ -171,7 +170,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       assert.equal(typeof output.temperature, 'number');
     });
 
-    test('1.8')(`[${n}.1.8] embeddings give one vector per input`, async (context) => {
+    test('1.8')(`[llm-t82] embeddings give one vector per input`, async (context) => {
       if (!llm.hasEmbeddings) {
         context.skip('the provider makes no embeddings');
       }
@@ -188,7 +187,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       assert.ok(cosine / (norm(a) * norm(b)) > 0.99);
     });
 
-    test('1.9')(`[${n}.1.9] an unknown model is LlmRequestError`, async () => {
+    test('1.9')(`[llm-t83] an unknown model is LlmRequestError`, async () => {
       await assert.rejects(
         llm.chat({
           model: target.unknownModel ?? 'leyyo-no-such-model',
@@ -198,7 +197,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       );
     });
 
-    test('1.10')(`[${n}.1.10] an aborted signal is LlmCancelledError`, async () => {
+    test('1.10')(`[llm-t84] an aborted signal is LlmCancelledError`, async () => {
       const controller = new AbortController();
       controller.abort();
       await assert.rejects(
@@ -208,8 +207,8 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
     });
   });
 
-  describe(`[${n}.2] lifecycle`, () => {
-    test('2.1')(`[${n}.2.1] a closed model is unavailable`, async () => {
+  describe(`lifecycle`, () => {
+    test('2.1')(`[llm-t85] a closed model is unavailable`, async () => {
       const closed = target.attach(`closed-${suffix}`);
       await closed.connect();
       await closed.close();
@@ -221,7 +220,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
     });
   });
 
-  describe(`[${n}.3] zod schemas`, () => {
+  describe(`zod schemas`, () => {
     let zodded: LlmBase;
 
     beforeAll(async () => {
@@ -233,7 +232,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       await zodded.close();
     });
 
-    test('3.1')(`[${n}.3.1] run gives a zod tool its validated arguments`, async () => {
+    test('3.1')(`[llm-t86] run gives a zod tool its validated arguments`, async () => {
       const City = z.object({ city: z.string().describe('The name of the city') });
       const cities: string[] = [];
       const tool: LlmToolHandler<z.output<typeof City>> = {
@@ -253,7 +252,7 @@ export function llmSuite(file: number, target: LlmSuiteTarget): void {
       testMatch.same(result.response.toolCalls, []);
     });
 
-    test('3.2')(`[${n}.3.2] structured output of a zod schema is validated`, async () => {
+    test('3.2')(`[llm-t87] structured output of a zod schema is validated`, async () => {
       const Weather = z.object({ city: z.string(), temperature: z.number() });
       const response = await zodded.chat({
         messages: [

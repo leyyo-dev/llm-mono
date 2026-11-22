@@ -15,7 +15,7 @@ const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =
 // mainland China); skipped otherwise.
 const env = testTool.envOf('LLM_QWEN');
 
-describe.skipIf(env['apiKey'] === undefined)('[2] the shared suite on Qwen', () => {
+describe.skipIf(env['apiKey'] === undefined)('the shared suite on Qwen', () => {
   llmSuite(2, {
     attach: (name) =>
       LlmQwen.create(name)
@@ -29,7 +29,7 @@ describe.skipIf(env['apiKey'] === undefined)('[2] the shared suite on Qwen', () 
   });
 });
 
-describe('[3.1] Qwen', () => {
+describe('Qwen', () => {
   const bodies: Record<string, unknown>[] = [];
   let server: TestHttpServer;
   let url = '';
@@ -68,7 +68,7 @@ describe('[3.1] Qwen', () => {
     vi.unstubAllEnvs();
   });
 
-  test('[3.1.1] sends max_tokens and asks for a JSON object with the schema in the system prompt', async () => {
+  test('[llm-t267] sends max_tokens and asks for a JSON object with the schema in the system prompt', async () => {
     const llm = LlmQwen.create('local')
       .configure({ model: 'qwen-plus', apiKey: 'none', baseUrl: url })
       .attach();
@@ -93,7 +93,7 @@ describe('[3.1] Qwen', () => {
     assert.equal(llm.tech, 'qwen');
   });
 
-  test('[3.1.2] the region picks the address; a server that cannot be reached is unavailable', async () => {
+  test('[llm-t268] the region picks the address; a server that cannot be reached is unavailable', async () => {
     const china = LlmQwen.create('china')
       .configure({ model: 'qwen-plus', apiKey: 'x', region: 'china' })
       .attach();
@@ -110,7 +110,7 @@ describe('[3.1] Qwen', () => {
     );
   });
 
-  test('[3.1.3] reads LLM_QWEN_* with its region, never the keys of OpenAI', async () => {
+  test('[llm-t269] reads LLM_QWEN_* with its region, never the keys of OpenAI', async () => {
     vi.stubEnv('LLM_QWEN_API_KEY', 'sk-qwen');
     vi.stubEnv('LLM_QWEN_REGION', 'china');
     vi.stubEnv('LLM_QWEN_MODEL', 'qwen-max');
@@ -129,7 +129,7 @@ describe('[3.1] Qwen', () => {
     assert.equal(llm.native.baseURL, 'https://dashscope.aliyuncs.com/compatible-mode/v1');
   });
 
-  test('[3.1.4] reasoning is DashScope thinking with a budget; files and the Responses API are refused', async () => {
+  test('[llm-t270] reasoning is DashScope thinking with a budget; files and the Responses API are refused', async () => {
     const llm = LlmQwen.create('thinking')
       .configure({ model: 'qwen-plus', apiKey: 'none', baseUrl: url })
       .attach();
@@ -156,7 +156,7 @@ describe('[3.1] Qwen', () => {
     await assert.rejects(responses.connect(), DeveloperError);
   });
 
-  test('[3.1.5] recordings go as input_audio, inline as a data URL or by their address', async () => {
+  test('[llm-t271] recordings go as input_audio, inline as a data URL or by their address', async () => {
     const llm = LlmQwen.create('omni')
       .configure({ model: 'qwen-omni-turbo', apiKey: 'none', baseUrl: url })
       .attach();
@@ -192,8 +192,8 @@ describe('[3.1] Qwen', () => {
   });
 });
 
-describe('[3.2] sealed fields', () => {
-  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[llm-t272] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmQwenConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

@@ -52,7 +52,7 @@ const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =
 const env = testTool.envOf('LLM_OPENAI');
 
 describe.skipIf(env['apiKey'] === undefined && env['baseUrl'] === undefined)(
-  '[2] the shared suite on OpenAI',
+  'the shared suite on OpenAI',
   () => {
     llmSuite(2, {
       attach: (name) =>
@@ -68,7 +68,7 @@ describe.skipIf(env['apiKey'] === undefined && env['baseUrl'] === undefined)(
   },
 );
 
-describe('[3.1] OpenAI', () => {
+describe('OpenAI', () => {
   afterEach(() => {
     llms.$testReset();
     config.$testReset();
@@ -83,7 +83,7 @@ describe('[3.1] OpenAI', () => {
       .native({ maxRetries: 0 })
       .attach();
 
-  test('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+  test('[llm-t242] a server that cannot be reached is LlmUnavailableError', async () => {
     const llm = attached('missing');
     await llm.connect();
     assert.equal(llm.isConnected, true);
@@ -94,7 +94,7 @@ describe('[3.1] OpenAI', () => {
     );
   });
 
-  test('[3.1.2] maps the API errors by their status', () => {
+  test('[llm-t243] maps the API errors by their status', () => {
     const llm = attached('errors');
     const of = (status: number): unknown =>
       llm.mapError(
@@ -109,7 +109,7 @@ describe('[3.1] OpenAI', () => {
     assert.ok(of(503) instanceof LlmUnavailableError);
   });
 
-  test('[3.1.4] the main connection reads LLM_OPENAI_*, another name its own keys', async () => {
+  test('[llm-t244] the main connection reads LLM_OPENAI_*, another name its own keys', async () => {
     vi.stubEnv('LLM_OPENAI_API_KEY', 'sk-main');
     vi.stubEnv('LLM_OPENAI_MODEL', 'gpt-main');
     vi.stubEnv('LLM_OPENAI_MAX_TOKENS', '300');
@@ -135,7 +135,7 @@ describe('[3.1] OpenAI', () => {
     assert.equal(main.native.baseURL, 'http://main.local/v1');
   });
 
-  test('[3.1.5] the client reads no environment variable; the options win over .native()', async () => {
+  test('[llm-t245] the client reads no environment variable; the options win over .native()', async () => {
     vi.stubEnv('OPENAI_API_KEY', 'sk-env');
     vi.stubEnv('OPENAI_BASE_URL', 'http://env.local/v1');
     vi.stubEnv('OPENAI_ORG_ID', 'org-env');
@@ -173,7 +173,7 @@ describe('[3.1] OpenAI', () => {
     );
   });
 
-  test('[3.1.6] a hook gets the API key as a digest, never the key', async () => {
+  test('[llm-t246] a hook gets the API key as a digest, never the key', async () => {
     const opened: SourceOpened[] = [];
     llms.hook({ opened: (e) => void opened.push(e) });
     const llm = LlmOpenai.create('hooked').configure({ model: 'm', apiKey: 'sk-secret' }).attach();
@@ -186,7 +186,7 @@ describe('[3.1] OpenAI', () => {
   });
 });
 
-describe('[3.2] the Chat Completions API', () => {
+describe('the Chat Completions API', () => {
   /** What the fake server answers next, by path; a function gets the request body. */
   const answers = new Map<string, (body: Record<string, unknown>) => string>();
   const bodies: Record<string, unknown>[] = [];
@@ -235,7 +235,7 @@ describe('[3.2] the Chat Completions API', () => {
       usage: { prompt_tokens: 7, completion_tokens: 2, total_tokens: 9 },
     });
 
-  test('[3.2.1] sends the system prompt, the messages, the tools and the options', async () => {
+  test('[llm-t247] sends the system prompt, the messages, the tools and the options', async () => {
     const llm = await opened();
     answers.set('/chat/completions', () =>
       completion(
@@ -329,7 +329,7 @@ describe('[3.2] the Chat Completions API', () => {
     });
   });
 
-  test('[3.2.2] asks for structured output with a strict JSON schema', async () => {
+  test('[llm-t248] asks for structured output with a strict JSON schema', async () => {
     const llm = await opened();
     answers.set('/chat/completions', () => completion({ content: '{"a":1}' }, 'stop'));
     const schema = {
@@ -357,7 +357,7 @@ describe('[3.2] the Chat Completions API', () => {
     assert.equal((await llm.chat({ messages: [{ role: 'user', content: 'A?' }] })).finish, 'other');
   });
 
-  test('[3.2.3] streams text and tool calls in pieces, with the usage of the last chunk', async () => {
+  test('[llm-t249] streams text and tool calls in pieces, with the usage of the last chunk', async () => {
     const llm = await opened();
     const chunk = (choices: unknown[], extra: Record<string, unknown> = {}): string =>
       `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'gpt-x-2026', choices, ...extra })}\n\n`;
@@ -415,7 +415,7 @@ describe('[3.2] the Chat Completions API', () => {
     testMatch.like(bodies.at(-1), { stream: true, stream_options: { include_usage: true } });
   });
 
-  test('[3.2.4] embeds in parts of the provider, in the order of the inputs', async () => {
+  test('[llm-t250] embeds in parts of the provider, in the order of the inputs', async () => {
     const llm = await opened();
     answers.set('/embeddings', (body) => {
       const input = body['input'] as string[];
@@ -447,7 +447,7 @@ describe('[3.2] the Chat Completions API', () => {
     });
   });
 
-  test('[3.2.5] sends images by URL, PDFs and the effort; reads reasoning and the token details', async () => {
+  test('[llm-t251] sends images by URL, PDFs and the effort; reads reasoning and the token details', async () => {
     const llm = await opened();
     answers.set('/chat/completions', () =>
       JSON.stringify({
@@ -525,7 +525,7 @@ describe('[3.2] the Chat Completions API', () => {
     );
   });
 
-  test('[3.2.6] maxRetries reaches the client; built-in tools need the Responses API', async () => {
+  test('[llm-t252] maxRetries reaches the client; built-in tools need the Responses API', async () => {
     const llm = LlmOpenai.create('retries')
       .configure({ model: 'gpt-x', apiKey: 'none', baseUrl: url, maxRetries: 0 })
       .native({ maxRetries: 5 })
@@ -576,7 +576,7 @@ describe('[3.2] the Chat Completions API', () => {
     ...extra,
   });
 
-  test('[3.2.7] the Responses API: instructions, input items, built-in tools and the answer', async () => {
+  test('[llm-t253] the Responses API: instructions, input items, built-in tools and the answer', async () => {
     const llm = await responding();
     assert.equal(llm.hasFileUrls, true);
     answers.set('/responses', () =>
@@ -694,7 +694,7 @@ describe('[3.2] the Chat Completions API', () => {
     );
   });
 
-  test('[3.2.8] the Responses API streams the reasoning summary and the text', async () => {
+  test('[llm-t254] the Responses API streams the reasoning summary and the text', async () => {
     const llm = await responding();
     const event = (type: string, extra: Record<string, unknown>): string =>
       `event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: 0, ...extra })}\n\n`;
@@ -748,7 +748,7 @@ describe('[3.2] the Chat Completions API', () => {
     testMatch.like(bodies.at(-1), { stream: true });
   });
 
-  test('[3.2.9] sends wav and mp3 recordings as input_audio; the Responses API takes none', async () => {
+  test('[llm-t255] sends wav and mp3 recordings as input_audio; the Responses API takes none', async () => {
     const llm = await opened();
     testMatch.same(llm.audioTypes, [
       'audio/wav',
@@ -803,7 +803,7 @@ describe('[3.2] the Chat Completions API', () => {
     assert.equal(bodies.length, count);
   });
 
-  test('[3.2.10] computer use: the tool, its calls as typed tool calls, the screenshot back', async () => {
+  test('[llm-t256] computer use: the tool, its calls as typed tool calls, the screenshot back', async () => {
     const options = {
       model: 'computer-use-preview',
       apiKey: 'none',
@@ -987,7 +987,7 @@ describe('[3.2] the Chat Completions API', () => {
     });
   });
 
-  test('[3.2.11] computer use needs the Responses API and a valid display', async () => {
+  test('[llm-t257] computer use needs the Responses API and a valid display', async () => {
     const make = (name: string, options: Record<string, unknown>): LlmOpenai =>
       LlmOpenai.create(name)
         .configure({ model: 'computer-use-preview', apiKey: 'none', baseUrl: url, ...options })
@@ -1011,8 +1011,8 @@ describe('[3.2] the Chat Completions API', () => {
   });
 });
 
-describe('[3.3] en texts', () => {
-  test('[3.3.1] every value of every literal has a text', () => {
+describe('en texts', () => {
+  test('[llm-t258] every value of every literal has a text', () => {
     const texts = en as Record<string, Record<string, string> | undefined>;
     testMatch.same(
       Object.keys(texts['leyyo.llm.openai.OpenaiApi'] ?? {}).sort(),
@@ -1020,7 +1020,7 @@ describe('[3.3] en texts', () => {
     );
   });
 
-  test('[3.3.2] every computer environment has a text', () => {
+  test('[llm-t259] every computer environment has a text', () => {
     const texts = en as Record<string, Record<string, string> | undefined>;
     testMatch.same(
       Object.keys(texts['leyyo.llm.openai.OpenaiComputerEnvironment'] ?? {}).sort(),
@@ -1029,7 +1029,7 @@ describe('[3.3] en texts', () => {
   });
 });
 
-describe('[3.4] refusals, strict schemas and errors', () => {
+describe('refusals, strict schemas and errors', () => {
   const answers = new Map<string, () => string>();
   const bodies: Record<string, unknown>[] = [];
   let server: TestHttpServer;
@@ -1093,7 +1093,7 @@ describe('[3.4] refusals, strict schemas and errors', () => {
   });
   const ASK = { messages: [{ role: 'user' as const, content: 'A?' }] };
 
-  test('[3.4.1] a refusal of structured output is the text, content-filter and no output', async () => {
+  test('[llm-t260] a refusal of structured output is the text, content-filter and no output', async () => {
     const llm = await opened();
     answers.set('/chat/completions', () =>
       completion({ content: null, refusal: 'I cannot help' }, 'stop'),
@@ -1125,7 +1125,7 @@ describe('[3.4] refusals, strict schemas and errors', () => {
     });
   });
 
-  test('[3.4.2] strict only for a schema strict mode takes', async () => {
+  test('[llm-t261] strict only for a schema strict mode takes', async () => {
     const llm = await opened();
     answers.set('/chat/completions', () => completion({ content: '{"a":1}' }, 'stop'));
     const strictOf = async (schema: Record<string, unknown>): Promise<unknown> => {
@@ -1166,7 +1166,7 @@ describe('[3.4] refusals, strict schemas and errors', () => {
     testMatch.like(bodies.at(-1)?.['text'], { format: { strict: false } });
   });
 
-  test('[3.4.3] errors of a stream without a status by their type; bad arguments fail', async () => {
+  test('[llm-t262] errors of a stream without a status by their type; bad arguments fail', async () => {
     const llm = await opened();
     const seen: unknown[] = [];
     const streamed = async (): Promise<unknown> => {
@@ -1210,7 +1210,7 @@ describe('[3.4] refusals, strict schemas and errors', () => {
     assert.ok(llm.mapError(new openai.APIConnectionTimeoutError()) instanceof LlmTimeoutError);
   });
 
-  test('[3.4.4] a stream that ends without its finish reason is cut, never a finished answer', async () => {
+  test('[llm-t263] a stream that ends without its finish reason is cut, never a finished answer', async () => {
     const llm = await opened();
     // A proxy closed the body halfway: no finish reason, no [DONE].
     answers.set(
@@ -1230,7 +1230,7 @@ describe('[3.4] refusals, strict schemas and errors', () => {
     testMatch.like((cutResponse as LlmProviderError).params, { reason: 'truncated' });
   });
 
-  test('[3.4.5] tool calls: a new id at the same index is a new call; a name sent again is not doubled', async () => {
+  test('[llm-t264] tool calls: a new id at the same index is a new call; a name sent again is not doubled', async () => {
     const llm = await opened();
     const call = (id: string | undefined, name: string | undefined, args: string): unknown =>
       chunk({
@@ -1277,7 +1277,7 @@ describe('[3.4] refusals, strict schemas and errors', () => {
     });
   });
 
-  test('[3.4.6] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
+  test('[llm-t265] a server that stalls after its headers times out and sees the request closed; so does a stream the caller leaves', async () => {
     const closed: string[] = [];
     const stalling = await testKit.httpServer((request, response) => {
       const isStream = bodyOf(request)['stream'] === true;
@@ -1337,8 +1337,8 @@ describe('[3.4] refusals, strict schemas and errors', () => {
   });
 });
 
-describe('[3.5] sealed fields', () => {
-  test('[3.5.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[llm-t266] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmOpenaiConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

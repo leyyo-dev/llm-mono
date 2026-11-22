@@ -31,14 +31,14 @@ const url = env['baseUrl'];
 const model = env['model'] ?? 'qwen2.5:1.5b';
 const embeddingModel = env['embeddingModel'] ?? 'all-minilm';
 
-describe.skipIf(url === undefined)('[2] the shared suite on Ollama', () => {
+describe.skipIf(url === undefined)('the shared suite on Ollama', () => {
   llmSuite(2, {
     attach: (name) =>
       LlmOllama.create(name).configure({ model, embeddingModel, baseUrl: url }).attach(),
   });
 });
 
-describe('[3.1] Ollama', () => {
+describe('Ollama', () => {
   const closed: string[] = [];
   let server: TestHttpServer;
   let host = '';
@@ -157,7 +157,7 @@ describe('[3.1] Ollama', () => {
     return llm;
   };
 
-  test('[3.1.1] a server that cannot be reached is LlmUnavailableError', async () => {
+  test('[llm-t227] a server that cannot be reached is LlmUnavailableError', async () => {
     const llm = LlmOllama.create('down')
       .configure({ model: 'qwen', baseUrl: 'http://127.0.0.1:1' })
       .attach();
@@ -171,7 +171,7 @@ describe('[3.1] Ollama', () => {
     );
   });
 
-  test('[3.1.2] maps the response errors by their status, and network errors', async () => {
+  test('[llm-t228] maps the response errors by their status, and network errors', async () => {
     const llm = await opened('errors');
     const of = (status: number): unknown =>
       llm.mapError(Object.assign(new Error('x'), { name: 'ResponseError', status_code: status }));
@@ -200,7 +200,7 @@ describe('[3.1] Ollama', () => {
     );
   });
 
-  test('[3.1.3] sends the messages, options, schema and forced tools; reads the answer', async () => {
+  test('[llm-t229] sends the messages, options, schema and forced tools; reads the answer', async () => {
     const llm = await opened('request');
     await llm.ping();
     assert.equal(server.requests.at(-1)?.url, '/api/tags');
@@ -278,7 +278,7 @@ describe('[3.1] Ollama', () => {
     ]);
   });
 
-  test('[3.1.4] none sends no tools, a named tool only that one; calls get ids', async () => {
+  test('[llm-t230] none sends no tools, a named tool only that one; calls get ids', async () => {
     const llm = await opened('choice');
     const tools = [
       { name: 'get_weather', description: 'The weather' },
@@ -314,7 +314,7 @@ describe('[3.1] Ollama', () => {
     ]);
   });
 
-  test('[3.1.5] a stream gives the text pieces, then the answer', async () => {
+  test('[llm-t231] a stream gives the text pieces, then the answer', async () => {
     const llm = await opened('stream');
     const texts: string[] = [];
     let done: LlmChatResponse | undefined;
@@ -332,7 +332,7 @@ describe('[3.1] Ollama', () => {
     testMatch.same(done.usage, { inputTokens: 7, outputTokens: 4 });
   });
 
-  test('[3.1.6] embeds the texts in one request', async () => {
+  test('[llm-t232] embeds the texts in one request', async () => {
     const llm = await opened('embed');
     const response = await llm.embed({ inputs: ['a', 'b'], dimensions: 2 });
     testMatch.like(server.requests.at(-1), {
@@ -349,7 +349,7 @@ describe('[3.1] Ollama', () => {
     });
   });
 
-  test('[3.1.7] a cancelled call closes its own request only', async () => {
+  test('[llm-t233] a cancelled call closes its own request only', async () => {
     const llm = await opened('abort', 'slow');
     const before = server.requests.length;
     const controller = new AbortController();
@@ -369,7 +369,7 @@ describe('[3.1] Ollama', () => {
     });
   });
 
-  test('[3.1.8] a cancelled stream closes its request; close aborts the streams', async () => {
+  test('[llm-t234] a cancelled stream closes its request; close aborts the streams', async () => {
     const llm = await opened('streams', 'slow');
     const before = server.requests.length;
     const controller = new AbortController();
@@ -390,7 +390,7 @@ describe('[3.1] Ollama', () => {
     assert.equal(llm.isConnected, false);
   });
 
-  test('[3.1.9] reads LLM_OLLAMA_*; the API key joins the headers of .native()', async () => {
+  test('[llm-t235] reads LLM_OLLAMA_*; the API key joins the headers of .native()', async () => {
     vi.stubEnv('LLM_OLLAMA_BASE_URL', host);
     vi.stubEnv('LLM_OLLAMA_API_KEY', 'key-own');
     vi.stubEnv('LLM_OLLAMA_MODEL', 'qwen');
@@ -414,7 +414,7 @@ describe('[3.1] Ollama', () => {
     assert.equal(server.requests.at(-1)?.url, '/api/chat');
   });
 
-  test('[3.1.10] reasoning is think; the thinking comes back as reasoning', async () => {
+  test('[llm-t236] reasoning is think; the thinking comes back as reasoning', async () => {
     const llm = await opened('thinking', 'thinker');
     const response = await llm.chat({
       messages: [{ role: 'user', content: 'Hi' }],
@@ -452,7 +452,7 @@ describe('[3.1] Ollama', () => {
     );
   });
 
-  test('[3.1.11] the library has no retries: maxRetries above 0 stops connect', async () => {
+  test('[llm-t237] the library has no retries: maxRetries above 0 stops connect', async () => {
     const llm = LlmOllama.create('retries')
       .configure({ model: 'qwen', baseUrl: host, maxRetries: 2 })
       .attach();
@@ -464,7 +464,7 @@ describe('[3.1] Ollama', () => {
     assert.equal(none.isConnected, true);
   });
 
-  test('[3.1.12] audio is refused before a call', async () => {
+  test('[llm-t238] audio is refused before a call', async () => {
     const llm = await opened('audio');
     testMatch.same(llm.audioTypes, []);
     const count = server.requests.length;
@@ -479,7 +479,7 @@ describe('[3.1] Ollama', () => {
     assert.equal(server.requests.length, count);
   });
 
-  test('[3.1.13] tool arguments that are not an object fail the answer', async () => {
+  test('[llm-t239] tool arguments that are not an object fail the answer', async () => {
     const llm = await opened('bad-args');
     await assert.rejects(
       llm.chat({
@@ -491,7 +491,7 @@ describe('[3.1] Ollama', () => {
     );
   });
 
-  test('[3.1.14] a stream cut before its done message fails; a stalling server times out and sees its requests closed', async () => {
+  test('[llm-t240] a stream cut before its done message fails; a stalling server times out and sees its requests closed', async () => {
     const ended: string[] = [];
     const piece = (content: string): string =>
       JSON.stringify({
@@ -561,8 +561,8 @@ describe('[3.1] Ollama', () => {
   });
 });
 
-describe('[3.2] sealed fields', () => {
-  test('[3.2.1] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
+describe('sealed fields', () => {
+  test('[llm-t241] the connection fields are sealed, so a change while running never touches them; tuning fields stay open', () => {
     const sealed = registry
       .decoratorsOf(LlmOllamaConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)

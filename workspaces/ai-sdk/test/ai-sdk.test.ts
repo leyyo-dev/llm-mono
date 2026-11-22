@@ -94,8 +94,8 @@ afterEach(async () => {
   llms.$testReset();
 });
 
-describe('[2.1] language model', () => {
-  test('[2.1.1] generates text with the system prompt, the finish reason and the usage', async () => {
+describe('language model', () => {
+  test('[llm-t29] generates text with the system prompt, the finish reason and the usage', async () => {
     const result = await generateText({
       model: new LeyyoLanguageModel({ llm: 'mem' }),
       instructions: 'Be short.',
@@ -116,7 +116,7 @@ describe('[2.1] language model', () => {
     assert.equal(prompt.topP, 0.9);
   });
 
-  test('[2.1.2] streams the text as it comes, then the finish reason and the usage', async () => {
+  test('[llm-t30] streams the text as it comes, then the finish reason and the usage', async () => {
     const result = streamText({
       model: new LeyyoLanguageModel({ llm, model: 'memory' }),
       prompt: 'one two three',
@@ -132,7 +132,7 @@ describe('[2.1] language model', () => {
     testMatch.same(llm.native.prompts[0]?.stop, ['three']);
   });
 
-  test('[2.1.3] runs the tools of the AI SDK and sends their results back', async () => {
+  test('[llm-t31] runs the tools of the AI SDK and sends their results back', async () => {
     const result = await generateText({
       model: new LeyyoLanguageModel({ llm: 'mem' }),
       prompt: 'call lookup please',
@@ -167,7 +167,7 @@ describe('[2.1] language model', () => {
     });
   });
 
-  test('[2.1.4] forces a tool by its name and streams the call', async () => {
+  test('[llm-t32] forces a tool by its name and streams the call', async () => {
     const tools = {
       first: tool({
         description: 'First',
@@ -198,7 +198,7 @@ describe('[2.1] language model', () => {
     testMatch.same(llm.native.prompts[0]?.toolChoice, { name: 'second' });
   });
 
-  test('[2.1.5] gives structured output through the JSON response format', async () => {
+  test('[llm-t33] gives structured output through the JSON response format', async () => {
     const result = await generateText({
       model: new LeyyoLanguageModel({ llm: 'mem' }),
       prompt: 'a city',
@@ -215,7 +215,7 @@ describe('[2.1] language model', () => {
     assert.equal(llm.native.prompts[0]?.output?.name, 'city');
   });
 
-  test('[2.1.6] sends images inline and the messages of a chat', async () => {
+  test('[llm-t34] sends images inline and the messages of a chat', async () => {
     await generateText({
       model: new LeyyoLanguageModel({ llm: 'mem' }),
       messages: [
@@ -243,7 +243,7 @@ describe('[2.1] language model', () => {
     ]);
   });
 
-  test('[2.1.7] lets the errors of the LLM through unchanged', async () => {
+  test('[llm-t35] lets the errors of the LLM through unchanged', async () => {
     const error = await testTool.rejectionOf(
       generateText({
         model: new LeyyoLanguageModel({ llm: 'mem', model: 'unknown' }),
@@ -264,7 +264,7 @@ describe('[2.1] language model', () => {
     assert.ok(cancelled instanceof LlmCancelledError);
   });
 
-  test('[2.1.8] refuses what a Leyyo request has no place for', async () => {
+  test('[llm-t36] refuses what a Leyyo request has no place for', async () => {
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
     const refused = async (call: Promise<unknown>): Promise<string> => {
@@ -339,7 +339,7 @@ describe('[2.1] language model', () => {
     );
   });
 
-  test('[2.1.9] fails the stream call before the first piece, and later as an error part', async () => {
+  test('[llm-t37] fails the stream call before the first piece, and later as an error part', async () => {
     const model = new LeyyoLanguageModel({ llm: 'mem', model: 'unknown' });
     const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
     const error = await testTool.rejectionOf(model.doStream({ prompt: [user] }));
@@ -373,13 +373,13 @@ describe('[2.1] language model', () => {
     assert.ok(last.error instanceof LlmCancelledError);
   });
 
-  test('[2.1.10] takes the model of the LLM, and the LLM main when none is given', () => {
+  test('[llm-t38] takes the model of the LLM, and the LLM main when none is given', () => {
     assert.equal(new LeyyoLanguageModel({ llm: 'mem' }).modelId, 'memory');
     assert.equal(new LeyyoLanguageModel({ llm, model: 'other' }).modelId, 'other');
     assert.throws(() => new LeyyoLanguageModel().llm, DeveloperError);
   });
 
-  test('[2.1.11] cancelling a stream aborts its request at once, also while a piece is pending', async () => {
+  test('[llm-t39] cancelling a stream aborts its request at once, also while a piece is pending', async () => {
     const stalling = StallingLlm.stalling('stalling').configure({ model: 'memory' }).attach();
     await stalling.connect();
     const model = new LeyyoLanguageModel({ llm: 'stalling' });
@@ -405,7 +405,7 @@ describe('[2.1] language model', () => {
     await stalling.close();
   });
 
-  test('[2.1.12] a stream dropped unread aborts its request once it is collected', async () => {
+  test('[llm-t40] a stream dropped unread aborts its request once it is collected', async () => {
     const gc = gcOf();
     const stalling = StallingLlm.stalling('dropped').configure({ model: 'memory' }).attach();
     await stalling.connect();
@@ -428,8 +428,8 @@ describe('[2.1] language model', () => {
   });
 });
 
-describe('[2.4] files and reasoning', () => {
-  test('[2.4.1] sends files inline and by URL, and texts as files', async () => {
+describe('files and reasoning', () => {
+  test('[llm-t41] sends files inline and by URL, and texts as files', async () => {
     const chat = vi.spyOn(llm, 'chat');
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     await model
@@ -465,7 +465,7 @@ describe('[2.4] files and reasoning', () => {
     ]);
   });
 
-  test('[2.4.2] sends reasoning back with its signature', async () => {
+  test('[llm-t42] sends reasoning back with its signature', async () => {
     const chat = vi.spyOn(llm, 'chat');
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     await model
@@ -494,7 +494,7 @@ describe('[2.4] files and reasoning', () => {
       signature: 'sig',
     });
   });
-  test('[2.4.3] gives reasoning with its signature, the usage of the cache and the effort', async () => {
+  test('[llm-t43] gives reasoning with its signature, the usage of the cache and the effort', async () => {
     const response: LlmChatResponse = {
       model: 'memory',
       message: {
@@ -532,7 +532,7 @@ describe('[2.4] files and reasoning', () => {
     assert.equal(chat.mock.calls[1]?.[0].reasoning, undefined);
   });
 
-  test('[2.4.4] streams reasoning, then the text, and ends the reasoning with its signature', async () => {
+  test('[llm-t44] streams reasoning, then the text, and ends the reasoning with its signature', async () => {
     const response: LlmChatResponse = {
       model: 'memory',
       message: {
@@ -571,7 +571,7 @@ describe('[2.4] files and reasoning', () => {
       providerMetadata: { leyyo: { signature: 'sig' } },
     });
   });
-  test('[2.4.5] sends file parts of an audio type as recordings; a driver without them refuses', async () => {
+  test('[llm-t45] sends file parts of an audio type as recordings; a driver without them refuses', async () => {
     const chat = vi.spyOn(llm, 'chat');
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     const prompt: LanguageModelV4Message[] = [
@@ -610,8 +610,8 @@ describe('[2.4] files and reasoning', () => {
   });
 });
 
-describe('[2.5] tool results and settings', () => {
-  test('[2.5.1] sends every kind of tool result as text', async () => {
+describe('tool results and settings', () => {
+  test('[llm-t46] sends every kind of tool result as text', async () => {
     const chat = vi.spyOn(llm, 'chat');
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     const result = (id: string, output: LanguageModelV4ToolResultOutput) => ({
@@ -669,7 +669,7 @@ describe('[2.5] tool results and settings', () => {
     ]);
   });
 
-  test('[2.5.2] refuses tools, outputs and parts it cannot send', async () => {
+  test('[llm-t47] refuses tools, outputs and parts it cannot send', async () => {
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
     const refused = async (call: Promise<unknown>): Promise<string> => {
@@ -780,8 +780,8 @@ describe('[2.5] tool results and settings', () => {
   });
 });
 
-describe('[2.2] embedding model', () => {
-  test('[2.2.1] embeds one value and many, with the tokens', async () => {
+describe('embedding model', () => {
+  test('[llm-t48] embeds one value and many, with the tokens', async () => {
     const model = new LeyyoEmbeddingModel({ llm: 'mem' });
     const one = await embed({ model, value: 'red apple' });
     assert.equal(one.embedding.length, 8);
@@ -792,7 +792,7 @@ describe('[2.2] embedding model', () => {
     assert.equal(model.modelId, 'memory-embed');
   });
 
-  test('[2.2.2] passes the dimensions and the errors of the LLM', async () => {
+  test('[llm-t49] passes the dimensions and the errors of the LLM', async () => {
     const model = new LeyyoEmbeddingModel({ llm, model: 'memory-embed' });
     const result = await model.doEmbed({ values: ['a b'], dimensions: 4 });
     assert.equal(result.embeddings[0]?.length, 4);
@@ -806,8 +806,8 @@ describe('[2.2] embedding model', () => {
   });
 });
 
-describe('[2.3] provider', () => {
-  test('[2.3.1] gives the language and embedding models of the LLM, and no image models', async () => {
+describe('provider', () => {
+  test('[llm-t50] gives the language and embedding models of the LLM, and no image models', async () => {
     assert.throws(() => new LeyyoProvider().languageModel('').modelId, DeveloperError);
     assert.equal(new LeyyoProvider().embeddingModel('x').modelId, 'x');
     const provider = new LeyyoProvider({ llm: 'mem' });

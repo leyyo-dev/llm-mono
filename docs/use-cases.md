@@ -54,6 +54,8 @@ extend `LlmOpenai`, but each has its own config (`LLM_QWEN_*`, `LLM_AZURE_OPENAI
 are other providers with other keys. Agent frameworks, prompt templates, conversation memory and
 retrieval stay out; vectors go to leyyo/vector-mono.
 
+**llm-u18**
+
 ## Named connections with DI, lifecycle and config (2026-11-08)
 
 **Situation.** A service has a cheap model for summaries and a strong one for answers, maybe on two
@@ -95,6 +97,8 @@ class ReportService {
   and the fields that say where and as whom a call goes (keys, endpoints) are sealed while
   running.
 - `llms.hook(...)` tells hooks when a connection opened or closed, the API keys as digests.
+
+**llm-u19**
 
 ## One set of errors and timeouts that always end (2026-11-15)
 
@@ -139,6 +143,8 @@ its own, so the base races every call and aborts its signal. The limits are gene
 tuning: they only stop waiting forever. A timeout never marks an optional connection down; one
 slow call says nothing of the provider.
 
+**llm-u20**
+
 ## A tool loop with checked arguments (2026-11-13)
 
 **Situation.** The model calls `get_weather`, the code runs it, sends the result back, and the model
@@ -179,6 +185,8 @@ const { response, steps, usage } = await chat.run({ messages, tools: [weather] }
 - The same zod schema validates structured output (`output: { schema }`); a misfit is
   `LlmOutputError` with the `ValidationError` as its cause.
 
+**llm-u21**
+
 ## Refused, never dropped (2026-11-13)
 
 **Situation.** An application sends an image by URL, a PDF or a recording to a model, or asks for
@@ -208,6 +216,8 @@ if (llm.audioTypes.includes('audio/wav')) {
 - Images, files and recordings are message parts of the base; each driver maps them to its
   provider (OpenAI `input_audio`, Gemini `inlineData`, Bedrock `audio` blocks, ...).
 
+**llm-u22**
+
 ## Cost, metrics and health per connection (2026-11-13)
 
 **Situation.** Finance asks what the summaries cost last month, per model. Operations want to know
@@ -233,6 +243,8 @@ LlmOpenai.create('summary')
 - Labels never hold a prompt, an answer or a tool argument.
 - `ping` checks the provider and the credentials with a cheap call (listing the models), never a
   chat.
+
+**llm-u23**
 
 ## A memory model and a shared suite (2026-11-08)
 
@@ -266,6 +278,8 @@ assert.equal(llm.native.prompts.length, 1);
 - The suites against the real providers (OpenAI, Qwen, Anthropic, Google, Mistral, Bedrock, Azure
   OpenAI) are written but not yet run on accounts (todo [1], `acc`).
 
+**llm-u24**
+
 ## Bridges to LangChain and the Vercel AI SDK (2026-11-13)
 
 **Situation.** A team wants LangChain's retrievers or the AI SDK's `streamText` and UI helpers, but
@@ -293,6 +307,8 @@ const registry = createProviderRegistry({ leyyo: new LeyyoProvider({ llm: 'summa
 - One place for keys, timeouts, prices, health and metrics, whichever framework calls.
 - What an adapter cannot map is refused with a `DeveloperError`, not dropped.
 
+**llm-u25**
+
 ## Computer use of OpenAI (2026-11-14)
 
 **Situation.** An agent should click through a web page: the model asks for actions, the
@@ -313,6 +329,8 @@ computer call, and the application drives the computer.
 - The reasoning items keep their ids and go back in the order the API needs.
 - The driver stays light; nothing of a browser is installed with it.
 
+**llm-u26**
+
 ## Driving the computer: `@leyyo/llm-computer` (planned, todo [6])
 
 **Situation.** Every team that uses computer use writes the same part: take a screenshot, click,
@@ -329,9 +347,13 @@ type, scroll, for the actions of the model.
 - Computer use end to end in a few lines, once it exists.
 - The browser stays an opt-in dependency of its own package.
 
+**llm-u27**
+
 ## At parity with NestJS
 
 Retries go to each library's own retry (`maxRetries`); a shared retry policy comes from
 `@leyyo/util-retry` and a durable one is a queue job. Extra OpenAI-compatible servers (DeepSeek,
 Groq, xAI, Together, vLLM, LM Studio) run through `@leyyo/llm-openai` with a `baseUrl`, as they do
 with the OpenAI SDK in any framework.
+
+**llm-u28**
