@@ -1593,13 +1593,21 @@ export abstract class LlmBase<
     );
   }
 
-  private _unsupported(feature: string, flag: string, fix: string): DeveloperError {
-    return new DeveloperError('leyyo.llm.not-supported', `This LLM does not take ${feature}`, {
-      llm: this.name,
-      tech: this.tech,
-      hint: `The ${this.tech} driver cannot pass ${feature} to its provider (${flag} of the connection says so), and the base refuses it rather than leave it out.`,
-      fix,
-    });
+  /**
+   * The advice of the case goes into the message; `fix` stays one literal, so the error page of
+   * the key has it.
+   */
+  private _unsupported(feature: string, flag: string, advice: string): DeveloperError {
+    return new DeveloperError(
+      'leyyo.llm.not-supported',
+      `This LLM does not take ${feature}. ${advice}`,
+      {
+        llm: this.name,
+        tech: this.tech,
+        hint: `The ${this.tech} driver cannot pass ${feature} to its provider (${flag} of the connection says so), and the base refuses it rather than leave it out.`,
+        fix: 'Leave the feature out of the request on this connection, or send the request to a driver that takes it (its flag on the LLM says so: hasPromptCache, hasImageUrls, fileTypes, audioTypes, hasReasoning, ...); the message names the way for the case.',
+      },
+    );
   }
 
   private _invalid(reason: string): DeveloperError {

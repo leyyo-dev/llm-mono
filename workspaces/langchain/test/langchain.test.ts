@@ -31,7 +31,11 @@ async function refusedOf(call: Promise<unknown>): Promise<string> {
   const e = await call.catch((x: unknown) => x);
   assert.ok(e instanceof DeveloperError);
   assert.equal(e.code, 'leyyo.llm.langchain.unsupported');
-  return String(e.params['feature']);
+  const feature = String(e.params['feature']);
+  // The way out of the case is in the message; the fix is the one of the key's page.
+  assert.ok(e.message.startsWith(`A Leyyo LLM cannot take ${feature} of LangChain. `));
+  assert.ok(String(e.params['fix']).startsWith('Leave the feature out of the call'));
+  return feature;
 }
 
 beforeEach(async () => {

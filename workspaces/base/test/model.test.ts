@@ -566,6 +566,26 @@ describe('injection', () => {
 });
 
 describe('images and files', () => {
+  test('[llm-t274] a refused feature names its way out in the message and keeps the fix of its key', async () => {
+    const plain = await opened('plain');
+    const refusal = async (part: unknown): Promise<DeveloperError> => {
+      const e = await testTool.rejectionOf(
+        plain.chat({
+          messages: [{ role: 'user', content: [{ type: 'text', text: 'See' }, part] }],
+        } as LlmChatRequest),
+      );
+      assert.ok(e instanceof DeveloperError);
+      assert.equal(e.code, 'leyyo.llm.not-supported');
+      return e;
+    };
+    const image = await refusal({ type: 'image', url: 'https://example.com/a.png' });
+    const file = await refusal({ type: 'file', mediaType: 'application/pdf', data: 'JVBERi0=' });
+    assert.ok(image.message.startsWith('This LLM does not take images by URL. Download the image'));
+    assert.ok(file.message.startsWith('This LLM does not take files of application/pdf. Send'));
+    assert.equal(image.params['fix'], file.params['fix']);
+    assert.ok(String(image.params['fix']).startsWith('Leave the feature out of the request'));
+  });
+
   test('[llm-t128] images by URL and files go only to a driver that takes them', async () => {
     const plain = await opened('plain');
     const url = { type: 'image', url: 'https://example.com/a.png' } as const;

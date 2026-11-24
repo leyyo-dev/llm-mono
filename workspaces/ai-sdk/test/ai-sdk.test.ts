@@ -264,6 +264,20 @@ describe('language model', () => {
     assert.ok(cancelled instanceof LlmCancelledError);
   });
 
+  test('[llm-t275] a refusal names its way out in the message and keeps the fix of its key', async () => {
+    const model = new LeyyoLanguageModel({ llm: 'mem' });
+    const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
+    const e = await model.doGenerate({ prompt: [user], topK: 3 }).catch((x: unknown) => x);
+    assert.ok(e instanceof DeveloperError);
+    assert.equal(e.code, 'leyyo.llm.ai-sdk.unsupported');
+    assert.ok(
+      e.message.startsWith(
+        'A Leyyo LLM cannot take the setting topK of the AI SDK. Leave topK out',
+      ),
+    );
+    assert.ok(String(e.params['fix']).startsWith('Leave the feature out of the generateText'));
+  });
+
   test('[llm-t36] refuses what a Leyyo request has no place for', async () => {
     const model = new LeyyoLanguageModel({ llm: 'mem' });
     const user: LanguageModelV4Message = { role: 'user', content: [{ type: 'text', text: 'hi' }] };
