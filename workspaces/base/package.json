@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "The LLM base of the Leyyo platform for Node.js: named models, chats with tools, streaming, structured output and embeddings, a tool loop, one set of errors, a memory model and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -13,13 +13,13 @@
     "x-be-component",
     "x-mr-child"
   ],
-  "homepage": "https://github.com/leyyonet/llm-mono#readme",
+  "homepage": "https://github.com/leyyo-dev/llm-mono#readme",
   "bugs": {
-    "url": "https://github.com/leyyonet/llm-mono/issues"
+    "url": "https://github.com/leyyo-dev/llm-mono/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/leyyonet/llm-mono.git",
+    "url": "git+https://github.com/leyyo-dev/llm-mono.git",
     "directory": "workspaces/base"
   },
   "license": "ISC",
