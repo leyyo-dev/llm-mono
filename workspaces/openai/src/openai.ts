@@ -199,6 +199,7 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
       (settings, n, library, hooks) =>
         new LlmOpenai<LlmOpenaiOptions>('openai', n, settings, library, hooks),
       LlmOpenaiConfig,
+      'LlmOpenai',
     );
   }
 

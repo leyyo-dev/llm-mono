@@ -102,6 +102,7 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
       name,
       (settings, n, library, hooks) => new LlmOllama(n, settings, library, hooks),
       LlmOllamaConfig,
+      'LlmOllama',
     );
   }
 

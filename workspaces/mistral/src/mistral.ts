@@ -142,6 +142,7 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
       name,
       (settings, n, library, hooks) => new LlmMistral(n, settings, library, hooks),
       LlmMistralConfig,
+      'LlmMistral',
     );
   }
 

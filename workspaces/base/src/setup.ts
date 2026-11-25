@@ -61,6 +61,7 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
     ): D;
   };
   private readonly _own: ConfigClass<C> | undefined;
+  private readonly _className: string;
   private _given: { readonly value: O | ConfigRef<C> } | undefined;
   private _native: { readonly value: L } | undefined;
   private _hooks: HookSet<LlmHook> | undefined;
@@ -69,17 +70,20 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
   private _leyyo: LlmSetupLeyyo<D> | undefined;
 
   /**
-   * Takes the name given to `create`, how the connection is made and the driver's own config class
-   * (none for a driver without one).
+   * Takes the name given to `create`, how the connection is made, the driver's own config class
+   * (none for a driver without one) and the name of the driver's class (`LlmAnthropic`), which the
+   * errors of the setup name in their fix.
    */
   constructor(
     name: string | undefined,
     create: LlmFactory<D, O, C, L>,
     own: ConfigClass<C> | undefined,
+    className: string,
   ) {
     this._name = name ?? LLM_DEFAULT_NAME;
     this._factory = { create };
     this._own = own;
+    this._className = className;
     attachGuard.check({
       kind: 'LLM connection',
       name: this._name,
@@ -192,7 +196,7 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
           name: this._name,
           method: 'configure',
           hint: 'A connection needs its settings: the options, or the config read from the environment at bootstrap.',
-          fix: `Call .configure(...) on the "${this._name}" setup, e.g. LlmOpenai.named('${this._name}').configure(LLM_OPENAI_CONFIG), or .configure({ apiKey, model }) with options.`,
+          fix: `Call .configure(...) on the "${this._name}" setup, e.g. ${this._className}.named('${this._name}').configure(...) with its config token, or .configure({ apiKey, model }) with options.`,
         },
       );
     }
@@ -207,10 +211,10 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
   }
 
   private _assertOnce(value: unknown, method: string): void {
-    setupChecks.once(value, method, { area: 'llm', name: this._name, className: 'LlmOpenai' });
+    setupChecks.once(value, method, { area: 'llm', name: this._name, className: this._className });
   }
 
   private _assertOpen(): void {
-    setupChecks.open(this._isUsed, { area: 'llm', name: this._name, className: 'LlmOpenai' });
+    setupChecks.open(this._isUsed, { area: 'llm', name: this._name, className: this._className });
   }
 }

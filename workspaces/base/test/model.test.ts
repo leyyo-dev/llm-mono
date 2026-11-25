@@ -25,6 +25,7 @@ import {
   type LlmReply,
   type LlmToolHandler,
 } from '@leyyo/llm';
+import { LlmMemory } from '@leyyo/llm/testing';
 import { fakeLibraryError, FakeLlm, OtherLlm, textReply } from './fake.ts';
 
 /** A config token; the fake driver has no config. */
@@ -76,6 +77,30 @@ describe('setup', () => {
       testTool.codeOf(() => FakeLlm.create('b').native({}).native({})),
       'leyyo.core.setup.repeated-option',
     );
+  });
+
+  test('[llm-t276] the errors of a setup name the class of its own driver in their fix', () => {
+    const fixOf = (work: () => unknown): string =>
+      String((testTool.errorOf(work) as DeveloperError).params['fix']);
+    assert.match(
+      fixOf(() => FakeLlm.create('a').configure({}).configure({})),
+      /FakeLlm\.named\(/,
+    );
+    assert.match(
+      fixOf(() => LlmMemory.create('b').configure({}).configure({})),
+      /LlmMemory\.named\(/,
+    );
+    const attached = LlmMemory.create('c').configure({ model: 'memory' });
+    attached.attach();
+    assert.match(
+      fixOf(() => attached.configure({ model: 'other' })),
+      /LlmMemory\.named\(/,
+    );
+    assert.match(
+      fixOf(() => FakeLlm.create('d').attach()),
+      /FakeLlm\.named\('d'\)/,
+    );
+    assert.equal(fixOf(() => FakeLlm.create('e').attach()).includes('LlmOpenai'), false);
   });
 
   test('[llm-t102] .configure() is required; .native() gives the library options under the options', () => {

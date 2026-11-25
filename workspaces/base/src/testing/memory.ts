@@ -115,6 +115,7 @@ export class LlmMemory extends LlmBase<MemoryLlmData, LlmMemoryOptions> {
       name,
       (settings, n, _library, hooks) => new LlmMemory(n, settings, hooks),
       undefined,
+      'LlmMemory',
     );
   }
 

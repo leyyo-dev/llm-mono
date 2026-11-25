@@ -190,6 +190,7 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
       name,
       (settings, n, library, hooks) => new LlmGoogle(n, settings, library, hooks),
       LlmGoogleConfig,
+      'LlmGoogle',
     );
   }
 

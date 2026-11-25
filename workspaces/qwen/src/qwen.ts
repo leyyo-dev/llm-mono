@@ -59,6 +59,7 @@ export class LlmQwen extends LlmOpenai<LlmQwenOptions> {
       name,
       (settings, n, library, hooks) => new LlmQwen(n, settings, library, hooks),
       LlmQwenConfig,
+      'LlmQwen',
     );
   }
 

@@ -43,6 +43,7 @@ class StallingLlm extends LlmMemory {
       name,
       (settings, n, _library, hooks) => new StallingLlm(n, settings, hooks),
       undefined,
+      'StallingLlm',
     );
   }
 

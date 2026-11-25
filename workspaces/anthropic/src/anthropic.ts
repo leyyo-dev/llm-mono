@@ -181,6 +181,7 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
       name,
       (settings, n, library, hooks) => new LlmAnthropic(n, settings, library, hooks),
       LlmAnthropicConfig,
+      'LlmAnthropic',
     );
   }
 

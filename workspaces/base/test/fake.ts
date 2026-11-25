@@ -109,6 +109,7 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
       name,
       (settings, n, library, hooks) => new FakeLlm(n, settings, library, hooks),
       undefined,
+      'FakeLlm',
     );
   }
 

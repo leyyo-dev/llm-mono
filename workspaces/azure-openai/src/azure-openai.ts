@@ -31,6 +31,7 @@ export class LlmAzureOpenai extends LlmOpenai<LlmAzureOpenaiOptions> {
       name,
       (settings, n, library, hooks) => new LlmAzureOpenai(n, settings, library, hooks),
       LlmAzureOpenaiConfig,
+      'LlmAzureOpenai',
     );
   }
 

@@ -226,6 +226,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
       name,
       (settings, n, library, hooks) => new LlmBedrock(n, settings, library, hooks),
       LlmBedrockConfig,
+      'LlmBedrock',
     );
   }
 

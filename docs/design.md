@@ -69,7 +69,7 @@ every call may name another model of the same provider.
 ## 4. The API
 
 ```ts
-const main = LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach(); // LLM_OPENAI_*
+LlmOpenai.configure(LLM_OPENAI_CONFIG); // `main`, LLM_OPENAI_*, built when the application starts
 const chat = LlmOpenai.create('chat')
   .configure({
     apiKey,
@@ -77,26 +77,47 @@ const chat = LlmOpenai.create('chat')
     embeddingModel: 'text-embedding-3-small',
     timeoutMs: 60_000,
   })
-  .native({ maxRetries: 2 })
-  .attach();
+  .native({ fetch: tracedFetch }) // the library's own options, below the options
+  .hook(auditHook) // the hooks of this connection only
+  .attach(); // optional: builds it here and returns it
+LlmOllama.named('local').configure(LLM_OLLAMA_CONFIG).optional(); // LLM_OLLAMA_LOCAL_*
 
 const answer = await chat.chat({
   system: 'You answer briefly.',
   messages: [{ role: 'user', content: 'What is the capital of France?' }],
 });
-// { model, message, text, toolCalls, finish, usage, output? }
+// { model, message, text, reasoning?, toolCalls, finish, usage, output? }
 
 for await (const chunk of chat.stream({ messages })) {
-  // { type: 'text', text } ..., then { type: 'done', response }
+  // { type: 'reasoning' | 'text', text } ..., then { type: 'done', response }
 }
 
-const result = await chat.run({
+const {
+  response,
+  steps,
+  messages: all,
+  usage,
+} = await chat.run({
   messages,
   tools: [{ name: 'get_weather', description, parameters, execute: (input) => weatherOf(input) }],
 });
 
-const { vectors } = await chat.embed({ inputs: ['a text', 'another'] });
+const { vectors, inputTokens } = await chat.embed({ inputs: ['a text', 'another'] });
 ```
+
+- **Setup.** `{Driver}.configure(...)` sets up `main`, `{Driver}.named(name).configure(...)` or
+  `{Driver}.create(name)` another name, read from `LLM_{DRIVER}_{NAME}_*` with a config token.
+  Each setup method is called once (`.hook(...)` may repeat) and none after the connection is
+  built; the errors of the setup name the driver's own class in their fix (`LlmAnthropic.named(...)`).
+  `.attach()` is optional: a setup left without it is built when the application starts.
+  `.optional()` lets the application start without the connection: it is retried in the
+  background and its calls fail with `LlmUnavailableError` until it is back. The pool gives the
+  connections by name (`llms.get(name)`, `llms.find(name)`, `llms.list()`), `@InjectLlm(name?)`
+  injects one, and `LlmHost` opens and closes them with the application.
+- **Calls.** `chat`, `stream`, `run` and `embed` take `model` (another model of the same
+  provider), `signal`, and for chats `system`, `tools`, `toolChoice`, `maxTokens`, `temperature`,
+  `topP`, `stop`, `output`, `reasoning` and `promptCache`; the defaults of the options fill what a
+  call leaves out (`model`, `embeddingModel`, `maxTokens`, the timeouts).
 
 - **Messages.** `user` (text, images inline or by `url`, files: `{ type: 'file', mediaType, data
 | url, name? }`, recordings: `{ type: 'audio', mediaType, data | url }` of an `audio/*` type),
@@ -199,25 +220,34 @@ const { vectors } = await chat.embed({ inputs: ['a text', 'another'] });
 
 ## 5. Errors
 
-| Class                    | Base                      | When                                                     |
-| ------------------------ | ------------------------- | -------------------------------------------------------- |
-| `LlmUnavailableError`    | `ServiceUnavailableError` | not reachable, overloaded, 5xx                           |
-| `LlmTimeoutError`        | `GatewayTimeoutError`     | one call timed out (408, 504, `timeoutMs`)               |
-| `LlmAuthenticationError` | `BaseError`               | credentials refused or no right to the model             |
-| `LlmQuotaError`          | `TooManyRequestsError`    | rate limit, quota; `retryAfterMs` when the answer says   |
-| `LlmRequestError`        | `BaseError`               | unknown model, prompt too long, a tool or schema refused |
-| `LlmOutputError`         | `BadGatewayError`         | structured output or tool arguments not JSON (of schema) |
-| `LlmStepLimitError`      | `BaseError`               | the tool loop reached `maxSteps`                         |
-| `LlmCancelledError`      | `BaseError`               | the caller's signal aborted the call                     |
-| `LlmProviderError`       | `BaseError`               | anything else                                            |
+| Class                    | Base                      | When                                                                 |
+| ------------------------ | ------------------------- | -------------------------------------------------------------------- |
+| `LlmUnavailableError`    | `ServiceUnavailableError` | not reachable, overloaded, 5xx                                       |
+| `LlmTimeoutError`        | `GatewayTimeoutError`     | one call timed out (408, 504, `timeoutMs`)                           |
+| `LlmAuthenticationError` | `BaseError`               | credentials refused or no right to the model                         |
+| `LlmQuotaError`          | `TooManyRequestsError`    | rate limit, quota; `retryAfterMs` in its params when the answer says |
+| `LlmRequestError`        | `BaseError`               | unknown model, prompt too long, a tool or schema refused             |
+| `LlmOutputError`         | `BadGatewayError`         | structured output or tool arguments not JSON (of schema)             |
+| `LlmStepLimitError`      | `BaseError`               | the tool loop reached `maxSteps`                                     |
+| `LlmCancelledError`      | `BaseError`               | the caller's signal aborted the call                                 |
+| `LlmProviderError`       | `BaseError`               | anything else                                                        |
+
+The errors carry `llm` (the connection) and `op` (`chat`, `stream`, `run`, `embed`, `ping`) in
+their params, and a `reason` where one class covers several cases: `LlmRequestError`
+`unknown-model`, `embedding-family`, `reasoning-family`, `image-format`; `LlmOutputError`
+`not-json`, `not-of-schema`, `tool-arguments`; `LlmProviderError` `truncated`, `no-answer`,
+`vector-count`; `LlmUnavailableError` `not-connected`. The HTTP status comes from the class (its
+`$status`, set by `@leyyo/core`), never from a driver.
 
 Mistakes in the code are `DeveloperError`s with a key: `leyyo.llm.invalid-name`,
 `invalid-options`, `invalid-request`, `no-model`, `no-embeddings`, `not-supported`, `not-open`,
 the drivers' `leyyo.llm.openai.responses-only`, `openai.no-stop`, `openai.invalid-computer-use`,
 `openai.computer-tool-name`, `openai.computer-output`, `qwen.no-responses`,
-`google.no-media-type`, `ollama.no-retries`, the setup's
-`missing-options`, `repeated-option`, `attached`, `no-config`, `wrong-config`, and the pool's
-`not-found`, `wrong-class`, `duplicate-name`.
+`google.no-media-type`, `google.credentials-without-vertex`, `google.repeated-credential`,
+`ollama.no-retries`, the adapters' `langchain.unsupported` and `ai-sdk.unsupported`, the setup's
+`missing-options`, `no-config`, `wrong-config` (with `leyyo.core.setup.repeated-option` and
+`leyyo.core.setup.attached` of `@leyyo/core`), and the pool's `not-found`, `wrong-class`,
+`duplicate-name`.
 
 ## 6. Lifecycle, health and metrics
 
