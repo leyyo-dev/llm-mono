@@ -200,13 +200,15 @@ export class LlmSetup<D extends LlmBase, O extends LlmOptions, C extends object 
         },
       );
     }
-    this._isUsed = true;
     const settings = sourceSettings.of(
       this._given.value,
       this._own,
       { area: 'llm', name: this._name },
       LLM_DEFAULT_NAME,
     );
+    // Used only once built: a build that fails leaves the setup open, so the start reports
+    // the real error, not `leyyo.core.setup.attached`.
+    this._isUsed = true;
     return this._factory.create(settings, this._name, this._native?.value, this._hooks);
   }
 
