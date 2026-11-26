@@ -16,6 +16,9 @@ dataSourceContractSuite(9, {
   failOpen: (llm, isFailing) => {
     (llm as FakeLlm).failOpen = isFailing ? fakeLibraryError('unavailable', 'refused') : undefined;
   },
+  drop: (llm, isDropped) => {
+    (llm as FakeLlm).isDropped = isDropped;
+  },
   inject: (name) => InjectLlm(name),
   // Health checks and metrics through the core contracts, read from testTool.infra().
   infra: true,

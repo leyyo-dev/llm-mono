@@ -98,6 +98,8 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
   failOpen: Error | undefined;
   /** The error `shut` rejects with, when set. */
   failClose: Error | undefined;
+  /** When set, the open client's provider does not answer, as after a network cut. */
+  isDropped = false;
 
   /** `toolCallOf` of the base, for its tests. */
   callOf(id: string, name: string, args: unknown, signature?: string): LlmToolCallPart {
@@ -250,6 +252,9 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
   }
 
   private async _enter(native: FakeClient, call: string, prompt?: LlmPrompt): Promise<void> {
+    if (this.isDropped) {
+      throw fakeLibraryError('unavailable', 'dropped');
+    }
     native.calls.push(call);
     if (prompt !== undefined) {
       native.prompts.push(prompt);
