@@ -12,7 +12,7 @@ import {
   type LlmChunk,
   LlmTimeoutError,
 } from '@leyyo/llm';
-import { llmSuite } from '@leyyo/llm/testing';
+import { llmSuite } from '@leyyo/llm/testing/suite';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   testKit,

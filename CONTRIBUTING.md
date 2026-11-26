@@ -103,7 +103,7 @@ op}`, `llm_tokens_total{connection, model, kind}`, `llm_cost_total{connection, m
   `testKit.httpServer`); they are dev dependencies of the root. The contract runs through the fake
   driver of the base (`test/fake.ts`); the pool's `$testReset` also forgets the health checks the host registered.
 - The memory implementation of the base (`prv.6.8`, `dsr.6.1`) is `LlmMemory`, without a config;
-  the shared suite of `@leyyo/llm/testing` (`llmSuite`) runs against it, and every driver runs it
+  the shared suite of `@leyyo/llm/testing/suite` (`llmSuite`) runs against it, and every driver runs it
   too when its own keys are set (`dsr.7.1`, read with `testTool.envOf('LLM_OPENAI')`), skipped
   otherwise. Every driver also has offline tests on a fake HTTP server (`testKit.httpServer`); no
   test calls a provider without its keys.

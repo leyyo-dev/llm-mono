@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { LlmRequestError, llms } from '@leyyo/llm';
 import { LlmMemory } from '@leyyo/llm/testing';
-import { llmSuite } from '@leyyo/llm/testing';
+import { llmSuite } from '@leyyo/llm/testing/suite';
 
 describe('the shared suite on the memory model', () => {
   llmSuite(6, {

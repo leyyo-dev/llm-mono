@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, envSource, registry, Sealed } from '@leyyo/core';
 import { LlmProviderError, llms } from '@leyyo/llm';
-import { llmSuite } from '@leyyo/llm/testing';
+import { llmSuite } from '@leyyo/llm/testing/suite';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit, type TestHttpServer } from '@leyyo/test';
 import {

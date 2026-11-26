@@ -278,7 +278,7 @@ both from the recorder of `testTool.infra()` (`@leyyo/core/testing`).
 
 ## Testing
 
-`@leyyo/llm/testing` exports `llmSuite(file, { attach, unknownModel?, gaps? })`, the shared suite
+`@leyyo/llm/testing/suite` exports `llmSuite(file, { attach, unknownModel?, gaps? })`, the shared suite
 every driver runs. A driver's tests read their keys with `testTool.envOf('LLM_OPENAI')` of
 `@leyyo/core/testing` (`{ apiKey, model, ... }` of `LLM_OPENAI_API_KEY`, `LLM_OPENAI_MODEL`, ...),
 and a driver's suite runs only when its keys are set. The tests without an account answer in place
