@@ -1,11 +1,11 @@
 import { BadGatewayError, ErrorDef } from '@leyyo/core';
+import { FQN } from './namespace.ts';
 
 /**
  * The answer asked for structured output is not JSON, or (for a zod schema) not JSON of the
  * schema; the validation error is its cause then.
  */
-@ErrorDef({
+@ErrorDef(FQN, {
   message: 'LLM {{llm}} answered with output that is not JSON of the schema ({{op}})',
-  fqn: 'leyyo.llm.LlmOutputError',
 })
 export class LlmOutputError extends BadGatewayError {}
