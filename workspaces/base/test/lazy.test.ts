@@ -13,6 +13,7 @@ import {
   type LlmSettings,
 } from '@leyyo/llm';
 import type { HookSet } from '@leyyo/core';
+import { LlmMemory } from '@leyyo/llm/testing';
 import {
   FakeLlm,
   FakeSetup,
@@ -176,5 +177,36 @@ describe('LLM connections opened on their first call', () => {
     } finally {
       await host.close();
     }
+  });
+
+  test('[llm-t286] a memory connection opens at start, so its native reads at once; eager: false or LLM_EAGER=false leave it for its first use', async () => {
+    config.load({ sources: [testTool.source()] });
+    const memory = LlmMemory.create('memory').configure({ model: 'memory' }).attach();
+    const lazy = LlmMemory.create('lazy').configure({ model: 'memory', eager: false }).attach();
+    assert.equal(memory.$leyyo.isEager(), true);
+    assert.equal(lazy.$leyyo.isEager(), false);
+    const host = new LlmHost();
+    await host.connect();
+    try {
+      assert.equal(memory.isConnected, true);
+      assert.equal(connections.find('llm', 'memory')?.isIdle, false);
+      // A test sets the replies before its first call, without a connect of its own.
+      memory.native.replies.push('Hi');
+      assert.equal((await memory.chat(HELLO)).text, 'Hi');
+      assert.equal(memory.native.prompts.length, 1);
+      assert.equal(lazy.isConnected, false);
+      assert.equal(
+        testTool.codeOf(() => lazy.native),
+        'leyyo.llm.not-open',
+      );
+    } finally {
+      await host.close();
+    }
+    await reset();
+
+    // The area's key still wins over the default of the memory driver.
+    config.load({ sources: [testTool.source({ LLM_EAGER: 'false' })] });
+    const held = LlmMemory.create('held').configure({ model: 'memory' }).attach();
+    assert.equal(held.$leyyo.isEager(), false);
   });
 });

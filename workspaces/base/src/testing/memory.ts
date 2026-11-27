@@ -67,6 +67,9 @@ export class LlmMemorySetup extends LlmSetup<LlmMemory, LlmMemoryOptions> {}
  * is cached).
  */
 export class LlmMemory extends LlmBase<MemoryLlmData, LlmMemoryOptions> {
+  /** Opens at start unless `eager: false` (or the area's `_EAGER` key) says otherwise. */
+  static override defaultEager = true;
+
   private _callCount = 0;
 
   /** @inheritDoc */

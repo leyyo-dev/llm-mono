@@ -206,6 +206,14 @@ export abstract class LlmBase<
    */
   static direction: ConnectionDirection = 'outbound';
 
+  /**
+   * Whether a connection of the driver opens at start when neither its own `eager` (option or
+   * key) nor the area's `_EAGER` key says: off, so it opens on its first use. A memory driver
+   * says `true`: it loads no library and opens nothing real, so its `native` reads right after
+   * the start; `eager: false` still makes it open on its first use.
+   */
+  static defaultEager = false;
+
   /** The name of the connection, unique among the LLM connections of the process. */
   readonly name: string;
   /** The driver, e.g. `openai`. */
@@ -317,7 +325,10 @@ export abstract class LlmBase<
     this._llmLeyyo ??= {
       options: () => this.resolved(),
       library: this._llmLibrary,
-      isEager: () => this._areaSettings()?.eager ?? this.resolved().eager === true,
+      isEager: () =>
+        this._areaSettings()?.eager ??
+        (this.resolved().eager ?? (this.constructor as { defaultEager?: boolean }).defaultEager) ===
+          true,
     };
     return this._llmLeyyo;
   }
