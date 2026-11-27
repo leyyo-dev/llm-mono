@@ -36,7 +36,7 @@
 
 The OpenAI driver of `@leyyo/llm`, on `openai`: OpenAI itself and every server with the OpenAI
 chat API through `baseUrl` (vLLM, LM Studio, Groq, DeepSeek, Ollama's `/v1`). Azure OpenAI has its
-own driver, `@leyyo/llm-azure-openai`. Applications import the client from here (`openai`).
+own driver, `@leyyo/llm-azure-openai`.
 
 ```ts
 import { LLM_OPENAI_CONFIG, LlmOpenai } from '@leyyo/llm-openai';
@@ -48,6 +48,15 @@ const local = LlmOpenai.create('local')
   .attach();
 ```
 
+The driver loads `openai` when a connection opens (its first call, or at start when it is eager), so
+importing `@leyyo/llm-openai` loads no library. An application that needs the library itself imports
+it from the `/sdk` subpath, never from the main entry; an import of `openai` from
+`@leyyo/llm-openai` must change to:
+
+```ts
+import { openai } from '@leyyo/llm-openai/sdk';
+```
+
 It runs on the Chat Completions API. Structured output is a `json_schema` response format, strict
 when the schema allows it (every property required, `additionalProperties: false`; a zod
 `.optional()` field makes it non-strict, `.nullable()` keeps it strict); a refusal is the text of
@@ -55,7 +64,11 @@ the answer with `finish: 'content-filter'`; the limit of the answer is `max_comp
 a server that needs none takes any text. The client never reads an environment variable itself:
 what the options and `.native(...)` leave out is `null` for it. `LlmOpenai` is the base of the
 drivers of other providers with this API (`@leyyo/llm-qwen`, `@leyyo/llm-azure-openai`), each with
-its own config.
+its own config. A driver that extends it builds its client in
+`clientOf(options, sdk)`: `sdk` is the module of `openai`, loaded when the connection opens, so a
+subclass makes its client from it (`new sdk.AzureOpenAI(...)`) and imports `openai` only as a type
+(`import type { openai } from '@leyyo/llm-openai/sdk'`). An override of the former
+`clientOf(options)` must take the second parameter.
 
 Images go by URL or inline, PDFs inline (`file_data`), recordings of wav and mp3 inline
 (`input_audio`, for the audio models such as `gpt-4o-audio-preview`). `reasoning` is `reasoning_effort` (no
@@ -136,7 +149,8 @@ for (;;) {
 | `LLM_OPENAI_WEB_SEARCH`             | boolean \| undefined                    | (optional) |        |                     |
 | `LLM_OPENAI_FILE_SEARCH_STORES`     | List<text> \| undefined                 | (optional) |        |                     |
 | `LLM_OPENAI_MAX_RETRIES`            | integer \| undefined                    | (optional) |        |                     |
+| `LLM_OPENAI_EAGER`                  | boolean \| undefined                    | (optional) |        |                     |
 
-The timeouts are ceilings that only stop a call from waiting forever: `LLM_OPENAI_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_OPENAI_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_OPENAI_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off.
+The timeouts are ceilings that only stop a call from waiting forever: `LLM_OPENAI_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_OPENAI_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_OPENAI_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off. `LLM_OPENAI_EAGER=true` opens the connection at start instead of on its first call; `LLM_EAGER` wins over it.
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_OPENAI_SUMMARY_API_KEY`). An application that gives options sets none of them.

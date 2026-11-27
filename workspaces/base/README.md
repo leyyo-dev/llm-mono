@@ -37,7 +37,7 @@ import { InjectLlm, type LlmBase } from '@leyyo/llm';
 import { LlmMemory } from '@leyyo/llm/testing'; // the memory driver, for tests
 import { LLM_OPENAI_CONFIG, LlmOpenai } from '@leyyo/llm-openai';
 
-LlmOpenai.configure(LLM_OPENAI_CONFIG); // `main`, reads LLM_OPENAI_*
+LlmOpenai.configure(LLM_OPENAI_CONFIG); // `main`, reads LLM_OPENAI_*, opens on its first call
 LlmOpenai.named('summary').configure(LLM_OPENAI_CONFIG); // LLM_OPENAI_SUMMARY_*
 LlmMemory.named('test').configure({ model: 'memory' }); // options, no environment
 
@@ -74,16 +74,17 @@ set, the options win and a warning is logged. `.attach()` adds the connection to
 Every driver's options extend `LlmOptions`, the defaults of its calls (`LlmConfig` holds their
 keys for every driver's config):
 
-| Option                | Key                                   | What it is                                                |
-| --------------------- | ------------------------------------- | --------------------------------------------------------- |
-| `model`               | `LLM_{DRIVER}_MODEL`                  | the model of a chat that names none                       |
-| `embeddingModel`      | `LLM_{DRIVER}_EMBEDDING_MODEL`        | the model of an embedding that names none                 |
-| `maxTokens`           | `LLM_{DRIVER}_MAX_TOKENS`             | the most tokens of an answer                              |
-| `timeoutMs`           | `LLM_{DRIVER}_TIMEOUT_MS`             | how long a chat or an embedding may take (10 minutes)     |
-| `streamIdleTimeoutMs` | `LLM_{DRIVER}_STREAM_IDLE_TIMEOUT_MS` | how long a stream may wait for its next chunk (2 minutes) |
-| `pingTimeoutMs`       | `LLM_{DRIVER}_PING_TIMEOUT_MS`        | how long the health check may take (15 seconds)           |
-| `maxRetries`          | `LLM_{DRIVER}_MAX_RETRIES`            | the retries of the library (its own backoff)              |
-| `prices`              | (options only)                        | the prices of the models, for the `cost`                  |
+| Option                | Key                                   | What it is                                                     |
+| --------------------- | ------------------------------------- | -------------------------------------------------------------- |
+| `model`               | `LLM_{DRIVER}_MODEL`                  | the model of a chat that names none                            |
+| `embeddingModel`      | `LLM_{DRIVER}_EMBEDDING_MODEL`        | the model of an embedding that names none                      |
+| `maxTokens`           | `LLM_{DRIVER}_MAX_TOKENS`             | the most tokens of an answer                                   |
+| `timeoutMs`           | `LLM_{DRIVER}_TIMEOUT_MS`             | how long a chat or an embedding may take (10 minutes)          |
+| `streamIdleTimeoutMs` | `LLM_{DRIVER}_STREAM_IDLE_TIMEOUT_MS` | how long a stream may wait for its next chunk (2 minutes)      |
+| `pingTimeoutMs`       | `LLM_{DRIVER}_PING_TIMEOUT_MS`        | how long the health check may take (15 seconds)                |
+| `maxRetries`          | `LLM_{DRIVER}_MAX_RETRIES`            | the retries of the library (its own backoff)                   |
+| `eager`               | `LLM_{DRIVER}_EAGER`                  | open at start, not on the first call (below); `LLM_EAGER` wins |
+| `prices`              | (options only)                        | the prices of the models, for the `cost`                       |
 
 The timeouts are generous ceilings that only stop a call from waiting forever (a half-open
 connection, a server that stalls after its headers); they never cut normal work short. Their
@@ -115,6 +116,33 @@ without its final event (the finish reason, `message_stop`, ...) fails with `Llm
 throws is logged, and the model gets `The tool failed.`, never the error's message. Tool
 arguments that are not a JSON object (truncated, malformed) fail the answer with
 `LlmOutputError`; no tool runs with `{}`.
+
+## When a connection opens
+
+A connection opens on its first call (`chat`, `stream`, `run`, `embed` or `ping`), not at start:
+the driver loads its library or SDK and makes its client only then, so an application whose
+connection is never called never loads the library, and a wrong key shows on that first call.
+Concurrent first calls share one open. The start still reads the config of every connection,
+opened or not: a config that does not load stops it. A first open that fails gives the call the
+error of the open, and the next call opens again.
+
+`native` throws the developer error `leyyo.llm.not-open` while the connection is not open: await
+`connect()` first, or read it after a first call. To open a connection at start:
+
+```ts
+LlmOpenai.configure(LLM_OPENAI_CONFIG); // with LLM_OPENAI_EAGER=true, or LLM_EAGER=true
+LlmOpenai.named('summary').configure({ apiKey, model: 'gpt-5-mini', eager: true });
+```
+
+| Key                  | Default | What it does                                                                                   |
+| -------------------- | ------- | ---------------------------------------------------------------------------------------------- |
+| `eager` (option)     | `false` | this connection opens at start                                                                 |
+| `LLM_{DRIVER}_EAGER` | unset   | the same, from the config of a connection (`LLM_OPENAI_EAGER`)                                 |
+| `LLM_EAGER`          | unset   | every LLM connection opens at start (`true`) or on its first call (`false`); it wins over both |
+
+`LLM_EAGER` is read by `LlmAreaConfig` (FQN `LLM_AREA_CONFIG`, `leyyo.llm.LlmAreaConfig`; `LlmConfig`
+holds the keys every driver's config shares). A driver re-exports its library only from its `/sdk`
+subpath (`import { openai } from '@leyyo/llm-openai/sdk'`), so its main entry loads none.
 
 ## Messages, reasoning and caching
 
@@ -191,7 +219,7 @@ that do not fit go back to the model as a failed tool result with the violations
 again), and validates `output` (a misfit is `LlmOutputError` with the `ValidationError` as its
 cause):
 
-````ts
+```ts
 import { z } from '@leyyo/rule-zod';
 
 const Weather = z.object({ city: z.string() });
@@ -202,9 +230,13 @@ const tool: LlmToolHandler<z.output<typeof Weather>> = {
   execute: ({ city }) => weatherOf(city),
 };
 const { response } = await llm.run({ messages, tools: [tool] });
-``` The memory implementation is `LlmMemory` of `@leyyo/llm/testing`: it has no config, so `.configure(...)` takes
+```
+
+The memory implementation is `LlmMemory` of `@leyyo/llm/testing`: it has no config, so `.configure(...)` takes
 only options (with `models` and `dimensions`); it gives the replies pushed to `native.replies`,
-answers on its own otherwise, and keeps every prompt in `native.prompts`.
+answers on its own otherwise, and keeps every prompt in `native.prompts`. Like every connection it
+opens on its first call, so a test that pushes replies before that opens it first
+(`await llm.connect()`, or `eager: true` in its options).
 
 ## Hooks
 
@@ -214,7 +246,7 @@ of leyyo/common-mono):
 ```ts
 llms.hook({ opened: (e) => registry.add(e), closed: (e) => registry.remove(e) }); // an LlmHook
 llms.hook(httpHookTransport(client), { digestKey: { id: 'k1', secret } }); // or a transport
-````
+```
 
 - `opened` (channel `llm.opened`), after a connection opened: `area` (`llm`), `tech`, `name`, the
   driver class, how `.configure(...)` was given (and the config's FQN, prefix and key sources), the
@@ -243,8 +275,9 @@ may be called several times, each call adding a hook.
 
 ## Optional connections
 
-Every connection is required: one that cannot open at bootstrap stops the start. A provider the
-application can run without says so where it is defined:
+Every connection is required: an eager one that cannot open at start stops the start, and one
+that opens on its first call fails that call with the error of its open (the next call tries
+again). A provider the application can run without says so where it is defined:
 
 ```ts
 LlmOllama.named('local').configure(LLM_OLLAMA_CONFIG).optional();
@@ -255,13 +288,14 @@ later: a call that fails with `LlmUnavailableError` marks it down (a timeout, `L
 and refused credentials, `LlmAuthenticationError`, do not),
 logged once (`connections` of `@leyyo/core`), and a `ping` is tried in the background; its
 calls (`chat`, `stream`, `embed`) fail at once with `LlmUnavailableError` until it answers,
-logged once too. One that cannot open at bootstrap is handled the same way. Its health check
+logged once too. One that cannot open (at start or on its first call) is handled the same way. Its health check
 shows `required: false`, and `usedBy` lists the classes that inject it (`@InjectLlm`).
 
 ## Health and metrics
 
 `LlmHost` gives every connection a non-critical health check, `llm-<name>` (`ping()`), in
-`healthChecks` of `@leyyo/core`, and `llmMetrics` measures through `metricFactory` of
+`healthChecks` of `@leyyo/core`; while the connection was never opened the check does not run and
+answers `UP` with `{ connection: 'idle' }`, so readiness does not wait for a first call. `llmMetrics` measures through `metricFactory` of
 `@leyyo/core`; they reach the infra endpoints when the application has imported
 `@leyyo/app-infra`, which plugs itself into the core (`@leyyo/llm` never depends on it). Tests read
 both from the recorder of `testTool.infra()` (`@leyyo/core/testing`).

@@ -33,7 +33,6 @@
 # @leyyo/llm-mistral
 
 The Mistral driver of `@leyyo/llm`, on `@mistralai/mistralai` (the Chat Completion API).
-Applications import the client from here (`mistral`).
 
 ```ts
 import { LLM_MISTRAL_CONFIG, LlmMistral } from '@leyyo/llm-mistral';
@@ -43,6 +42,16 @@ const chat = LlmMistral.create('chat')
   .configure({ apiKey, model: 'mistral-small-latest', embeddingModel: 'mistral-embed' })
   .native({ retryConfig: { strategy: 'none' } }) // the options of the Mistral client
   .attach();
+```
+
+The driver loads `@mistralai/mistralai` when a connection opens (its first call, or at start when it
+is eager), so importing `@leyyo/llm-mistral` loads no library. An application that needs the library
+itself imports it from the `/sdk` subpath, never from the main entry; an import of `mistral` from
+`@leyyo/llm-mistral` must change to the line below. `/sdk` also exports the library's error classes
+as `mistralErrors`:
+
+```ts
+import { mistral, mistralErrors } from '@leyyo/llm-mistral/sdk';
 ```
 
 `required` tool choice is sent as `any`; structured output is a `json_schema` response format;
@@ -69,7 +78,8 @@ stops after the time of `n` waits, so about `n` retries.
 | `LLM_MISTRAL_STREAM_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
 | `LLM_MISTRAL_PING_TIMEOUT_MS`        | integer \| undefined | (optional) |        |         |
 | `LLM_MISTRAL_MAX_RETRIES`            | integer \| undefined | (optional) |        |         |
+| `LLM_MISTRAL_EAGER`                  | boolean \| undefined | (optional) |        |         |
 
-The timeouts are ceilings that only stop a call from waiting forever: `LLM_MISTRAL_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_MISTRAL_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_MISTRAL_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off.
+The timeouts are ceilings that only stop a call from waiting forever: `LLM_MISTRAL_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_MISTRAL_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_MISTRAL_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off. `LLM_MISTRAL_EAGER=true` opens the connection at start instead of on its first call; `LLM_EAGER` wins over it.
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_MISTRAL_SUMMARY_API_KEY`). An application that gives options sets none of them.

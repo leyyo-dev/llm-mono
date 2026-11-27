@@ -68,8 +68,8 @@ injection token per model and its own shutdown hook. The AI SDK and LangChain ha
 named, managed connection.
 
 **What Leyyo offers.** A connection is attached under a name, configured from options or from its
-driver's on-demand config (`LLM_{DRIVER}_*`), opened at bootstrap and closed at shutdown by
-`LlmHost`, and injected lazily:
+driver's on-demand config (`LLM_{DRIVER}_*`), opened on its first call (at start when it is
+eager) and closed at shutdown by `LlmHost`, and injected lazily:
 
 ```ts
 import { InjectLlm, type LlmBase } from '@leyyo/llm';
@@ -228,7 +228,8 @@ Terminus health indicator per provider are the team's code.
 
 **What Leyyo offers.** `prices` in the options (per million tokens) gives every answer a `cost`, and
 `run` adds up the usage of its steps. With `@leyyo/app-infra` loaded, `LlmHost` registers a
-non-critical health check `llm-<name>` and the metrics `llm_operations_total`,
+non-critical health check `llm-<name>` (`UP` with `{ connection: 'idle' }` until the connection
+first opens) and the metrics `llm_operations_total`,
 `llm_operation_duration_seconds`, `llm_tokens_total` and `llm_cost_total`.
 
 ```ts
@@ -348,6 +349,34 @@ type, scroll, for the actions of the model.
 - The browser stays an opt-in dependency of its own package.
 
 **llm-u27**
+
+## A model library loaded only when the service calls a model (2026-11-27)
+
+**Situation.** A service has an OpenAI connection for answers and a Bedrock one for embeddings,
+but most of its pods (workers, jobs, the admin API) never call a model. Each pod still loads the
+OpenAI library and the AWS SDK at start and builds both clients.
+
+**In NestJS.** The client of each SDK is built by its provider when the module is imported, at
+start; making it lazy is a factory written by hand per client.
+
+**What Leyyo offers.** A connection opens on its first call (`chat`, `stream`, `run`, `embed`,
+`ping`), and its driver loads its library only then; concurrent first calls share one open, and a
+failed open is tried again by the next call. The start still reads the config of every connection.
+The health check answers `UP` with `{ connection: 'idle' }` until the first open. `eager: true`,
+`LLM_{DRIVER}_EAGER` or `LLM_EAGER` (for every connection, it wins) opens a connection at start
+instead. The library itself comes from the driver's `/sdk` subpath:
+
+```ts
+import { openai } from '@leyyo/llm-openai/sdk';
+```
+
+**What it brings.**
+
+- Pods that never call a model load no model library.
+- A config mistake still stops the start; only the provider's answer waits for the first call.
+- Operations open every connection at start with one key, without a code change.
+
+**llm-u285** llm-t277, llm-t278, llm-t279, llm-t280, llm-t281, llm-t282, llm-t283, llm-t284
 
 ## At parity with NestJS
 

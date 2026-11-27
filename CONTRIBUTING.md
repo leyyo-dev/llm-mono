@@ -15,8 +15,11 @@ The developer tools (version, commit, publish, banner) come from the global leyy
 - `@leyyo/rule-zod` is a peer dependency of `@leyyo/llm` (and a dev dependency for its tests): the
   base turns zod schemas into JSON Schema and validates with it. `z` and `validator` come from it,
   never from `zod`.
-- The library of a driver is installed by that driver only and re-exported from it (`openai`,
-  `anthropic`, `google`, `mistral`, `bedrock`, `ollama`).
+- The library of a driver is installed by that driver only and re-exported only from its `/sdk`
+  entry (`openai`, `anthropic`, `genai`, `mistral` and `mistralErrors`, `bedrock`, `ollama`),
+  never from its main entry: a connection opens on its first call (`dsr.3.8`, direction
+  `outbound`; `eager`, `LLM_{DRIVER}_EAGER`, `LLM_EAGER` open it at start), and the driver loads
+  its library there with `await import(...)` through its `src/{driver}-library.ts`.
 - `@leyyo/llm-qwen` (DashScope) and `@leyyo/llm-azure-openai` (an Azure OpenAI resource) speak
   OpenAI's protocol and build on `@leyyo/llm-openai` as a peer dependency (`LlmQwen` and
   `LlmAzureOpenai` extend `LlmOpenai`); they install no library. Each has its own config, never a
@@ -48,7 +51,8 @@ standard TC39 decorators, `@leyyo/core` imported first.
   `LlmOptions`, its config `Llm{Driver}Config` (`LLM_{DRIVER}_*`, token `LLM_{DRIVER}_CONFIG`)
   extends `LlmConfig`, API keys and AWS secrets `@Secret()`, the library's own non-secret
   variables as aliases. `.attach()` adds the connection to the pool (`llms.get(name)`, `main` by
-  default, `@InjectLlm`), and `LlmHost` opens and closes them with the lifecycle.
+  default, `@InjectLlm`), and `LlmHost` registers them with `connections` of `@leyyo/core` at
+  bootstrap (reading every config), opens the eager ones and closes all at shutdown.
 - A driver builds its client in `open()` from `this.resolved()` and `libraryOptionsOf(own,
 defaults)`: the defaults, then `.native(...)`, then the options, a warning where the options
   override `.native(...)`.

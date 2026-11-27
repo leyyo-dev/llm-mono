@@ -11,7 +11,7 @@ a thin layer:
 
 - one setup chain per provider (`.configure(...)`, `.native(...)`, `.attach()`), with the same
   Leyyo options for all of them,
-- named models, opened at bootstrap and closed at shutdown,
+- named models, opened on their first call (at start when eager) and closed at shutdown,
 - chats (`chat`), streamed chats (`stream`), tools, structured output, a tool loop (`run`) and
   embeddings (`embed`); the driver's own client (`native`) for everything else,
 - one set of error classes, one shape of messages, answers and usage, mapped from every driver.
@@ -33,13 +33,13 @@ Out of scope, for good or for now:
 LLM providers are remote systems (`prv.6.1`), data sources of the leyyo `dsr` rule: several of a
 kind (two OpenAI accounts, a cheap and a strong model), each owning a client.
 
-| graphdb-mono   | llm-mono     | Role                                                        |
-| -------------- | ------------ | ----------------------------------------------------------- |
-| `GraphdbBase`  | `LlmBase`    | abstract base of a connection; drivers extend it            |
-| `GraphdbSetup` | `LlmSetup`   | the setup chain, ending with `.attach()`                    |
-| `graphs`       | `llms`       | the pool of attached connections, by name (`main` default)  |
-| `GraphHost`    | `LlmHost`    | joins the lifecycle: opens at bootstrap, closes at shutdown |
-| `@InjectGraph` | `@InjectLlm` | lazy accessor over the pool                                 |
+| graphdb-mono   | llm-mono     | Role                                                                   |
+| -------------- | ------------ | ---------------------------------------------------------------------- |
+| `GraphdbBase`  | `LlmBase`    | abstract base of a connection; drivers extend it                       |
+| `GraphdbSetup` | `LlmSetup`   | the setup chain, ending with `.attach()`                               |
+| `graphs`       | `llms`       | the pool of attached connections, by name (`main` default)             |
+| `GraphHost`    | `LlmHost`    | joins the lifecycle: opens the eager ones at start, closes at shutdown |
+| `@InjectGraph` | `@InjectLlm` | lazy accessor over the pool                                            |
 
 Every driver `@leyyo/llm-{driver}` has `Llm{Driver}` (the DI class), `Llm{Driver}Setup`,
 `Llm{Driver}Options` (extending `LlmOptions`), `Llm{Driver}Config` (extending `LlmConfig`, an
@@ -113,7 +113,8 @@ const { vectors, inputTokens } = await chat.embed({ inputs: ['a text', 'another'
   `.optional()` lets the application start without the connection: it is retried in the
   background and its calls fail with `LlmUnavailableError` until it is back. The pool gives the
   connections by name (`llms.get(name)`, `llms.find(name)`, `llms.list()`), `@InjectLlm(name?)`
-  injects one, and `LlmHost` opens and closes them with the application.
+  injects one, and `LlmHost` registers them at start (reading every config), opens the eager ones
+  there and closes all at shutdown; any other opens on its first call.
 - **Calls.** `chat`, `stream`, `run` and `embed` take `model` (another model of the same
   provider), `signal`, and for chats `system`, `tools`, `toolChoice`, `maxTokens`, `temperature`,
   `topP`, `stop`, `output`, `reasoning` and `promptCache`; the defaults of the options fill what a
@@ -251,11 +252,17 @@ the drivers' `leyyo.llm.openai.responses-only`, `openai.no-stop`, `openai.invali
 
 ## 6. Lifecycle, health and metrics
 
+A connection opens on its first call (`chat`, `stream`, `run`, `embed`, `ping`), where the driver
+loads its library (`await import(...)`) and makes its client; concurrent first calls share one
+open, and a failed one gives the call its error and is tried again by the next. `LlmHost` reads
+the config of every connection at start, so a wrong config still stops the start, and opens there
+only the eager ones (`eager`, `LLM_{DRIVER}_EAGER`, `LLM_EAGER` of `LlmAreaConfig`, which wins).
 `connect` creates the client and makes no call, so a provider that is down does not stop the
 start. `ping` makes one cheap call that needs the provider and the credentials (listing the
 models; Bedrock resolves its credentials, its runtime API has no list), never a chat. With
 `@leyyo/app-infra` loaded, `LlmHost` registers a non-critical health check `llm-<name>` and attaches
-`llmMetrics`: `llm_operations_total{connection, op, result}`,
+`llmMetrics`; while a connection was never opened its check does not run and answers `UP` with
+`{ connection: 'idle' }`. The metrics: `llm_operations_total{connection, op, result}`,
 `llm_operation_duration_seconds{connection, op}`, `llm_tokens_total{connection, model, kind}` and
 `llm_cost_total{connection, model}` (the `cost` of the priced models).
 Labels never hold a prompt, an answer or a tool argument (`inf.4.3`). After a connection opened
@@ -325,3 +332,10 @@ on a fake HTTP server of its API (`testKit.httpServer` of `@leyyo/test`).
   (`computerUse`, `openaiComputer`), the computer itself is left to `@leyyo/llm-computer`; no
   retry policy of the LLM area: `maxRetries` stays the libraries', shared retries come from
   `@leyyo/util-retry` of util-mono and durable ones are queue jobs (`prd.5`).
+- 2026-11-27: a connection opens on its first call, not at start (the leyyo `dsr.3.8` rule; its
+  `direction` is `outbound`), so an application that never calls a model loads no library. The
+  driver loads its library in `open()` through `src/{driver}-library.ts`, and the library is
+  re-exported only from the driver's `/sdk` subpath (`openai`, `anthropic`, `genai`, `mistral` and
+  `mistralErrors`, `bedrock`, `ollama`), never from its main entry. `eager` (option),
+  `LLM_{DRIVER}_EAGER` and `LLM_EAGER` (`LlmAreaConfig`, it wins) open it at start. A driver on
+  `@leyyo/llm-openai` builds its client in `clientOf(options, sdk)` from the loaded module.

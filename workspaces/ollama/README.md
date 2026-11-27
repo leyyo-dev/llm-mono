@@ -24,8 +24,7 @@
 
 # @leyyo/llm-ollama
 
-The Ollama driver of `@leyyo/llm`, on `ollama`: local and self-hosted models. Applications import
-the library from here (`ollama`).
+The Ollama driver of `@leyyo/llm`, on `ollama`: local and self-hosted models.
 
 ```ts
 import { LLM_OLLAMA_CONFIG, LlmOllama } from '@leyyo/llm-ollama';
@@ -38,6 +37,15 @@ const local = LlmOllama.create('local')
     embeddingModel: 'all-minilm',
   })
   .attach();
+```
+
+The driver loads `ollama` when a connection opens (its first call, or at start when it is eager), so
+importing `@leyyo/llm-ollama` loads no library. An application that needs the library itself imports
+it from the `/sdk` subpath, never from the main entry; an import of `ollama` from
+`@leyyo/llm-ollama` must change to:
+
+```ts
+import { ollama } from '@leyyo/llm-ollama/sdk';
 ```
 
 The address is `http://127.0.0.1:11434` when the options give none. `apiKey` is sent as a bearer
@@ -63,7 +71,8 @@ prompt it last ran on its own, so `promptCache` changes nothing. The library doe
 | `LLM_OLLAMA_STREAM_IDLE_TIMEOUT_MS` | integer \| undefined | (optional) |        |         |
 | `LLM_OLLAMA_PING_TIMEOUT_MS`        | integer \| undefined | (optional) |        |         |
 | `LLM_OLLAMA_MAX_RETRIES`            | integer \| undefined | (optional) |        |         |
+| `LLM_OLLAMA_EAGER`                  | boolean \| undefined | (optional) |        |         |
 
-The timeouts are ceilings that only stop a call from waiting forever: `LLM_OLLAMA_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_OLLAMA_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_OLLAMA_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off.
+The timeouts are ceilings that only stop a call from waiting forever: `LLM_OLLAMA_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_OLLAMA_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_OLLAMA_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off. `LLM_OLLAMA_EAGER=true` opens the connection at start instead of on its first call; `LLM_EAGER` wins over it.
 
 Read only when an instance is configured with the config of the driver (on demand); an instance named other than `main` reads the same keys with its name after the prefix (`LLM_OLLAMA_SUMMARY_API_KEY`). An application that gives options sets none of them.
