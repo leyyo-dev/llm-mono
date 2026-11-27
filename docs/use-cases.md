@@ -263,7 +263,7 @@ driver runs, against the memory model and against the real provider when its key
 
 ```ts
 const llm = LlmMemory.create('summary').configure({ model: 'memory' }).attach();
-await llm.connect();
+await new LlmHost().connect(); // the start: LlmMemory opens there
 llm.native.replies.push('A short summary.');
 // ... call the service ...
 assert.equal(llm.native.prompts.length, 1);
@@ -279,7 +279,7 @@ assert.equal(llm.native.prompts.length, 1);
 - The suites against the real providers (OpenAI, Qwen, Anthropic, Google, Mistral, Bedrock, Azure
   OpenAI) are written but not yet run on accounts (todo [1], `acc`).
 
-**llm-u24**
+**llm-u24** llm-t286
 
 ## Bridges to LangChain and the Vercel AI SDK (2026-11-13)
 
@@ -375,8 +375,11 @@ import { openai } from '@leyyo/llm-openai/sdk';
 - Pods that never call a model load no model library.
 - A config mistake still stops the start; only the provider's answer waits for the first call.
 - Operations open every connection at start with one key, without a code change.
+- The memory model of the tests (`LlmMemory`) opens at start, as it loads nothing: a test pushes
+  its replies to `native.replies` right after the start. `eager: false` or `LLM_EAGER=false`
+  leaves it for its first call, to test the lazy path.
 
-**llm-u285** llm-t277, llm-t278, llm-t279, llm-t280, llm-t281, llm-t282, llm-t283, llm-t284
+**llm-u285** llm-t277, llm-t278, llm-t279, llm-t280, llm-t281, llm-t282, llm-t283, llm-t284, llm-t286
 
 ## At parity with NestJS
 

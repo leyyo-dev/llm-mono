@@ -256,7 +256,8 @@ A connection opens on its first call (`chat`, `stream`, `run`, `embed`, `ping`),
 loads its library (`await import(...)`) and makes its client; concurrent first calls share one
 open, and a failed one gives the call its error and is tried again by the next. `LlmHost` reads
 the config of every connection at start, so a wrong config still stops the start, and opens there
-only the eager ones (`eager`, `LLM_{DRIVER}_EAGER`, `LLM_EAGER` of `LlmAreaConfig`, which wins).
+only the eager ones (`eager`, `LLM_{DRIVER}_EAGER`, `LLM_EAGER` of `LlmAreaConfig`, which wins;
+`LlmMemory` is eager unless told otherwise, through `static defaultEager`).
 `connect` creates the client and makes no call, so a provider that is down does not stop the
 start. `ping` makes one cheap call that needs the provider and the credentials (listing the
 models; Bedrock resolves its credentials, its runtime API has no list), never a chat. With
@@ -275,7 +276,8 @@ leyyo/common-mono), the API keys as digests.
 then on its own (JSON of the schema for structured output, a call of a tool the user names or that
 is forced, the outputs of the tools after their results, the user's text otherwise). A word is a
 token; its embeddings hash the words, so texts that share words are close. It keeps every prompt
-in `native.prompts`. The shared suite runs on it.
+in `native.prompts`. It opens at start unless `eager: false`, so a test pushes its replies right
+after the start. The shared suite runs on it.
 
 ## 8. Tests
 

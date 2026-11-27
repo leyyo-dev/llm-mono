@@ -19,7 +19,8 @@ The developer tools (version, commit, publish, banner) come from the global leyy
   entry (`openai`, `anthropic`, `genai`, `mistral` and `mistralErrors`, `bedrock`, `ollama`),
   never from its main entry: a connection opens on its first call (`dsr.3.8`, direction
   `outbound`; `eager`, `LLM_{DRIVER}_EAGER`, `LLM_EAGER` open it at start), and the driver loads
-  its library there with `await import(...)` through its `src/{driver}-library.ts`.
+  its library there with `await import(...)` through its `src/{driver}-library.ts`. A driver's
+  `static defaultEager` stays `false`; only `LlmMemory`, which opens nothing real, sets `true`.
 - `@leyyo/llm-qwen` (DashScope) and `@leyyo/llm-azure-openai` (an Azure OpenAI resource) speak
   OpenAI's protocol and build on `@leyyo/llm-openai` as a peer dependency (`LlmQwen` and
   `LlmAzureOpenai` extend `LlmOpenai`); they install no library. Each has its own config, never a

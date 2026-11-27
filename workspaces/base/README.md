@@ -126,6 +126,12 @@ Concurrent first calls share one open. The start still reads the config of every
 opened or not: a config that does not load stops it. A first open that fails gives the call the
 error of the open, and the next call opens again.
 
+`LlmMemory` of `@leyyo/llm/testing` opens at start by default: it loads nothing and opens nothing
+real, so a test reads its `native` right after the start. `.configure({ eager: false })` leaves it
+for its first call, and `LLM_EAGER=false` still wins over both. A driver sets this in
+`static defaultEager` (`false` on `LlmBase`, `true` on `LlmMemory`); a connection's own `eager`
+wins over it.
+
 `native` throws the developer error `leyyo.llm.not-open` while the connection is not open: await
 `connect()` first, or read it after a first call. To open a connection at start:
 
@@ -134,11 +140,11 @@ LlmOpenai.configure(LLM_OPENAI_CONFIG); // with LLM_OPENAI_EAGER=true, or LLM_EA
 LlmOpenai.named('summary').configure({ apiKey, model: 'gpt-5-mini', eager: true });
 ```
 
-| Key                  | Default | What it does                                                                                   |
-| -------------------- | ------- | ---------------------------------------------------------------------------------------------- |
-| `eager` (option)     | `false` | this connection opens at start                                                                 |
-| `LLM_{DRIVER}_EAGER` | unset   | the same, from the config of a connection (`LLM_OPENAI_EAGER`)                                 |
-| `LLM_EAGER`          | unset   | every LLM connection opens at start (`true`) or on its first call (`false`); it wins over both |
+| Key                  | Default                          | What it does                                                                                   |
+| -------------------- | -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `eager` (option)     | `false` (`true` for `LlmMemory`) | this connection opens at start                                                                 |
+| `LLM_{DRIVER}_EAGER` | unset                            | the same, from the config of a connection (`LLM_OPENAI_EAGER`)                                 |
+| `LLM_EAGER`          | unset                            | every LLM connection opens at start (`true`) or on its first call (`false`); it wins over both |
 
 `LLM_EAGER` is read by `LlmAreaConfig` (FQN `LLM_AREA_CONFIG`, `leyyo.llm.LlmAreaConfig`; `LlmConfig`
 holds the keys every driver's config shares). A driver re-exports its library only from its `/sdk`
@@ -234,9 +240,10 @@ const { response } = await llm.run({ messages, tools: [tool] });
 
 The memory implementation is `LlmMemory` of `@leyyo/llm/testing`: it has no config, so `.configure(...)` takes
 only options (with `models` and `dimensions`); it gives the replies pushed to `native.replies`,
-answers on its own otherwise, and keeps every prompt in `native.prompts`. Like every connection it
-opens on its first call, so a test that pushes replies before that opens it first
-(`await llm.connect()`, or `eager: true` in its options).
+answers on its own otherwise, and keeps every prompt in `native.prompts`. It opens at start
+(`LlmHost`), so a test pushes its replies right after the start, before the first call; with
+`eager: false` (or `LLM_EAGER=false`) it opens on its first call like a driver, and `native`
+throws until then.
 
 ## Hooks
 

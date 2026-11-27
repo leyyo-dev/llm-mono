@@ -24,7 +24,7 @@
 Large language models of the Leyyo platform for Node.js: the LLM base and its drivers, data sources
 of the leyyo `dsr` rule. A model is named, set up the same way for every provider (`.configure(...)`
 with options or the driver's `LLM_{DRIVER}_*` config), opens on its first call (at start when it is
-eager: `eager`, `LLM_{DRIVER}_EAGER` or `LLM_EAGER`) and closes at shutdown, and is
+eager: `eager`, `LLM_{DRIVER}_EAGER` or `LLM_EAGER`; the memory model of the tests is by default) and closes at shutdown, and is
 injected into services. A driver loads its library only when a connection opens and re-exports it
 only from its `/sdk` subpath (`import { openai } from '@leyyo/llm-openai/sdk'`). It chats, streams, calls tools, gives structured output, runs a tool
 loop and makes embeddings; everything else goes through the library's own client (`native`).
