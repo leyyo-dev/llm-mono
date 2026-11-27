@@ -1,18 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import {
-  ApiError,
-  FunctionCallingConfigMode,
+import type * as GenaiSdk from '@google/genai';
+import type {
   GoogleGenAI,
   ThinkingLevel,
-  type Content,
-  type ContentEmbedding,
-  type GenerateContentConfig,
-  type GenerateContentParameters,
-  type GenerateContentResponse,
-  type GoogleGenAIOptions,
-  type Part,
-  type ThinkingConfig,
-  type ToolConfig,
+  Content,
+  ContentEmbedding,
+  GenerateContentConfig,
+  GenerateContentParameters,
+  GenerateContentResponse,
+  GoogleGenAIOptions,
+  Part,
+  ThinkingConfig,
+  ToolConfig,
 } from '@google/genai';
 import { DeveloperError, networkErrors, type HookSet } from '@leyyo/core';
 import {
@@ -39,6 +38,7 @@ import {
 } from '@leyyo/llm';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
 import { LlmGoogleConfig, type LlmGoogleOptions } from './config/google.config.ts';
+import { googleLibrary } from './google-library.ts';
 
 /**
  * The setup of `LlmGoogle`: `.configure(...)`, `.native(...)` with the options of the `GoogleGenAI`
@@ -96,12 +96,12 @@ interface Collected {
   readonly content: LlmAssistantPart[];
 }
 
-/** The thinking levels of Gemini, by the effort of the base. */
+/** The thinking levels of Gemini (their keys in `ThinkingLevel`), by the effort of the base. */
 const LEVELS = {
-  low: ThinkingLevel.LOW,
-  medium: ThinkingLevel.MEDIUM,
-  high: ThinkingLevel.HIGH,
-} as const;
+  low: 'LOW',
+  medium: 'MEDIUM',
+  high: 'HIGH',
+} as const satisfies Readonly<Record<string, keyof typeof ThinkingLevel>>;
 
 /** Why an answer stopped, gathered over the chunks of a stream. */
 interface FinishState {
@@ -223,7 +223,9 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
                   retryOptions: { ...library.httpOptions?.retryOptions, attempts: maxRetries + 1 },
                 }),
           };
-    return new GoogleGenAI({
+    // Loaded on the first open: an application whose connections never open never loads it.
+    const sdk = await googleLibrary.load();
+    return new sdk.GoogleGenAI({
       ...library,
       ...(httpOptions === undefined ? {} : { httpOptions }),
       ...(googleAuthOptions === undefined ? {} : { googleAuthOptions }),
@@ -293,7 +295,8 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
   }
 
   protected async complete(native: GoogleGenAI, prompt: LlmPrompt): Promise<LlmReply> {
-    const params = this._paramsOf(prompt);
+    // Loaded already, when the connection opened.
+    const params = this._paramsOf(prompt, await googleLibrary.load());
     const response = await native.models.generateContent({
       ...params,
       config: { ...params.config, ...this._httpTimeoutOf(prompt) },
@@ -309,7 +312,9 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
   }
 
   protected async *streamReply(native: GoogleGenAI, prompt: LlmPrompt): AsyncIterable<LlmDelta> {
-    const stream = await native.models.generateContentStream(this._paramsOf(prompt));
+    const stream = await native.models.generateContentStream(
+      this._paramsOf(prompt, await googleLibrary.load()),
+    );
     const collected: Collected = { content: [] };
     let state: FinishState | undefined;
     let model = prompt.model;
@@ -367,7 +372,9 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
   }
 
   protected errorClassOf(e: unknown): LlmErrorClass | undefined {
-    if (e instanceof ApiError) {
+    // Not loaded yet: the error cannot be one of the library.
+    const sdk = googleLibrary.loaded;
+    if (sdk !== undefined && e instanceof sdk.ApiError) {
       return this._statusClassOf(e.status, e.message);
     }
     return this._isNetworkError(e) ? LlmUnavailableError : undefined;
@@ -409,8 +416,8 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
     return call.timeoutMs === undefined ? {} : { httpOptions: { timeout: call.timeoutMs } };
   }
 
-  /** The request of `generateContent`. */
-  private _paramsOf(prompt: LlmPrompt): GenerateContentParameters {
+  /** The request of `generateContent`; `sdk` is the loaded module of `@google/genai`. */
+  private _paramsOf(prompt: LlmPrompt, sdk: typeof GenaiSdk): GenerateContentParameters {
     const config: GenerateContentConfig = {
       abortSignal: prompt.signal,
       ...(prompt.system === undefined ? {} : { systemInstruction: prompt.system }),
@@ -426,7 +433,7 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
                 })),
               },
             ],
-            toolConfig: this._toolConfigOf(prompt),
+            toolConfig: this._toolConfigOf(prompt, sdk),
           }),
       ...(prompt.maxTokens === undefined ? {} : { maxOutputTokens: prompt.maxTokens }),
       ...(prompt.temperature === undefined ? {} : { temperature: prompt.temperature }),
@@ -437,7 +444,7 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
         : { responseMimeType: 'application/json', responseJsonSchema: prompt.output.schema }),
       ...(prompt.reasoning === undefined
         ? {}
-        : { thinkingConfig: this._thinkingOf(prompt.reasoning) }),
+        : { thinkingConfig: this._thinkingOf(prompt.reasoning, sdk) }),
     };
     return {
       model: prompt.model,
@@ -447,12 +454,12 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
   }
 
   /** The thinking of a request: its thoughts included, a budget or a level. */
-  private _thinkingOf(reasoning: LlmReasoning): ThinkingConfig {
+  private _thinkingOf(reasoning: LlmReasoning, sdk: typeof GenaiSdk): ThinkingConfig {
     const { budgetTokens, effort } = reasoning;
     return {
       includeThoughts: true,
       ...(budgetTokens === undefined ? {} : { thinkingBudget: budgetTokens }),
-      ...(effort === undefined ? {} : { thinkingLevel: LEVELS[effort] }),
+      ...(effort === undefined ? {} : { thinkingLevel: sdk.ThinkingLevel[LEVELS[effort]] }),
     };
   }
 
@@ -484,7 +491,8 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
     };
   }
 
-  private _toolConfigOf(prompt: LlmPrompt): ToolConfig {
+  private _toolConfigOf(prompt: LlmPrompt, sdk: typeof GenaiSdk): ToolConfig {
+    const { FunctionCallingConfigMode } = sdk;
     const choice = prompt.toolChoice;
     if (typeof choice !== 'string') {
       return {

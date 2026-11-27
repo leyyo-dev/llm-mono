@@ -12,6 +12,7 @@ export {
   type LlmEmbedded,
   type LlmSettings,
 } from './base.ts';
+export { LLM_AREA_CONFIG, LlmAreaConfig } from './config/llm-area.config.ts';
 export { LlmConfig } from './config/llm-config.dto.ts';
 
 export { LlmAuthenticationError } from './llm-authentication.error.ts';

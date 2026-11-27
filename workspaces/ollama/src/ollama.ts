@@ -1,13 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import {
-  Ollama,
-  type ChatRequest,
-  type ChatResponse,
-  type Config,
-  type Message,
-  type Tool,
-  type ToolCall,
-} from 'ollama';
+import type { ChatRequest, ChatResponse, Config, Message, Ollama, Tool, ToolCall } from 'ollama';
 import { DeveloperError, networkErrors, type HookSet } from '@leyyo/core';
 import {
   LlmBase,
@@ -28,6 +20,7 @@ import {
   type LlmToolCallPart,
 } from '@leyyo/llm';
 import { LlmOllamaConfig, type LlmOllamaOptions } from './config/ollama.config.ts';
+import { ollamaLibrary } from './ollama-library.ts';
 
 /**
  * The setup of `LlmOllama`: `.configure(...)`, `.native(...)` with the config of the `Ollama`
@@ -107,7 +100,7 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
   }
 
   /** @throws {DeveloperError} `leyyo.llm.ollama.no-retries` for `maxRetries` above 0. */
-  protected open(): Promise<Ollama> {
+  protected async open(): Promise<Ollama> {
     const { baseUrl, apiKey, maxRetries } = this.resolved();
     if (maxRetries !== undefined && maxRetries > 0) {
       throw new DeveloperError('leyyo.llm.ollama.no-retries', 'The Ollama library does not retry', {
@@ -134,7 +127,9 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
     // The API key joins the headers of `.native(...)`, so the library never reads OLLAMA_API_KEY.
     const client: Partial<Config> =
       apiKey === undefined ? config : { ...config, headers: this._headersOf(config, apiKey) };
-    return Promise.resolve(new Ollama({ ...client, fetch: signalled }));
+    // Loaded on the first open: an application whose connections never open never loads it.
+    const sdk = await ollamaLibrary.load();
+    return new sdk.Ollama({ ...client, fetch: signalled });
   }
 
   /** The headers of `.native(...)`, in any form `fetch` takes, with the API key as a bearer token. */

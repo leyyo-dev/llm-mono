@@ -1,23 +1,20 @@
 import { networkErrors, type HookSet } from '@leyyo/core';
 import { awsCredentials } from '@leyyo/cloud-aws';
-import {
+import type {
   BedrockRuntimeClient,
-  ConverseCommand,
-  ConverseStreamCommand,
-  InvokeModelCommand,
-  type AudioFormat,
-  type BedrockRuntimeClientConfig,
-  type ContentBlock,
-  type ConverseRequest,
-  type DocumentFormat,
-  type ImageFormat,
-  type Message,
-  type StopReason,
-  type SystemContentBlock,
-  type Tool,
-  type ToolChoice,
-  type ToolConfiguration,
-  type ToolUseBlock,
+  AudioFormat,
+  BedrockRuntimeClientConfig,
+  ContentBlock,
+  ConverseRequest,
+  DocumentFormat,
+  ImageFormat,
+  Message,
+  StopReason,
+  SystemContentBlock,
+  Tool,
+  ToolChoice,
+  ToolConfiguration,
+  ToolUseBlock,
 } from '@aws-sdk/client-bedrock-runtime';
 import {
   LlmAuthenticationError,
@@ -41,6 +38,7 @@ import {
   type LlmSettings,
   type LlmToolCallPart,
 } from '@leyyo/llm';
+import { bedrockLibrary } from './bedrock-library.ts';
 import { LlmBedrockConfig, type LlmBedrockOptions } from './config/bedrock.config.ts';
 
 /**
@@ -234,21 +232,20 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
    * @throws {DeveloperError} `leyyo.cloud.aws.partial-credentials`, `.conflicting-credentials` or
    * `.missing-role` when the credential options don't fit together (`@leyyo/cloud-aws`).
    */
-  protected open(): Promise<BedrockRuntimeClient> {
+  protected async open(): Promise<BedrockRuntimeClient> {
     const options = this.resolved();
     const { region, endpoint, apiKey, maxRetries } = options;
     const credentials = awsCredentials.sdkProviderOf(options);
-    return Promise.resolve(
-      new BedrockRuntimeClient(
-        this.libraryOptionsOf<BedrockRuntimeClientConfig>({
-          region,
-          endpoint,
-          credentials,
-          token: apiKey === undefined ? undefined : { token: apiKey },
-          maxAttempts: maxRetries === undefined ? undefined : maxRetries + 1,
-        }),
-      ),
-    );
+    const config = this.libraryOptionsOf<BedrockRuntimeClientConfig>({
+      region,
+      endpoint,
+      credentials,
+      token: apiKey === undefined ? undefined : { token: apiKey },
+      maxAttempts: maxRetries === undefined ? undefined : maxRetries + 1,
+    });
+    // Loaded on the first open: an application whose connections never open never loads it.
+    const sdk = await bedrockLibrary.load();
+    return new sdk.BedrockRuntimeClient(config);
   }
 
   protected shut(native: BedrockRuntimeClient): Promise<void> {
@@ -268,6 +265,8 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
   }
 
   protected async complete(native: BedrockRuntimeClient, prompt: LlmPrompt): Promise<LlmReply> {
+    // Loaded already, when the connection opened.
+    const { ConverseCommand } = await bedrockLibrary.load();
     const response = await native.send(
       new ConverseCommand(this._requestOf(prompt)),
       this._sendOptionsOf(prompt),
@@ -315,6 +314,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
   ): AsyncIterable<LlmDelta> {
     // Without requestTimeout: the HTTP/2 handler ends an idle event stream quietly, as if it were
     // complete; the idle timeout of the base aborts it through the signal instead.
+    const { ConverseStreamCommand } = await bedrockLibrary.load();
     const response = await native.send(new ConverseStreamCommand(this._requestOf(prompt)), {
       abortSignal: prompt.signal,
     });
@@ -475,6 +475,7 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     body: Record<string, unknown>,
     call: { readonly signal: AbortSignal; readonly timeoutMs?: number },
   ): Promise<Record<string, unknown>> {
+    const { InvokeModelCommand } = await bedrockLibrary.load();
     const response = await native.send(
       new InvokeModelCommand({
         modelId,

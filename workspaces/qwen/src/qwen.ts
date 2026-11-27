@@ -1,6 +1,7 @@
 import { DeveloperError, type HookSet } from '@leyyo/core';
 import type { LlmAudioPart, LlmHook, LlmPrompt, LlmReasoning, LlmSettings } from '@leyyo/llm';
-import { LlmOpenai, LlmOpenaiSetup, type openai } from '@leyyo/llm-openai';
+import { LlmOpenai, LlmOpenaiSetup } from '@leyyo/llm-openai';
+import type { openai } from '@leyyo/llm-openai/sdk';
 import { LlmQwenConfig, type LlmQwenOptions } from './config/qwen.config.ts';
 import type { QwenRegion } from './qwen-region.ts';
 

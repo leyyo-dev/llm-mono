@@ -18,7 +18,8 @@ import {
 import { llmSuite } from '@leyyo/llm/testing/suite';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
-import { LLM_OLLAMA_CONFIG, LlmOllama, LlmOllamaConfig, ollama } from '@leyyo/llm-ollama';
+import { LLM_OLLAMA_CONFIG, LlmOllama, LlmOllamaConfig } from '@leyyo/llm-ollama';
+import { ollama } from '@leyyo/llm-ollama/sdk';
 
 /** The JSON body of a request of the fake provider; `{}` without one. */
 const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>

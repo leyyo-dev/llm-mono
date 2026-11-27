@@ -1,10 +1,5 @@
 import type { HookSet } from '@leyyo/core';
-import Anthropic, {
-  APIConnectionError,
-  APIConnectionTimeoutError,
-  APIError,
-  type ClientOptions,
-} from '@anthropic-ai/sdk';
+import type { Anthropic, ClientOptions } from '@anthropic-ai/sdk';
 import type {
   ContentBlock,
   ContentBlockParam,
@@ -37,6 +32,7 @@ import {
   type LlmHook,
   type LlmSettings,
 } from '@leyyo/llm';
+import { anthropicLibrary } from './anthropic-library.ts';
 import { LlmAnthropicConfig, type LlmAnthropicOptions } from './config/anthropic.config.ts';
 
 /**
@@ -185,7 +181,7 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
     );
   }
 
-  protected open(): Promise<Anthropic> {
+  protected async open(): Promise<Anthropic> {
     const { apiKey, baseUrl, maxRetries } = this.resolved();
     const library = this.libraryOptionsOf<ClientOptions>(
       { apiKey, baseURL: baseUrl, maxRetries },
@@ -193,13 +189,13 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
     );
     // `null` keeps the client from reading ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN; it takes
     // one credential, so the one `.native(...)` did not give stays out.
-    return Promise.resolve(
-      new Anthropic({
-        ...library,
-        apiKey: library.apiKey ?? null,
-        authToken: library.apiKey == null ? (library.authToken ?? null) : null,
-      }),
-    );
+    // Loaded on the first open: an application whose connections never open never loads it.
+    const sdk = await anthropicLibrary.load();
+    return new sdk.Anthropic({
+      ...library,
+      apiKey: library.apiKey ?? null,
+      authToken: library.apiKey == null ? (library.authToken ?? null) : null,
+    });
   }
 
   protected shut(): Promise<void> {
@@ -335,13 +331,18 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
   }
 
   protected errorClassOf(e: unknown): LlmErrorClass | undefined {
-    if (e instanceof APIConnectionTimeoutError) {
+    // Not loaded yet: the error cannot be one of the library.
+    const sdk = anthropicLibrary.loaded;
+    if (sdk === undefined) {
+      return undefined;
+    }
+    if (e instanceof sdk.APIConnectionTimeoutError) {
       return LlmTimeoutError;
     }
-    if (e instanceof APIConnectionError) {
+    if (e instanceof sdk.APIConnectionError) {
       return LlmUnavailableError;
     }
-    if (!(e instanceof APIError)) {
+    if (!(e instanceof sdk.APIError)) {
       return undefined;
     }
     // The SDK types the status of a caught APIError as any.

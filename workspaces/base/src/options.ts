@@ -42,4 +42,11 @@ export interface LlmOptions {
    * (`gpt-5-mini`); a priced model's usage gets its `cost`, and `llm_cost_total` counts it.
    */
   readonly prices?: Readonly<Record<string, LlmPrice>> | undefined;
+  /**
+   * Whether the connection opens at start. Off by default: an LLM connection only makes calls, so
+   * it opens on its first call (a chat, a stream, an embedding, a ping), where the driver loads its
+   * library and makes its client, and a wrong secret shows there. Its config is still read and
+   * checked at start. `LLM_EAGER` wins over it.
+   */
+  readonly eager?: boolean | undefined;
 }

@@ -1,6 +1,7 @@
 import type { HookSet } from '@leyyo/core';
 import type { LlmHook, LlmSettings } from '@leyyo/llm';
-import { LlmOpenai, LlmOpenaiSetup, openai } from '@leyyo/llm-openai';
+import { LlmOpenai, LlmOpenaiSetup } from '@leyyo/llm-openai';
+import type { openai } from '@leyyo/llm-openai/sdk';
 import { LlmAzureOpenaiConfig, type LlmAzureOpenaiOptions } from './config/azure-openai.config.ts';
 
 /**
@@ -44,7 +45,7 @@ export class LlmAzureOpenai extends LlmOpenai<LlmAzureOpenaiOptions> {
     super('azure-openai', name, settings, library, hooks);
   }
 
-  protected override clientOf(options: LlmAzureOpenaiOptions): openai.OpenAI {
+  protected override clientOf(options: LlmAzureOpenaiOptions, sdk: typeof openai): openai.OpenAI {
     const { apiKey, baseUrl, endpoint, apiVersion, deployment, organization, project, maxRetries } =
       options;
     const library = this.libraryOptionsOf<openai.AzureClientOptions>(
@@ -62,7 +63,7 @@ export class LlmAzureOpenai extends LlmOpenai<LlmAzureOpenaiOptions> {
     );
     // Empty values keep the client from reading AZURE_OPENAI_API_KEY, OPENAI_API_VERSION and
     // OPENAI_BASE_URL; AZURE_OPENAI_ENDPOINT is read only without an endpoint and a baseURL.
-    return new openai.AzureOpenAI({
+    return new sdk.AzureOpenAI({
       ...library,
       apiKey: library.apiKey ?? '',
       apiVersion: library.apiVersion ?? '',

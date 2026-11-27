@@ -26,7 +26,8 @@ import {
   InvalidRequestError,
   RequestTimeoutError,
 } from '@mistralai/mistralai/models/errors';
-import { LLM_MISTRAL_CONFIG, LlmMistral, LlmMistralConfig, mistral } from '@leyyo/llm-mistral';
+import { LLM_MISTRAL_CONFIG, LlmMistral, LlmMistralConfig } from '@leyyo/llm-mistral';
+import { mistral } from '@leyyo/llm-mistral/sdk';
 
 /** The JSON body of a request of the fake provider; `{}` without one. */
 const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>

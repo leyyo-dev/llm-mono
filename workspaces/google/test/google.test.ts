@@ -20,7 +20,8 @@ import {
   type TestHttpHandler,
   type TestHttpServer,
 } from '@leyyo/test';
-import { genai, LLM_GOOGLE_CONFIG, LlmGoogle, LlmGoogleConfig } from '@leyyo/llm-google';
+import { LLM_GOOGLE_CONFIG, LlmGoogle, LlmGoogleConfig } from '@leyyo/llm-google';
+import { genai } from '@leyyo/llm-google/sdk';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
 
 /** The JSON body of a request of the fake provider; `{}` without one. */

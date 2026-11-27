@@ -27,11 +27,11 @@ import {
   LLM_OPENAI_CONFIG,
   LlmOpenai,
   LlmOpenaiConfig,
-  openai,
   OpenaiApiItems,
   openaiComputer,
   OpenaiComputerEnvironmentItems,
 } from '@leyyo/llm-openai';
+import { openai } from '@leyyo/llm-openai/sdk';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
 
 /** Every chunk of a stream. */
@@ -94,8 +94,10 @@ describe('OpenAI', () => {
     );
   });
 
-  test('[llm-t243] maps the API errors by their status', () => {
+  test('[llm-t243] maps the API errors by their status', async () => {
     const llm = attached('errors');
+    // The library loads when the connection opens; an error of it exists only after that.
+    await llm.connect();
     const of = (status: number): unknown =>
       llm.mapError(
         openai.APIError.generate(status, { error: { message: 'x' } }, 'x', new Headers()),

@@ -10,7 +10,8 @@ import {
   LlmAzureOpenai,
   LlmAzureOpenaiConfig,
 } from '@leyyo/llm-azure-openai';
-import { LlmOpenai, openai } from '@leyyo/llm-openai';
+import { LlmOpenai } from '@leyyo/llm-openai';
+import { openai } from '@leyyo/llm-openai/sdk';
 
 // Runs against an Azure OpenAI resource when LLM_AZURE_OPENAI_ENDPOINT and _API_KEY are set, with
 // LLM_AZURE_OPENAI_API_VERSION and the deployments in _MODEL and _EMBEDDING_MODEL; skipped

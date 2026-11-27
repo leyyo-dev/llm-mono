@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Mistral, type SDKOptions } from '@mistralai/mistralai';
+import type { Mistral, SDKOptions } from '@mistralai/mistralai';
 import type { RetryConfig } from '@mistralai/mistralai/lib/retries';
 import type {
   ChatCompletionRequest,
@@ -7,13 +7,6 @@ import type {
   FunctionCall,
   ToolCall,
 } from '@mistralai/mistralai/models/components';
-import {
-  ConnectionError,
-  InvalidRequestError,
-  MistralError,
-  RequestTimeoutError,
-  SDKValidationError,
-} from '@mistralai/mistralai/models/errors';
 import type { HookSet } from '@leyyo/core';
 import {
   LlmBase,
@@ -36,6 +29,7 @@ import {
   type LlmToolCallPart,
 } from '@leyyo/llm';
 import { LlmMistralConfig, type LlmMistralOptions } from './config/mistral.config.ts';
+import { mistralLibrary } from './mistral-library.ts';
 
 /**
  * The setup of `LlmMistral`: `.configure(...)`, `.native(...)` with the options of the `Mistral`
@@ -146,16 +140,15 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
     );
   }
 
-  protected open(): Promise<Mistral> {
+  protected async open(): Promise<Mistral> {
     const { apiKey, baseUrl, maxRetries } = this.resolved();
-    return Promise.resolve(
-      new Mistral(
-        this.libraryOptionsOf<SDKOptions>(
-          { apiKey, serverURL: baseUrl, retryConfig: this._retryOf(maxRetries) },
-          { apiKey: '' },
-        ),
-      ),
+    const options = this.libraryOptionsOf<SDKOptions>(
+      { apiKey, serverURL: baseUrl, retryConfig: this._retryOf(maxRetries) },
+      { apiKey: '' },
     );
+    // Loaded on the first open: an application whose connections never open never loads it.
+    const { sdk } = await mistralLibrary.load();
+    return new sdk.Mistral(options);
   }
 
   /** The retry of the SDK for a number of retries: none for 0, a backoff of about `n` waits. */
@@ -290,6 +283,18 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
   }
 
   protected errorClassOf(e: unknown): LlmErrorClass | undefined {
+    // Not loaded yet: the error cannot be one of the library.
+    const errors = mistralLibrary.loaded?.errors;
+    if (errors === undefined) {
+      return undefined;
+    }
+    const {
+      ConnectionError,
+      InvalidRequestError,
+      MistralError,
+      RequestTimeoutError,
+      SDKValidationError,
+    } = errors;
     if (e instanceof RequestTimeoutError) {
       return LlmTimeoutError;
     }

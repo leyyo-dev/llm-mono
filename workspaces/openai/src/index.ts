@@ -22,5 +22,3 @@ export type {
   OpenaiComputerUse,
   OpenaiSafetyCheck,
 } from './types.ts';
-// The only OpenAI client of the process; applications import it from here.
-export * as openai from 'openai';

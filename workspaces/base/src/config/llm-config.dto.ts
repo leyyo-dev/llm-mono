@@ -3,7 +3,7 @@ import type { LlmOptions } from '../options.ts';
 
 /**
  * The fields every driver's config shares, `<PREFIX>_MODEL`, `_EMBEDDING_MODEL`, `_MAX_TOKENS`,
- * `_TIMEOUT_MS`, `_STREAM_IDLE_TIMEOUT_MS`, `_PING_TIMEOUT_MS`, `_MAX_RETRIES`; the prices are
+ * `_TIMEOUT_MS`, `_STREAM_IDLE_TIMEOUT_MS`, `_PING_TIMEOUT_MS`, `_MAX_RETRIES`, `_EAGER`; the prices are
  * given in the options only. A driver's config class extends it under its own `@Config`. The
  * timeouts have no field initializer: their defaults (`LLM_DEFAULT_*_MS`) are the base's, the same
  * for options given in code and for the config.
@@ -23,4 +23,9 @@ export class LlmConfig implements LlmOptions {
   @Field('leyyo.core.Integer | undefined') pingTimeoutMs: number | undefined;
   /** How many times the library retries a failed call. */
   @Field('leyyo.core.Integer | undefined') maxRetries: number | undefined;
+  /**
+   * `<PREFIX>_EAGER`: the connection opens at start; off when missing (it opens on its first
+   * call). `LLM_EAGER` wins over it.
+   */
+  @Field('boolean | undefined') eager: boolean | undefined;
 }

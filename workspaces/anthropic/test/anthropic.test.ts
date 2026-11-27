@@ -16,12 +16,8 @@ import {
 import { llmSuite } from '@leyyo/llm/testing/suite';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
-import {
-  anthropic,
-  LLM_ANTHROPIC_CONFIG,
-  LlmAnthropic,
-  LlmAnthropicConfig,
-} from '@leyyo/llm-anthropic';
+import { LLM_ANTHROPIC_CONFIG, LlmAnthropic, LlmAnthropicConfig } from '@leyyo/llm-anthropic';
+import { anthropic } from '@leyyo/llm-anthropic/sdk';
 
 /** The JSON body of a request of the fake provider; `{}` without one. */
 const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>

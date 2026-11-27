@@ -3,10 +3,12 @@ import {
   healthChecks,
   Injectable,
   type Connection,
+  type ConnectionSpec,
   logger,
   OnBootstrap,
   OnShutdown,
 } from '@leyyo/core';
+import type { LlmBase } from './base.ts';
 import { LlmUnavailableError } from './llm-unavailable.error.ts';
 import { llms } from './pool.ts';
 
@@ -15,32 +17,30 @@ const log = logger.named('leyyo.llm.LlmHost');
 // The pool with the methods the package uses itself.
 
 /**
- * Puts the LLM connections into the lifecycle: they open at bootstrap and close at shutdown.
- * Every connection gets a non-critical health check, `llm-<name>`, in `healthChecks` of
- * `@leyyo/core`, and `llmMetrics` measures the operations through `metricFactory`; both report
- * once the application plugs in its infra package. Joins the application when the package is
- * imported; never call it yourself.
+ * Puts the LLM connections into the lifecycle: an eager one (`.configure({ eager: true })`,
+ * `LLM_<DRIVER>_EAGER`, `LLM_EAGER`) opens at bootstrap, any other on its first call; all close at
+ * shutdown. Every connection gets a non-critical health check, `llm-<name>`, in `healthChecks` of
+ * `@leyyo/core` (`UP` and idle until the connection opens), and `llmMetrics` measures the
+ * operations through `metricFactory`; both report once the application plugs in its infra
+ * package. Joins the application when the package is imported; never call it yourself.
  */
 @Injectable()
 export class LlmHost {
   /**
-   * Attaches the setups left without `.attach()`, then opens every connection; a required one that
-   * fails stops the start, an optional one (`.optional()`) is tried again in the background.
+   * Attaches the setups left without `.attach()`, reads the config of every connection (a wrong
+   * config stops the start, opened or not), then opens the eager ones; any other opens on its first
+   * call (its driver loads its library then). A required connection that fails to open stops the
+   * start, an optional one (`.optional()`) is tried again in the background.
    */
   @OnBootstrap()
   async connect(): Promise<void> {
     llms.$leyyo.verify();
-    await Promise.all(
-      llms.list().map((d) =>
-        connections.open({
-          area: 'llm',
-          name: d.name,
-          open: () => d.connect(),
-          probe: () => connections.probe(d),
-          unavailable: () => new LlmUnavailableError({ llm: d.name, op: 'down' }),
-        }),
-      ),
-    );
+    const list = llms.list();
+    // Read and checked at start, also for a connection that opens later.
+    list.forEach((d) => d.$leyyo.options());
+    const specs = list.map((d) => this._specOf(d));
+    specs.forEach((s) => connections.register(s));
+    await Promise.all(specs.map((s) => connections.start(s)));
     this._registerChecks();
   }
 
@@ -55,6 +55,19 @@ export class LlmHost {
         }),
       ),
     );
+  }
+
+  /** How `connections` opens a connection, and when (its direction, whether it is eager). */
+  private _specOf(llm: LlmBase): ConnectionSpec {
+    return {
+      area: 'llm',
+      name: llm.name,
+      open: () => llm.connect(),
+      probe: () => connections.probe(llm),
+      unavailable: () => new LlmUnavailableError({ llm: llm.name, op: 'down' }),
+      direction: llm.direction,
+      isEager: llm.$leyyo.isEager(),
+    };
   }
 
   /** A check per connection in `healthChecks` of `@leyyo/core`, once per process. */

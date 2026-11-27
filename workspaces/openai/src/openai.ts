@@ -1,9 +1,5 @@
-import OpenAI, {
-  APIConnectionError,
-  APIConnectionTimeoutError,
-  APIError,
-  type ClientOptions,
-} from 'openai';
+import type * as OpenaiSdk from 'openai';
+import type { ClientOptions, OpenAI } from 'openai';
 import type {
   ChatCompletionContentPart,
   ChatCompletionCreateParamsNonStreaming,
@@ -52,6 +48,7 @@ import {
 } from '@leyyo/llm';
 
 import { openaiComputer } from './computer.ts';
+import { openaiLibrary } from './openai-library.ts';
 import { LlmOpenaiConfig, type LlmOpenaiOptions } from './config/openai.config.ts';
 import { OpenaiComputerEnvironmentItems } from './openai-computer-environment.ts';
 import type {
@@ -218,7 +215,7 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
    * @throws {DeveloperError} `leyyo.llm.openai.responses-only` with a built-in tool on the Chat
    * Completions API.
    */
-  protected open(): Promise<OpenAI> {
+  protected async open(): Promise<OpenAI> {
     const options = this.resolved();
     const hasBuiltIns =
       options.webSearch === true ||
@@ -236,7 +233,8 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
       );
     }
     this._assertComputerUse(options);
-    return Promise.resolve(this.clientOf(options));
+    // Loaded on the first open: an application whose connections never open never loads it.
+    return this.clientOf(options, await openaiLibrary.load());
   }
 
   /**
@@ -247,9 +245,12 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     return { data: audio.data ?? '', format: AUDIO_FORMATS[audio.mediaType] ?? 'wav' };
   }
 
-  /** The client of the options: `.native(...)` with the options over it. */
-  protected clientOf(options: O): OpenAI {
-    return new OpenAI(
+  /**
+   * The client of the options: `.native(...)` with the options over it. `sdk` is the module of
+   * `openai`, loaded when the connection opens.
+   */
+  protected clientOf(options: O, sdk: typeof OpenaiSdk): OpenAI {
+    return new sdk.OpenAI(
       this.libraryOptionsOf<ClientOptions>(
         {
           apiKey: options.apiKey,
@@ -402,13 +403,18 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
   }
 
   protected errorClassOf(e: unknown): LlmErrorClass | undefined {
-    if (e instanceof APIConnectionTimeoutError) {
+    // Not loaded yet: the error cannot be one of the library.
+    const sdk = openaiLibrary.loaded;
+    if (sdk === undefined) {
+      return undefined;
+    }
+    if (e instanceof sdk.APIConnectionTimeoutError) {
       return LlmTimeoutError;
     }
-    if (e instanceof APIConnectionError) {
+    if (e instanceof sdk.APIConnectionError) {
       return LlmUnavailableError;
     }
-    if (!(e instanceof APIError)) {
+    if (!(e instanceof sdk.APIError)) {
       return undefined;
     }
     const given: unknown = e.status;

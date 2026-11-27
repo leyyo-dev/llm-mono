@@ -20,12 +20,12 @@ import {
 import { llmSuite } from '@leyyo/llm/testing/suite';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
-  bedrock,
   LLM_BEDROCK_CONFIG,
   LlmBedrock,
   LlmBedrockConfig,
   type LlmBedrockOptions,
 } from '@leyyo/llm-bedrock';
+import { bedrock } from '@leyyo/llm-bedrock/sdk';
 
 // Runs against Bedrock when LLM_BEDROCK_REGION is set, with the credentials of
 // LLM_BEDROCK_ACCESS_KEY_ID and _SECRET_ACCESS_KEY or of the AWS SDK's default chain; skipped

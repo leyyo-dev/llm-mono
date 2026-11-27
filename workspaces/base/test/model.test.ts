@@ -138,7 +138,8 @@ describe('setup', () => {
 
 describe('host', () => {
   test('[llm-t104] a model that cannot open stops the bootstrap with a mapped error', async () => {
-    const llm = FakeLlm.create('broken').configure({}).attach();
+    // Eager: a connection left for its first call opens there (llm-t278).
+    const llm = FakeLlm.create('broken').configure({ eager: true }).attach();
     llm.failOpen = fakeLibraryError('other', 'refused');
     const error = await testTool.rejectionOf(new LlmHost().connect());
     assert.ok(error instanceof LlmProviderError);

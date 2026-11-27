@@ -27,7 +27,8 @@ describe('health checks', () => {
   test('[llm-t88] every connection gets a non-critical check in healthChecks of the core', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
-    const main = FakeLlm.create('main').configure({}).attach();
+    // Eager: the check runs on an open connection (an idle one is llm-t277).
+    const main = FakeLlm.create('main').configure({ eager: true }).attach();
     const host = new LlmHost();
     await host.connect();
     const check = infra.checks.get('llm-main');
@@ -45,7 +46,10 @@ describe('health checks', () => {
   test('[llm-t90] an optional provider found unavailable by a call fails fast until a ping answers', async () => {
     vi.useFakeTimers();
     config.load({ sources: [testTool.source()] });
-    const remote = FakeLlm.create('remote').configure({ model: 'fake-1' }).optional().attach();
+    const remote = FakeLlm.create('remote')
+      .configure({ model: 'fake-1', eager: true })
+      .optional()
+      .attach();
     const host = new LlmHost();
     await host.connect();
     remote.native.next = fakeLibraryError('unavailable', 'refused');
@@ -64,7 +68,7 @@ describe('health checks', () => {
   test('[llm-t91] a timeout or refused credentials leave an optional connection up', async () => {
     config.load({ sources: [testTool.source()] });
     const remote = FakeLlm.create('slow')
-      .configure({ model: 'fake-1', timeoutMs: 20 })
+      .configure({ model: 'fake-1', timeoutMs: 20, eager: true })
       .optional()
       .attach();
     const host = new LlmHost();

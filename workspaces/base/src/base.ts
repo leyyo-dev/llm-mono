@@ -1,5 +1,8 @@
 import {
   BaseError,
+  config,
+  type Connection,
+  type ConnectionDirection,
   connections,
   DeveloperError,
   logger,
@@ -25,6 +28,7 @@ import { LlmRoleItems } from './llm-role.ts';
 import { LlmToolModeItems } from './llm-tool-mode.ts';
 import { llmMetrics, type LlmOperation } from './metrics.ts';
 import { llmHooks, type LlmHook } from './hooks.ts';
+import { LlmAreaConfig } from './config/llm-area.config.ts';
 import type { LlmOptions } from './options.ts';
 import type {
   LlmChatRequest,
@@ -153,11 +157,17 @@ export interface LlmBaseLeyyo<O> {
   options(): O;
   /** What `.native(...)` gave the driver; `undefined` without it. */
   readonly library: unknown;
+  /**
+   * Whether the connection opens at start: `LLM_EAGER`, else its own `eager`. Reads its options
+   * (after the config load).
+   */
+  isEager(): boolean;
 }
 
 /**
  * A named connection to an LLM provider: its client and the defaults of its calls. Drivers extend
- * it; the lifecycle opens it at bootstrap and closes it at shutdown. The base checks every argument
+ * it; it opens on its first call (at bootstrap when it is eager) and the lifecycle closes it at
+ * shutdown. The base checks every argument
  * before the driver sees it, runs the tool loop of `run` and measures every call. `N` is the
  * library's client, `O` the driver's options, `C` its config (`O` unless the driver says
  * otherwise).
@@ -187,6 +197,14 @@ export abstract class LlmBase<
     const setup = this.create(name);
     return { configure: (value) => setup.configure(value) };
   }
+
+  /**
+   * What the driver does with its provider: `outbound`, it only makes calls, so it opens on its
+   * first call unless it is eager, and nothing inbound may be mounted on it (a developer error at
+   * start). Read by `LlmHost` to decide when the connection opens (`connections.start` of
+   * `@leyyo/core`).
+   */
+  static direction: ConnectionDirection = 'outbound';
 
   /** The name of the connection, unique among the LLM connections of the process. */
   readonly name: string;
@@ -296,8 +314,17 @@ export abstract class LlmBase<
    * @internal
    */
   get $leyyo(): LlmBaseLeyyo<O> {
-    this._llmLeyyo ??= { options: () => this.resolved(), library: this._llmLibrary };
+    this._llmLeyyo ??= {
+      options: () => this.resolved(),
+      library: this._llmLibrary,
+      isEager: () => this._areaSettings()?.eager ?? this.resolved().eager === true,
+    };
     return this._llmLeyyo;
+  }
+
+  /** What the driver does with its provider: the `static direction` of its class. */
+  get direction(): ConnectionDirection {
+    return (this.constructor as { direction?: ConnectionDirection }).direction ?? 'outbound';
   }
 
   /**
@@ -324,8 +351,8 @@ export abstract class LlmBase<
         'The native client exists once the connection is open',
         {
           llm: this.name,
-          hint: 'The client of the library is created when the connection opens at bootstrap, not when the setup is made.',
-          fix: 'Read .native in code that runs after bootstrap (a request handler, a job), never at module level or in a constructor; llm.isConnected tells whether it is open.',
+          hint: 'The client of the library is created when the connection opens: on its first call (a chat, an embedding, a ping), or at bootstrap when it is eager; never when the setup is made.',
+          fix: 'Await llm.connect() before reading .native, read it after a first call, or open the connection at start with .configure({ eager: true }) (LLM_EAGER=true); llm.isConnected tells whether it is open.',
         },
       );
     }
@@ -338,10 +365,11 @@ export abstract class LlmBase<
   }
 
   /**
-   * Creates the client; the lifecycle calls it at bootstrap, after the config is loaded. It makes
-   * no call to the provider, so a provider that is down does not stop the start (`ping` checks
-   * it). Does nothing when it is open. Once open, the hooks of `llms.hook(...)` are told
-   * (`opened`).
+   * Creates the client: its first call does (a chat, a stream, an embedding, a ping), or `LlmHost`
+   * at bootstrap for an eager connection, after the config is loaded. The driver loads its library
+   * here. It makes no call to the provider, so a provider that is down does not stop the start
+   * (`ping` checks it). Does nothing when it is open; concurrent calls share one open. Once open,
+   * the hooks of `llms.hook(...)` are told (`opened`).
    * @throws {LlmProviderError} and the other error classes, mapped from the library's error.
    */
   async connect(): Promise<void> {
@@ -462,6 +490,7 @@ export abstract class LlmBase<
     connection?.assertUp();
     const startedAt = performance.now();
     const prompt = this._promptOf(request);
+    await this._ensureOpen(connection);
     const native = this._nativeOf('stream');
     // Aborted by the idle timeout, and by the finally of a stream that did not end.
     const own = new AbortController();
@@ -887,6 +916,22 @@ export abstract class LlmBase<
     return value === 0 ? undefined : value;
   }
 
+  /**
+   * Opens a connection left for its first call (`connections.start` left it idle); concurrent
+   * first calls share one open. A connection not known to `connections` (no host) stays as it is.
+   * @throws {BaseError} what its open throws, or `LlmUnavailableError` after shutdown.
+   */
+  private async _ensureOpen(connection: Connection | undefined): Promise<void> {
+    if (connection !== undefined && !this.isConnected) {
+      await connection.ensureOpen();
+    }
+  }
+
+  /** `LLM_EAGER`, once the config is loaded. */
+  private _areaSettings(): LlmAreaConfig | undefined {
+    return config.isLoaded ? config.get(LlmAreaConfig) : undefined;
+  }
+
   /** @throws {LlmUnavailableError} when the connection is not open. */
   private _nativeOf(op: string): N {
     const native = this._native;
@@ -993,6 +1038,7 @@ export abstract class LlmBase<
     }
     const startedAt = performance.now();
     try {
+      await this._ensureOpen(connection);
       const value = await work();
       llmMetrics.measured(this.name, op, 'ok', (performance.now() - startedAt) / 1000);
       connection?.report();

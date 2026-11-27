@@ -8,7 +8,9 @@ dataSourceContractSuite(9, {
   area: 'llm',
   tech: 'fake',
   pool: llms,
-  setup: (name) => FakeLlm.create(name).configure({ model: 'fake-1' }),
+  // The contract opens every connection at bootstrap: eager, as before LLM connections opened on
+  // their first call (broker-308); the lazy open is covered by llm-t277 and the tests after it.
+  setup: (name) => FakeLlm.create(name).configure({ model: 'fake-1', eager: true }),
   bare: (name) => FakeLlm.create(name),
   host: () => new LlmHost(),
   operate: (llm) => llm.chat({ messages: [{ role: 'user', content: 'Hello' }] }),
