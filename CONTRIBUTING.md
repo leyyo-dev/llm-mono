@@ -112,17 +112,19 @@ op}`, `llm_tokens_total{connection, model, kind}`, `llm_cost_total{connection, m
   too when its own keys are set (`dsr.7.1`, read with `testTool.envOf('LLM_OPENAI')`), skipped
   otherwise. Every driver also has offline tests on a fake HTTP server (`testKit.httpServer`); no
   test calls a provider without its keys.
-  | Keys                                                                                         | Provider                                                     |
-  | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-  | `LLM_OPENAI_API_KEY` or `LLM_OPENAI_BASE_URL`; `_MODEL`                                      | OpenAI, or a compatible server (`http://localhost:11434/v1`) |
-  | `LLM_AZURE_OPENAI_ENDPOINT`, `_API_KEY`, `_API_VERSION`, `_MODEL`                            | Azure OpenAI; the models are deployments                     |
-  | `LLM_QWEN_API_KEY`, `_REGION`                                                                | Qwen on Model Studio                                         |
-  | `LLM_ANTHROPIC_API_KEY`; `_MODEL`                                                            | Anthropic                                                    |
-  | `LLM_GOOGLE_API_KEY`; `_MODEL`, `_EMBEDDING_MODEL`                                           | the Gemini API                                               |
-  | `LLM_MISTRAL_API_KEY`; `_MODEL`, `_EMBEDDING_MODEL`                                          | Mistral                                                      |
-  | `LLM_BEDROCK_REGION`, with `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` or the AWS chain; `_MODEL` | Bedrock                                                      |
-  | `LLM_OLLAMA_BASE_URL`; `_MODEL`, `_EMBEDDING_MODEL`                                          | Ollama, `http://localhost:11434`                             |
-- A local run: the container `my-ollama` of the Docker catalog with `qwen2.5:1.5b` and
+  | Keys                                                                                         | Provider                                                                    |
+  | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+  | `LLM_OPENAI_API_KEY` or `LLM_OPENAI_BASE_URL`; `_MODEL`                                      | OpenAI, or a compatible server (`http://localhost:41434/v1` of `ly-ollama`) |
+  | `LLM_AZURE_OPENAI_ENDPOINT`, `_API_KEY`, `_API_VERSION`, `_MODEL`                            | Azure OpenAI; the models are deployments                                    |
+  | `LLM_QWEN_API_KEY`, `_REGION`                                                                | Qwen on Model Studio                                                        |
+  | `LLM_ANTHROPIC_API_KEY`; `_MODEL`                                                            | Anthropic                                                                   |
+  | `LLM_GOOGLE_API_KEY`; `_MODEL`, `_EMBEDDING_MODEL`                                           | the Gemini API                                                              |
+  | `LLM_MISTRAL_API_KEY`; `_MODEL`, `_EMBEDDING_MODEL`                                          | Mistral                                                                     |
+  | `LLM_BEDROCK_REGION`, with `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` or the AWS chain; `_MODEL` | Bedrock                                                                     |
+  | `LLM_OLLAMA_BASE_URL`; `_MODEL`, `_EMBEDDING_MODEL`                                          | Ollama, `http://localhost:41434` of `ly-ollama`                             |
+- A local run: the container `ly-ollama` of the leyyo catalog (`test-containers/README.md` of
+  leyyo/docker-compose; `docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile ollama up -d`,
+  then its one-time model pulls) with `qwen2.5:1.5b` and
   `all-minilm`; it serves the Ollama driver and, at `/v1`, the OpenAI driver.
 
 ## Before committing

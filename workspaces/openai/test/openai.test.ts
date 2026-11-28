@@ -48,7 +48,7 @@ const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =
   (request?.body ?? {}) as Record<string, unknown>;
 
 // Runs against OpenAI when LLM_OPENAI_API_KEY is set, or against a compatible server when
-// LLM_OPENAI_BASE_URL is (`http://localhost:11434/v1` of my-ollama); skipped otherwise.
+// LLM_OPENAI_BASE_URL is (`http://localhost:41434/v1` of ly-ollama); skipped otherwise.
 const env = testTool.envOf('LLM_OPENAI');
 
 describe.skipIf(env['apiKey'] === undefined && env['baseUrl'] === undefined)(

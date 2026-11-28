@@ -25,7 +25,7 @@ import { ollama } from '@leyyo/llm-ollama/sdk';
 const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
   (request?.body ?? {}) as Record<string, unknown>;
 
-// Runs against a server when LLM_OLLAMA_BASE_URL is set (`http://localhost:11434` of my-ollama);
+// Runs against a server when LLM_OLLAMA_BASE_URL is set (`http://localhost:41434` of ly-ollama);
 // skipped otherwise.
 const env = testTool.envOf('LLM_OLLAMA');
 const url = env['baseUrl'];
