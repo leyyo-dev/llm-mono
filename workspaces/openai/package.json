@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-openai",
-  "version": "2.0.13",
+  "version": "2.0.14",
   "description": "The OpenAI driver of the Leyyo LLM base, on openai: OpenAI and OpenAI-compatible servers",
   "keywords": [
     "leyyo",
@@ -66,7 +66,8 @@
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.112",
-    "@leyyo/llm": "*"
+    "@leyyo/llm": "*",
+    "@leyyo/llm-testing": "*"
   },
   "dependencies": {
     "openai": "^7.53.0"

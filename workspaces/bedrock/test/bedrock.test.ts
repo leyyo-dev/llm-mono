@@ -17,7 +17,7 @@ import {
   type LlmChunk,
   type LlmTool,
 } from '@leyyo/llm';
-import { llmSuite } from '@leyyo/llm/testing/suite';
+import { llmSuite } from '@leyyo/llm-testing';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LLM_BEDROCK_CONFIG,

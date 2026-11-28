@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-azure-openai",
-  "version": "2.0.10",
+  "version": "2.0.11",
   "description": "The Azure OpenAI driver of the Leyyo LLM base: the OpenAI models of an Azure OpenAI resource, on @leyyo/llm-openai",
   "keywords": [
     "leyyo",
@@ -65,6 +65,7 @@
   "devDependencies": {
     "@leyyo/core": "^2.0.112",
     "@leyyo/llm": "*",
-    "@leyyo/llm-openai": "*"
+    "@leyyo/llm-openai": "*",
+    "@leyyo/llm-testing": "*"
   }
 }

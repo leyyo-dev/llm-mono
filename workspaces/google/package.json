@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-google",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "description": "The Google driver of the Leyyo LLM base, on @google/genai: the Gemini API and Vertex AI",
   "keywords": [
     "leyyo",
@@ -70,7 +70,8 @@
   "devDependencies": {
     "@leyyo/cloud-gcp": "^0.1.0",
     "@leyyo/core": "^2.0.112",
-    "@leyyo/llm": "*"
+    "@leyyo/llm": "*",
+    "@leyyo/llm-testing": "*"
   },
   "dependencies": {
     "@google/genai": "^3.0.0"

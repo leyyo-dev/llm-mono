@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-qwen",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "The Qwen driver of the Leyyo LLM base: Alibaba Cloud Model Studio (DashScope) through its OpenAI-compatible API, on @leyyo/llm-openai",
   "keywords": [
     "leyyo",
@@ -64,6 +64,7 @@
   "devDependencies": {
     "@leyyo/core": "^2.0.112",
     "@leyyo/llm": "*",
-    "@leyyo/llm-openai": "*"
+    "@leyyo/llm-openai": "*",
+    "@leyyo/llm-testing": "*"
   }
 }

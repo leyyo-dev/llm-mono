@@ -13,7 +13,7 @@ import {
   type LlmChatResponse,
   type LlmChunk,
 } from '@leyyo/llm';
-import { llmSuite } from '@leyyo/llm/testing/suite';
+import { llmSuite } from '@leyyo/llm-testing';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
 import { LLM_ANTHROPIC_CONFIG, LlmAnthropic, LlmAnthropicConfig } from '@leyyo/llm-anthropic';

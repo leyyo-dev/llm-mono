@@ -1,0 +1,5 @@
+// The shared tests of the llm packages. They need Vitest, so they live in this test-only
+// package (a dev dependency); the fakes that need no Vitest stay in `@leyyo/llm/testing`.
+import './guard.ts';
+
+export { llmSuite, type LlmSuiteTarget } from './suite.ts';
