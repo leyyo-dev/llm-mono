@@ -45,6 +45,8 @@ npm install --save-dev vitest @leyyo/llm-testing
 
 ```ts
 import { llmSuite } from '@leyyo/llm-testing';
+
+llmSuite(2, { attach });
 ```
 
 It is a test package: a dev dependency of tests only, never a dependency of production code, so
@@ -53,4 +55,8 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/llm/testing`.
 
 ## Exports
 
-- `llmSuite`
+- `llmSuite`: the behaviour every LLM driver must have; it sends a few short chats, checks loosely about the wording and closes the model at the end.
+
+Types:
+
+- `LlmSuiteTarget`: what the suite runs on.

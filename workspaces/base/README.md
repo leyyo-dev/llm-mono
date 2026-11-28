@@ -30,8 +30,8 @@ Stability: stable — follows semantic versioning from 1.0.
 # @leyyo/llm
 
 The LLM base of the Leyyo platform: named connections to LLM providers, chats with tools,
-streaming, structured output, a tool loop and embeddings, one set of errors, a memory model and
-the shared driver tests (`@leyyo/llm/testing`). LLM providers are data sources (the leyyo `dsr`
+streaming, structured output, a tool loop and embeddings, one set of errors and a memory model
+(`@leyyo/llm/testing`); the shared driver tests are in `@leyyo/llm-testing`. LLM providers are data sources (the leyyo `dsr`
 rule): drivers extend `LlmBase`, their setups `LlmSetup`; the application attaches them and
 injects them with `@InjectLlm`.
 
