@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/llm-ollama",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "The Ollama driver of the Leyyo LLM base, on ollama: local and self-hosted models",
   "keywords": [
     "leyyo",
     "llm",
     "ai",
     "ollama",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

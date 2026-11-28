@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/llm-ai-sdk",
-  "version": "2.0.9",
+  "version": "2.0.10",
   "description": "Vercel AI SDK language and embedding models over the Leyyo LLMs, on @ai-sdk/provider",
   "keywords": [
     "leyyo",
     "llm",
     "ai",
     "ai-sdk",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"

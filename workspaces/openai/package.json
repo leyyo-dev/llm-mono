@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/llm-openai",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "description": "The OpenAI driver of the Leyyo LLM base, on openai: OpenAI and OpenAI-compatible servers",
   "keywords": [
     "leyyo",
     "llm",
     "ai",
     "openai",
+    "experimental",
     "typescript",
     "x-be-component",
     "x-mr-child"
