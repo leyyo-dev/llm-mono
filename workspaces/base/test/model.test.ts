@@ -110,7 +110,7 @@ describe('setup', () => {
     );
     assert.equal(
       testTool.codeOf(() => FakeLlm.create('b').configure(FAKE_CONFIG).attach()),
-      'leyyo.llm.no-config',
+      'leyyo.core.config.no-config',
     );
     const llm = FakeLlm.create('c')
       .native({ label: 'mine', model: 'native' })

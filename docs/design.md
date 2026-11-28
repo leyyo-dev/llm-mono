@@ -246,8 +246,8 @@ the drivers' `leyyo.llm.openai.responses-only`, `openai.no-stop`, `openai.invali
 `openai.computer-tool-name`, `openai.computer-output`, `qwen.no-responses`,
 `google.no-media-type`, `google.credentials-without-vertex`, `google.repeated-credential`,
 `ollama.no-retries`, the adapters' `langchain.unsupported` and `ai-sdk.unsupported`, the setup's
-`missing-options`, `no-config`, `wrong-config` (with `leyyo.core.setup.repeated-option` and
-`leyyo.core.setup.attached` of `@leyyo/core`), and the pool's `not-found`, `wrong-class`,
+`missing-options` (with `leyyo.core.config.no-config`, `leyyo.core.config.wrong-config`,
+`leyyo.core.setup.repeated-option` and `leyyo.core.setup.attached` of `@leyyo/core`), and the pool's `not-found`, `wrong-class`,
 `duplicate-name`.
 
 ## 6. Lifecycle, health and metrics
