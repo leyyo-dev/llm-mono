@@ -381,6 +381,17 @@ import { openai } from '@leyyo/llm-openai/sdk';
 
 **llm-u285** llm-t277, llm-t278, llm-t279, llm-t280, llm-t281, llm-t282, llm-t283, llm-t284, llm-t286
 
+- `connectionScope` (`process`, `request`) is in the options already, so a driver that opens a
+  client per request on an edge runtime comes later without changing the API; the open on the
+  first call stays as it is.
+
+**llm-d290** llm-t288 — `connectionScope: 'request'` on a driver that runs `process` only: refused
+at attach, or at start when the options come from a config, never ignored.
+
+**llm-e291** llm-t289 — A driver that lists `request` in its `connectionScopes` runs per request, a
+connection of that scope still opens on its first call, and it is never eager (`eager: true` and
+`LLM_EAGER=true` are refused).
+
 ## At parity with NestJS
 
 Retries go to each library's own retry (`maxRetries`); a shared retry policy comes from

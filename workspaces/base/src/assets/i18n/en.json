@@ -1,4 +1,8 @@
 {
+  "leyyo.llm.LlmConnectionScope": {
+    "process": "One client for the process",
+    "request": "One client per request"
+  },
   "leyyo.llm.LlmRole": {
     "user": "User",
     "assistant": "Assistant",

@@ -1,3 +1,4 @@
+import type { LlmConnectionScope } from './llm-connection-scope.ts';
 import type { LlmPrice } from './types.ts';
 
 /**
@@ -49,4 +50,13 @@ export interface LlmOptions {
    * Its config is still read and checked at start. `LLM_EAGER` wins over it.
    */
   readonly eager?: boolean | undefined;
+  /**
+   * How long the client of the connection lives: `process` (default), one client for the process;
+   * `request`, one client per request, only on a driver that runs per request
+   * (`connectionScopes`), else a developer error (`leyyo.llm.unsupported-scope`). Given in code
+   * only: no driver config reads it, as it follows the runtime, not the deployment.
+   * It never opens at start: with `eager: true` or `LLM_EAGER=true` the request scope is a
+   * developer error (`leyyo.llm.eager-request`).
+   */
+  readonly connectionScope?: LlmConnectionScope | undefined;
 }

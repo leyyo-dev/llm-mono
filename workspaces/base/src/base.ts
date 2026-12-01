@@ -29,6 +29,7 @@ import { LlmToolModeItems } from './llm-tool-mode.ts';
 import { llmMetrics, type LlmOperation } from './metrics.ts';
 import { llmHooks, type LlmHook } from './hooks.ts';
 import { LlmAreaConfig } from './config/llm-area.config.ts';
+import type { LlmConnectionScope } from './llm-connection-scope.ts';
 import type { LlmOptions } from './options.ts';
 import type {
   LlmChatRequest,
@@ -76,6 +77,8 @@ export type LlmErrorClass =
 const NAME = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/;
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const MAX_STEPS = 100;
+/** The scopes of a driver that opens one client for the process. */
+const PROCESS_SCOPE: readonly LlmConnectionScope[] = Object.freeze(['process']);
 const DEFAULT_STEPS = 10;
 /** What the model gets for a tool that threw; the error itself is logged, never sent. */
 const TOOL_FAILED = 'The tool failed.';
@@ -290,7 +293,8 @@ export abstract class LlmBase<
    * Takes the driver, the name, where the settings come from, what `.native(...)` gave and the
    * connection's own hooks (`.hook(...)` of its setup). Options given in code are checked here;
    * those of a config when they are read.
-   * @throws {DeveloperError} `leyyo.llm.invalid-name`, `leyyo.llm.invalid-options`.
+   * @throws {DeveloperError} `leyyo.llm.invalid-name`, `leyyo.llm.invalid-options`,
+   * `leyyo.llm.unsupported-scope`, `leyyo.llm.eager-request`.
    */
   protected constructor(
     tech: string,
@@ -314,6 +318,7 @@ export abstract class LlmBase<
     this._llmHooks = hooks;
     if ('options' in settings) {
       this._assertOptions(settings.options);
+      this._checkScope(settings.options);
     }
   }
 
@@ -326,9 +331,10 @@ export abstract class LlmBase<
       options: () => this.resolved(),
       library: this._llmLibrary,
       isEager: () =>
-        this._areaSettings()?.eager ??
-        (this.resolved().eager ?? (this.constructor as { defaultEager?: boolean }).defaultEager) ===
-          true,
+        !this._isPerRequest(this._areaSettings()?.eager) &&
+        (this._areaSettings()?.eager ??
+          (this.resolved().eager ??
+            (this.constructor as { defaultEager?: boolean }).defaultEager) === true),
     };
     return this._llmLeyyo;
   }
@@ -352,7 +358,10 @@ export abstract class LlmBase<
   }
 
   /**
-   * The client of the driver's library, for what Leyyo does not offer.
+   * The client of the driver's library, for what Leyyo does not offer. With `connectionScope`
+   * `process` it is one object for the process; with `request` it may be the client of the
+   * current request only: read it where it is used, never keep it in a field or across requests
+   * (Workers refuse a socket of another request).
    * @throws {DeveloperError} `leyyo.llm.not-open` before `connect`.
    */
   get native(): N {
@@ -368,6 +377,25 @@ export abstract class LlmBase<
       );
     }
     return this._native;
+  }
+
+  /**
+   * How long the client of the connection lives: `process` (default), one client opened once and
+   * shared by every call until shutdown, so `native` is the same object for every call; `request`,
+   * one client per request (an edge driver), so `native` belongs to the request that reads it and
+   * is never kept beyond it. Read from the options, so after the config is loaded for a config
+   * source.
+   */
+  get connectionScope(): LlmConnectionScope {
+    return this._scopeOf(this.resolved());
+  }
+
+  /**
+   * The connection scopes the driver runs: `process` only; a driver that opens a client per
+   * request adds `request`. Asked while the connection is built, so a getter, never a field.
+   */
+  protected get connectionScopes(): readonly LlmConnectionScope[] {
+    return PROCESS_SCOPE;
   }
 
   /** Whether the connection is open. */
@@ -705,13 +733,17 @@ export abstract class LlmBase<
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they open.
    * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`,
-   * `leyyo.llm.invalid-options`.
+   * `leyyo.llm.invalid-options`, `leyyo.llm.unsupported-scope`, `leyyo.llm.eager-request`.
    */
   protected resolved(): O {
     if (this._llmResolved === undefined) {
       const read = sourceSettings.read(this._llmSettings, { area: 'llm', name: this.name });
       const options = 'options' in read ? read.options : this.toOptions(read.config);
       this._assertOptions(options);
+      if (!('options' in read)) {
+        // Options in code were checked at attach; a driver may turn the config's values.
+        this._checkScope(options);
+      }
       this._llmResolved = options;
     }
     return this._llmResolved;
@@ -919,6 +951,72 @@ export abstract class LlmBase<
         );
       }
     }
+  }
+
+  /**
+   * Refuses a `connectionScope` the driver does not run, and `eager: true` with the request scope.
+   * @throws {DeveloperError} `leyyo.llm.unsupported-scope`, `leyyo.llm.eager-request`.
+   */
+  private _checkScope(options: LlmOptions): void {
+    const scope = this._scopeOf(options);
+    if (this.connectionScopes.includes(scope)) {
+      if (scope === 'request' && options.eager === true) {
+        this._refuseEagerRequest('eager: true');
+      }
+      return;
+    }
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.llm.unsupported-scope',
+      `${driver} (${this.name}) does not run with the connection scope ${scope}`,
+      {
+        llm: this.name,
+        driver,
+        scope,
+        scopes: [...this.connectionScopes],
+        hint: 'A client per request is for runtimes that forbid reusing a socket across requests (Cloudflare Workers); the drivers of Node.js open one client for the process.',
+        fix: `Leave connectionScope out of the options of ${driver} (process), or use a driver that runs per request.`,
+      },
+    );
+  }
+
+  /** The `connectionScope` of the options; `process` without it. */
+  private _scopeOf(options: LlmOptions): LlmConnectionScope {
+    return options.connectionScope ?? 'process';
+  }
+
+  /**
+   * Whether the connection has the request scope, so nothing opens it at start: its client opens
+   * per request.
+   * @throws {DeveloperError} `leyyo.llm.eager-request` when `LLM_EAGER` (`area`) turns it on.
+   */
+  private _isPerRequest(area: boolean | undefined): boolean {
+    if (this._scopeOf(this.resolved()) !== 'request') {
+      return false;
+    }
+    if (area === true) {
+      this._refuseEagerRequest('LLM_EAGER=true');
+    }
+    return true;
+  }
+
+  /**
+   * Refuses to open a connection with the request scope at start.
+   * @throws {DeveloperError} `leyyo.llm.eager-request`.
+   */
+  private _refuseEagerRequest(given: string): never {
+    const driver = this.constructor.name;
+    throw new DeveloperError(
+      'leyyo.llm.eager-request',
+      `${driver} (${this.name}) opens a client per request and cannot open at start (${given})`,
+      {
+        llm: this.name,
+        driver,
+        given,
+        hint: 'With connectionScope request the client opens for each request and closes after it; at start there is no request, so the connection cannot be eager.',
+        fix: `Leave eager out of the options of the "${this.name}" connection (or set it false) and unset LLM_EAGER and LLM_<DRIVER>_EAGER, or use connectionScope process.`,
+      },
+    );
   }
 
   /** A timeout of the options, or its default; `undefined` when it is turned off (0). */

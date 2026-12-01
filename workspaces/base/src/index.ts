@@ -29,6 +29,7 @@ export type { LlmHook } from './hooks.ts';
 export type { SecretDigest, SourceClosed, SourceOpened } from '@leyyo/core';
 export { LlmHost } from './host.ts';
 export { InjectLlm } from './inject.ts';
+export { LlmConnectionScopeItems, type LlmConnectionScope } from './llm-connection-scope.ts';
 export { LlmFinishItems, type LlmFinish } from './llm-finish.ts';
 export { LlmReasoningEffortItems, type LlmReasoningEffort } from './llm-reasoning-effort.ts';
 export { LlmRoleItems, type LlmRole } from './llm-role.ts';

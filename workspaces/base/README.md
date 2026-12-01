@@ -161,6 +161,26 @@ LlmOpenai.named('summary').configure({ apiKey, model: 'gpt-5-mini', eager: true 
 holds the keys every driver's config shares). A driver re-exports its library only from its `/sdk`
 subpath (`import { openai } from '@leyyo/llm-openai/sdk'`), so its main entry loads none.
 
+### Connection scope
+
+`connectionScope` of the options (`LlmOptions`, an `LlmConnectionScope`: `process`, `request`) says
+how long the client lives: `process` (the default) opens it once (at bootstrap when a connection is
+eager, else on its first call) and shares it with every call until shutdown, so `native` is one
+object for the process. `request` is for runtimes that forbid reusing a socket across requests
+(Cloudflare Workers): one client per request, so `native` belongs to the request that reads it and
+is never kept in a field or across requests. `llm.connectionScope` tells the scope, once the config
+is loaded for a connection that reads its config.
+
+- It is given in code only (`.configure({ connectionScope })`): no driver config reads it, since it
+  follows the runtime, not the deployment.
+- Every driver runs `process` only today, `LlmMemory` included. `request` on one is the developer
+  error `leyyo.llm.unsupported-scope`, never ignored: at `.attach()` for options in code, or at
+  start when a driver turns the values of its config into options that ask for it. A driver that
+  runs per request adds `request` to its `connectionScopes`.
+- A request connection never opens at start: `eager: true` with it is the developer error
+  `leyyo.llm.eager-request` at `.attach()`, `LLM_EAGER=true` the same error at start, and a
+  driver's `defaultEager` is ignored under it.
+
 ## Messages, reasoning and caching
 
 A user message holds text, images (`{ type: 'image', mediaType, data }` inline, or
