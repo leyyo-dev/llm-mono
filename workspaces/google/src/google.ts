@@ -35,6 +35,7 @@ import {
   type LlmHook,
   type LlmReasoning,
   type LlmSettings,
+  type LlmTransport,
 } from '@leyyo/llm';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
 import { LlmGoogleConfig, type LlmGoogleOptions } from './config/google.config.ts';
@@ -192,6 +193,16 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
       LlmGoogleConfig,
       'LlmGoogle',
     );
+  }
+
+  /**
+   * The address the driver calls, after the options and `.native(...)`, for the transport policy
+   * of `@leyyo/core` (common-1660); none when neither gives one (the provider's `https` address).
+   */
+  protected override transportOf(options: LlmGoogleOptions): readonly LlmTransport[] {
+    const http = this.nativeOption('httpOptions') as { readonly baseUrl?: unknown } | undefined;
+    const address = options.baseUrl ?? http?.baseUrl;
+    return typeof address === 'string' ? [{ address }] : [];
   }
 
   /**

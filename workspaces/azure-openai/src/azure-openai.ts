@@ -1,5 +1,5 @@
 import type { HookSet } from '@leyyo/core';
-import type { LlmHook, LlmSettings } from '@leyyo/llm';
+import type { LlmHook, LlmSettings, LlmTransport } from '@leyyo/llm';
 import { LlmOpenai, LlmOpenaiSetup } from '@leyyo/llm-openai';
 import type { openai } from '@leyyo/llm-openai/sdk';
 import { LlmAzureOpenaiConfig, type LlmAzureOpenaiOptions } from './config/azure-openai.config.ts';
@@ -26,6 +26,19 @@ export class LlmAzureOpenaiSetup extends LlmOpenaiSetup<
  * credential stops `connect`.
  */
 export class LlmAzureOpenai extends LlmOpenai<LlmAzureOpenaiOptions> {
+  /**
+   * The address the driver calls, after the options and `.native(...)`, for the transport policy
+   * of `@leyyo/core` (common-1660); none when neither gives one (the provider's `https` address).
+   */
+  protected override transportOf(options: LlmAzureOpenaiOptions): readonly LlmTransport[] {
+    const address =
+      options.baseUrl ??
+      options.endpoint ??
+      this.nativeOption('baseURL') ??
+      this.nativeOption('endpoint');
+    return typeof address === 'string' ? [{ address }] : [];
+  }
+
   /** The setup of an Azure OpenAI model. */
   static override create(name?: string): LlmAzureOpenaiSetup {
     return new LlmAzureOpenaiSetup(

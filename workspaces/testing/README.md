@@ -56,7 +56,9 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/llm/testing`.
 ## Exports
 
 - `llmSuite`: the behaviour every LLM driver must have; it sends a few short chats, checks loosely about the wording and closes the model at the end.
+- `llmTransportCheck`: inside a test, checks that a driver reports its address to the transport policy of `@leyyo/core` (common-1660): plain `http://` off loopback refused at attach in `production`, accepted with `insecure: { reason }` and listed, loopback and `https://` untouched.
 
 Types:
 
+- `LlmTransportCase`: a driver under the transport check, with how to attach one of its connections.
 - `LlmSuiteTarget`: what the suite runs on.

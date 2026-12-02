@@ -1,3 +1,4 @@
+import type { TransportInsecure, TransportTls } from '@leyyo/core';
 import type { LlmConnectionScope } from './llm-connection-scope.ts';
 import type { LlmPrice } from './types.ts';
 
@@ -61,4 +62,29 @@ export interface LlmOptions {
    * developer error (`leyyo.llm.eager-request`).
    */
   readonly connectionScope?: LlmConnectionScope | undefined;
+  /**
+   * The exception of the connection from the transport policy of `@leyyo/core` (`transportPolicy`,
+   * common-1660): an address of the driver that leaves the machine without verified TLS (an
+   * `http://` base URL or endpoint off loopback) is refused at attach, or at start for a config,
+   * unless the connection has `insecure: { reason }` (`LLM_<DRIVER>_INSECURE_REASON`). The reason
+   * is required in `staging` and `production`; every exception is warned about once and listed in
+   * the health output (`transport-exceptions`).
+   */
+  readonly insecure?: TransportInsecure | undefined;
+}
+
+/**
+ * An address a driver opens, as it reports it to the transport policy of `@leyyo/core`
+ * (`transportOf`).
+ */
+export interface LlmTransport {
+  /** The URL or `host[:port]` the driver connects to, after its defaults and `.native(...)`. */
+  readonly address: string;
+  /**
+   * How it is protected as the driver opens it; read from the scheme when missing: `https:` (and
+   * `wss:`) is `verified`, anything else `none`.
+   */
+  readonly tls?: TransportTls | undefined;
+  /** Whether it carries credentials (a key, a token, a signature); `true` when missing. */
+  readonly hasCredentials?: boolean | undefined;
 }

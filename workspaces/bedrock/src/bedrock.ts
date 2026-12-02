@@ -37,6 +37,7 @@ import {
   type LlmHook,
   type LlmSettings,
   type LlmToolCallPart,
+  type LlmTransport,
 } from '@leyyo/llm';
 import { bedrockLibrary } from './bedrock-library.ts';
 import { LlmBedrockConfig, type LlmBedrockOptions } from './config/bedrock.config.ts';
@@ -226,6 +227,15 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
       LlmBedrockConfig,
       'LlmBedrock',
     );
+  }
+
+  /**
+   * The address the driver calls, after the options and `.native(...)`, for the transport policy
+   * of `@leyyo/core` (common-1660); none when neither gives one (the provider's `https` address).
+   */
+  protected override transportOf(options: LlmBedrockOptions): readonly LlmTransport[] {
+    const address = options.endpoint ?? this.nativeOption('endpoint');
+    return typeof address === 'string' ? [{ address }] : [];
   }
 
   /**

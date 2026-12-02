@@ -41,7 +41,7 @@ export {
   type OperationResult,
   type TokenKind,
 } from './metrics.ts';
-export type { LlmOptions } from './options.ts';
+export type { LlmOptions, LlmTransport } from './options.ts';
 export { llms, type LlmBaseClass, type LlmPool } from './pool.ts';
 export { LlmSetup, type LlmFactory, type LlmSetupLeyyo } from './setup.ts';
 export type {

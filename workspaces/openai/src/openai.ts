@@ -45,6 +45,7 @@ import {
   type LlmSettings,
   type LlmToolCallPart,
   type LlmToolResultPart,
+  type LlmTransport,
 } from '@leyyo/llm';
 
 import { openaiComputer } from './computer.ts';
@@ -209,6 +210,15 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     hooks?: HookSet<LlmHook>,
   ) {
     super(tech, name, settings, library, hooks);
+  }
+
+  /**
+   * The address the driver calls, after the options and `.native(...)`, for the transport policy
+   * of `@leyyo/core` (common-1660); none when neither gives one (the provider's `https` address).
+   */
+  protected override transportOf(options: O): readonly LlmTransport[] {
+    const address = options.baseUrl ?? this.nativeOption('baseURL');
+    return typeof address === 'string' ? [{ address }] : [];
   }
 
   /**

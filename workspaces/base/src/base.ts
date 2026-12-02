@@ -10,6 +10,7 @@ import {
   sourceHookTool,
   type HookSet,
   sourceSettings,
+  transportPolicy,
   type SourceSettings,
   ValidationError,
 } from '@leyyo/core';
@@ -30,7 +31,7 @@ import { llmMetrics, type LlmOperation } from './metrics.ts';
 import { llmHooks, type LlmHook } from './hooks.ts';
 import { LlmAreaConfig } from './config/llm-area.config.ts';
 import type { LlmConnectionScope } from './llm-connection-scope.ts';
-import type { LlmOptions } from './options.ts';
+import type { LlmOptions, LlmTransport } from './options.ts';
 import type {
   LlmChatRequest,
   LlmChatResponse,
@@ -329,6 +330,7 @@ export abstract class LlmBase<
     if ('options' in settings) {
       this._assertOptions(settings.options);
       this._checkScope(settings.options);
+      this._reportTransport(settings.options);
     }
   }
 
@@ -772,6 +774,50 @@ export abstract class LlmBase<
   }
 
   /**
+   * The addresses the driver opens with `options`, after its defaults and `.native(...)`
+   * (`nativeOption`), for the transport policy of `@leyyo/core` (common-1660): checked at attach
+   * for options given in code, when the config is read for a config section (at start). None by
+   * default: a driver whose client the caller gives.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the default reads nothing; drivers override it
+  protected transportOf(_options: O): readonly LlmTransport[] {
+    return [];
+  }
+
+  /** A value `.native(...)` gave for the library's client (`baseURL`), for `transportOf`. */
+  protected nativeOption(key: string): unknown {
+    const library = this._llmLibrary;
+    return typeof library === 'object' && library !== null
+      ? (library as Record<string, unknown>)[key]
+      : undefined;
+  }
+
+  /**
+   * Reports the addresses of `transportOf` to the transport policy of `@leyyo/core`.
+   * @throws {DeveloperError} `leyyo.core.transport.refused` off loopback without verified TLS and
+   * without an exception, `leyyo.core.transport.no-reason` for one without a reason in `staging` or
+   * `production`.
+   */
+  private _reportTransport(options: O): void {
+    const prefix = `LLM_${this.tech.replace(/-/g, '_').toUpperCase()}`;
+    for (const i of this.transportOf(options)) {
+      if (i.address.trim() === '') {
+        // A missing address is the driver's own error, at its open.
+        continue;
+      }
+      transportPolicy.check({
+        kind: this.tech,
+        name: this.name,
+        address: i.address,
+        tls: i.tls ?? (/^(https|wss):/i.test(i.address) ? 'verified' : 'none'),
+        hasCredentials: i.hasCredentials ?? true,
+        insecure: options.insecure,
+        setting: `the address of the LLM connection (${prefix}_* or .native(...)), or ${prefix}_INSECURE_REASON`,
+      });
+    }
+  }
+
+  /**
    * The options, resolved once: those given in code, or the values of the config, read after the
    * config is loaded. Drivers read them when they open.
    * @throws {ConfigLoadError}, {DeveloperError} `leyyo.core.config.wrong-config`,
@@ -785,6 +831,7 @@ export abstract class LlmBase<
       if (!('options' in read)) {
         // Options in code were checked at attach; a driver may turn the config's values.
         this._checkScope(options);
+        this._reportTransport(options);
       }
       this._llmResolved = options;
     }

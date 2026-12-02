@@ -27,6 +27,7 @@ import {
   type LlmHook,
   type LlmSettings,
   type LlmToolCallPart,
+  type LlmTransport,
 } from '@leyyo/llm';
 import { LlmMistralConfig, type LlmMistralOptions } from './config/mistral.config.ts';
 import { mistralLibrary } from './mistral-library.ts';
@@ -128,6 +129,15 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
     hooks?: HookSet<LlmHook>,
   ) {
     super('mistral', name, settings, library, hooks);
+  }
+
+  /**
+   * The address the driver calls, after the options and `.native(...)`, for the transport policy
+   * of `@leyyo/core` (common-1660); none when neither gives one (the provider's `https` address).
+   */
+  protected override transportOf(options: LlmMistralOptions): readonly LlmTransport[] {
+    const address = options.baseUrl ?? this.nativeOption('serverURL');
+    return typeof address === 'string' ? [{ address }] : [];
   }
 
   /** The setup of a Mistral model. */

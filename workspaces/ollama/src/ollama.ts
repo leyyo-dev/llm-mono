@@ -18,6 +18,7 @@ import {
   type LlmHook,
   type LlmSettings,
   type LlmToolCallPart,
+  type LlmTransport,
 } from '@leyyo/llm';
 import { LlmOllamaConfig, type LlmOllamaOptions } from './config/ollama.config.ts';
 import { ollamaLibrary } from './ollama-library.ts';
@@ -87,6 +88,24 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
       LlmOllamaConfig,
       'LlmOllama',
     );
+  }
+
+  /**
+   * The address the driver calls, after the options and `.native(...)`, for the transport policy
+   * of `@leyyo/core` (common-1660); none when neither gives one (the provider's `https` address).
+   */
+  protected override transportOf(options: LlmOllamaOptions): readonly LlmTransport[] {
+    // The library's own default is this machine; a host without a scheme is plain HTTP.
+    const address = options.baseUrl ?? this.nativeOption('host') ?? 'http://127.0.0.1:11434';
+    return typeof address === 'string'
+      ? [
+          {
+            address,
+            hasCredentials:
+              options.apiKey !== undefined || this.nativeOption('headers') !== undefined,
+          },
+        ]
+      : [];
   }
 
   /** @throws {DeveloperError} `leyyo.llm.ollama.no-retries` for `maxRetries` above 0. */

@@ -421,19 +421,19 @@ describe('Anthropic', () => {
   test('[llm-t59] reads LLM_ANTHROPIC_*; the client reads no variable of its own', async () => {
     vi.stubEnv('LLM_ANTHROPIC_API_KEY', 'sk-ant');
     vi.stubEnv('LLM_ANTHROPIC_MODEL', 'claude-opus');
-    vi.stubEnv('ANTHROPIC_BASE_URL', 'http://anthropic.local');
+    vi.stubEnv('ANTHROPIC_BASE_URL', 'https://anthropic.local');
     vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'token-env');
     const llm = LlmAnthropic.create().configure(LLM_ANTHROPIC_CONFIG).attach();
     config.load({ sources: [envSource()] });
     testMatch.like(llm.$leyyo.options(), {
       apiKey: 'sk-ant',
       model: 'claude-opus',
-      baseUrl: 'http://anthropic.local',
+      baseUrl: 'https://anthropic.local',
     });
     await llm.connect();
     assert.equal(llm.native.apiKey, 'sk-ant');
     assert.equal(llm.native.authToken, null);
-    assert.equal(llm.native.baseURL, 'http://anthropic.local');
+    assert.equal(llm.native.baseURL, 'https://anthropic.local');
     const plain = LlmAnthropic.create('plain')
       .configure({ model: 'claude-haiku-5-5' })
       .native({ authToken: 'token-own' })

@@ -75,6 +75,9 @@ prompt it last ran on its own, so `promptCache` changes nothing. The library doe
 | `LLM_OLLAMA_PING_TIMEOUT_MS`        | integer \| undefined | (optional) |        |         |
 | `LLM_OLLAMA_MAX_RETRIES`            | integer \| undefined | (optional) |        |         |
 | `LLM_OLLAMA_EAGER`                  | boolean \| undefined | (optional) |        |         |
+| `LLM_OLLAMA_INSECURE_REASON`        | text \| undefined    | (optional) |        |         |
+
+Since 2026-12-02 (common-1660) an `http://` `baseUrl` off loopback, from the options or from `.native(...)`, is refused when the connection is attached, or at start for a config (`leyyo.core.transport.refused`); before, it went to the library as it was. `insecure: { reason }` (`LLM_OLLAMA_INSECURE_REASON`) or the trusted network of the deployment (`TRANSPORT_TRUSTED_HOSTS`) lets it through; loopback needs neither. The default address is this machine (`http://127.0.0.1:11434`); an Ollama on another host is refused over plain `http://` (a host without a scheme is plain HTTP) unless it has an exception, with or without `apiKey`.
 
 The timeouts are ceilings that only stop a call from waiting forever: `LLM_OLLAMA_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_OLLAMA_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_OLLAMA_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off. `LLM_OLLAMA_EAGER=true` opens the connection at start instead of on its first call; `LLM_EAGER` wins over it.
 

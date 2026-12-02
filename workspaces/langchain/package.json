@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-langchain",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "description": "LangChain chat models and embeddings over the Leyyo LLMs, on @langchain/core",
   "keywords": [
     "leyyo",
@@ -58,7 +58,7 @@
   "peerDependencies": {
     "@langchain/core": "^1.4.0",
     "@leyyo/core": "^2.0.140",
-    "@leyyo/llm": "^2.0.0"
+    "@leyyo/llm": "^2.0.31"
   },
   "devDependencies": {
     "@langchain/core": "^1.4.0",

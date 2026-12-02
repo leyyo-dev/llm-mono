@@ -31,6 +31,7 @@ import {
   type LlmReply,
   type LlmHook,
   type LlmSettings,
+  type LlmTransport,
 } from '@leyyo/llm';
 import { anthropicLibrary } from './anthropic-library.ts';
 import { LlmAnthropicConfig, type LlmAnthropicOptions } from './config/anthropic.config.ts';
@@ -169,6 +170,15 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
     hooks?: HookSet<LlmHook>,
   ) {
     super('anthropic', name, settings, library, hooks);
+  }
+
+  /**
+   * The address the driver calls, after the options and `.native(...)`, for the transport policy
+   * of `@leyyo/core` (common-1660); none when neither gives one (the provider's `https` address).
+   */
+  protected override transportOf(options: LlmAnthropicOptions): readonly LlmTransport[] {
+    const address = options.baseUrl ?? this.nativeOption('baseURL');
+    return typeof address === 'string' ? [{ address }] : [];
   }
 
   /** The setup of an Anthropic model. */

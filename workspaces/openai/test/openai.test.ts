@@ -115,9 +115,9 @@ describe('OpenAI', () => {
     vi.stubEnv('LLM_OPENAI_API_KEY', 'sk-main');
     vi.stubEnv('LLM_OPENAI_MODEL', 'gpt-main');
     vi.stubEnv('LLM_OPENAI_MAX_TOKENS', '300');
-    vi.stubEnv('OPENAI_BASE_URL', 'http://main.local/v1');
+    vi.stubEnv('OPENAI_BASE_URL', 'https://main.local/v1');
     vi.stubEnv('LLM_OPENAI_SUMMARY_API_KEY', 'sk-summary');
-    vi.stubEnv('LLM_OPENAI_SUMMARY_BASE_URL', 'http://summary.local/v1');
+    vi.stubEnv('LLM_OPENAI_SUMMARY_BASE_URL', 'https://summary.local/v1');
     const main = LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach();
     const summary = LlmOpenai.create('summary').configure(LLM_OPENAI_CONFIG).attach();
     config.load({ sources: [envSource()] });
@@ -125,16 +125,16 @@ describe('OpenAI', () => {
       apiKey: 'sk-main',
       model: 'gpt-main',
       maxTokens: 300,
-      baseUrl: 'http://main.local/v1',
+      baseUrl: 'https://main.local/v1',
     });
     assert.equal(main.model, 'gpt-main');
     testMatch.like(summary.$leyyo.options(), {
       apiKey: 'sk-summary',
-      baseUrl: 'http://summary.local/v1',
+      baseUrl: 'https://summary.local/v1',
     });
     await main.connect();
     assert.equal(main.native.apiKey, 'sk-main');
-    assert.equal(main.native.baseURL, 'http://main.local/v1');
+    assert.equal(main.native.baseURL, 'https://main.local/v1');
   });
 
   test('[llm-t245] the client reads no environment variable; the options win over .native()', async () => {
