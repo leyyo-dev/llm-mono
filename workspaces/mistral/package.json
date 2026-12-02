@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-mistral",
-  "version": "2.0.12",
+  "version": "2.0.13",
   "description": "The Mistral driver of the Leyyo LLM base, on @mistralai/mistralai",
   "keywords": [
     "leyyo",
