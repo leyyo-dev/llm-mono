@@ -16,7 +16,9 @@ export interface LlmOptions {
    * How long a chat or an embedding may take as a whole; it fails with `LlmTimeoutError` after
    * that. A ceiling that only stops waiting forever (a half-open connection, a server that stalls
    * after its headers): 10 minutes (`LLM_DEFAULT_TIMEOUT_MS`) when not given, as long answers
-   * exist; 0 turns it off. A stream is bounded by `streamIdleTimeoutMs` instead.
+   * exist; 0 turns it off. A stream is bounded by `streamIdleTimeoutMs` instead. Node's `fetch`
+   * stops an answer whose headers take more than 5 minutes first (`LlmTimeoutError` with `reason`
+   * `UND_ERR_HEADERS_TIMEOUT`): an answer that may take longer is asked as a stream.
    */
   readonly timeoutMs?: number | undefined;
   /**

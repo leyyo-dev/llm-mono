@@ -35,16 +35,6 @@ export class LlmOllamaSetup extends LlmSetup<
 > {}
 
 /**
- * Codes of undici for an answer whose headers or body did not come in time. They are timeouts, not
- * an unreachable server, so `networkErrors.codes` lacks them; this driver counts them as an
- * unavailable server too.
- */
-const STALL_CODES: ReadonlySet<string> = new Set([
-  'UND_ERR_HEADERS_TIMEOUT',
-  'UND_ERR_BODY_TIMEOUT',
-]);
-
-/**
  * A model of Ollama, a local or self-hosted server:
  * `LlmOllama.create().configure(LLM_OLLAMA_CONFIG).attach()` reads `LLM_OLLAMA_*`,
  * `.configure({ baseUrl: 'http://localhost:11434', model: 'qwen2.5:1.5b', embeddingModel:
@@ -247,7 +237,7 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
         name?: unknown;
         message?: unknown;
       };
-      if (typeof code === 'string' && (networkErrors.codes.has(code) || STALL_CODES.has(code))) {
+      if (typeof code === 'string' && networkErrors.codes.has(code)) {
         return true;
       }
       if (name === 'TypeError' && message === 'fetch failed') {

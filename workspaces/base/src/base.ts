@@ -87,6 +87,16 @@ const MEDIA_TYPE = /^[a-z]+\/[a-z0-9.+-]+$/;
 const AUDIO_TYPE = /^audio\/[a-z0-9.+-]+$/;
 const URL_SCHEMES = ['https:', 'http:', 'gs:', 's3:'];
 
+/**
+ * Codes of undici (Node's `fetch`) for an answer whose headers or body did not come within its own
+ * `headersTimeout` or `bodyTimeout` (5 minutes by default): a call that took too long, never a
+ * provider that cannot be reached, so an optional connection is not marked down for it.
+ */
+const STALL_CODES: ReadonlySet<string> = new Set([
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+
 /** The error classes of the package; an error of them is never mapped again. */
 const OWN_ERRORS: readonly (abstract new (...args: never[]) => BaseError)[] = [
   LlmUnavailableError,
@@ -717,6 +727,11 @@ export abstract class LlmBase<
     if (OWN_ERRORS.some((c) => e instanceof c)) {
       return e as BaseError;
     }
+    // Before the driver: whatever class its library wraps it in, a stalled answer is a timeout.
+    const stall = this._stallCodeOf(e, 0);
+    if (stall !== undefined) {
+      return LlmTimeoutError.from(e, { llm: this.name, op, reason: stall });
+    }
     const cls = this.errorClassOf(e);
     if (cls !== undefined) {
       const retryAfterMs = cls === LlmQuotaError ? this._retryAfterMsOf(e) : undefined;
@@ -727,6 +742,33 @@ export abstract class LlmBase<
       });
     }
     return e instanceof BaseError ? e : LlmProviderError.from(e, { llm: this.name, op });
+  }
+
+  /**
+   * The undici code of an answer that stalled (`STALL_CODES`) in the error or its causes (`cause`,
+   * the `$causes` and `sensitive.code` of a wrapped error), at most 5 levels deep.
+   */
+  private _stallCodeOf(e: unknown, depth: number): string | undefined {
+    if (depth > 5 || typeof e !== 'object' || e === null) {
+      return undefined;
+    }
+    const { code, cause } = e as { code?: unknown; cause?: unknown };
+    if (typeof code === 'string' && STALL_CODES.has(code)) {
+      return code;
+    }
+    if (e instanceof BaseError) {
+      const own = e.sensitive['code'];
+      if (typeof own === 'string' && STALL_CODES.has(own)) {
+        return own;
+      }
+      for (const wrapped of e.$causes) {
+        const found = this._stallCodeOf(wrapped, depth + 1);
+        if (found !== undefined) {
+          return found;
+        }
+      }
+    }
+    return this._stallCodeOf(cause, depth + 1);
   }
 
   /**
@@ -1085,7 +1127,8 @@ export abstract class LlmBase<
       // this call's, with its time.
       throw error instanceof LlmTimeoutError &&
         timeoutMs !== undefined &&
-        !('timeoutMs' in error.params)
+        !('timeoutMs' in error.params) &&
+        !('reason' in error.params)
         ? this._abortedError(op, given, timeoutMs)
         : error;
     } finally {

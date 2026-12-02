@@ -341,3 +341,11 @@ on a fake HTTP server of its API (`testKit.httpServer` of `@leyyo/test`).
   `mistralErrors`, `bedrock`, `ollama`), never from its main entry. `eager` (option),
   `LLM_{DRIVER}_EAGER` and `LLM_EAGER` (`LlmAreaConfig`, it wins) open it at start. A driver on
   `@leyyo/llm-openai` builds its client in `clientOf(options, sdk)` from the loaded module.
+
+- 2026-12-02 (common-1597, review 2 17b-16, 17b-30, 17b-37): a stalled answer is a timeout:
+  undici's `UND_ERR_HEADERS_TIMEOUT` and `UND_ERR_BODY_TIMEOUT`, in the error or its cause chain,
+  are `LlmTimeoutError` (`reason` the code) in `mapError` of the base, before the driver's
+  `errorClassOf`, for every driver; Ollama no longer counts them as unavailable. A timeout never
+  marks an optional connection down. A dispatcher of the `undici` package with the limits off was
+  not added (a new dependency, and a known source of breakage against the undici inside Node); the
+  README says to ask an answer longer than 5 minutes as a stream or with `maxRetries: 0`.

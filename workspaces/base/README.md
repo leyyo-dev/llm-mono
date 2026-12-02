@@ -116,6 +116,16 @@ time); the Ollama library has none and refuses more than 0. There is no retry po
 area: a shared retry is `@leyyo/util-retry` of util-mono, a retry that must survive a restart a
 job of a queue.
 
+Node's `fetch` (undici) has limits of its own below `timeoutMs`: 5 minutes for the headers of an
+answer and 5 minutes between two parts of its body (`headersTimeout`, `bodyTimeout`). A chat
+without streaming whose answer takes longer fails with them, whatever `timeoutMs` says. The base
+reads their codes (`UND_ERR_HEADERS_TIMEOUT`, `UND_ERR_BODY_TIMEOUT`) in the error and its causes
+before the driver maps it, whichever SDK wraps it: the call fails with `LlmTimeoutError` (the code
+in `reason`), never `LlmUnavailableError`, so an optional connection is not marked down by one slow
+call. An SDK that retries a connection error (OpenAI, Anthropic, Mistral with `maxRetries` above 0)
+may send such a call again, billed twice: an answer that may take more than 5 minutes is asked as a
+stream (`stream()`), or with `maxRetries: 0`.
+
 A call may name another model. Structured output (`output: { name, schema }`) is parsed into
 `output`; a refusal of the model ends with `finish: 'content-filter'`, its text in `text` and no
 `output`. A call that takes longer than its timeout fails with `LlmTimeoutError`; a stream

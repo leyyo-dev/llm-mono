@@ -85,4 +85,30 @@ describe('health checks', () => {
     assert.equal((await remote.chat(HELLO)).text, 'ok');
     await host.close();
   });
+
+  test('[llm-t292] an answer that stalled past the limits of undici is a timeout, never an unreachable provider', async () => {
+    config.load({ sources: [testTool.source()] });
+    const remote = FakeLlm.create('stalled')
+      .configure({ model: 'fake-1', eager: true })
+      .optional()
+      .attach();
+    const host = new LlmHost();
+    await host.connect();
+    for (const code of ['UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']) {
+      // `fetch failed` of Node, its undici code in the cause, wrapped as the driver's library does.
+      const stalled = Object.assign(fakeLibraryError('unavailable', 'connection error'), {
+        cause: Object.assign(new TypeError('fetch failed'), {
+          cause: Object.assign(new Error('x'), { code }),
+        }),
+      });
+      remote.native.next = stalled;
+      const e = await testTool.rejectionOf(remote.chat(HELLO));
+      assert.ok(e instanceof LlmTimeoutError, `${code}: ${String(e)}`);
+      assert.equal(e.params['reason'], code);
+      // One slow call says nothing of the provider: the optional connection stays up.
+      assert.equal(connections.find('llm', 'stalled')?.isUp, true);
+    }
+    await remote.chat(HELLO);
+    await host.close();
+  });
 });
