@@ -721,12 +721,13 @@ describe('Mistral', () => {
     assert.ok((await testTool.rejectionOf(llm.ping())) instanceof LlmTimeoutError);
     const stream = await testTool.rejectionOf(chunksOf(llm.stream(ASK)));
     testMatch.like((stream as LlmTimeoutError).params, { op: 'stream', timeoutMs: 300 });
-    // Closes are seen late on a loaded machine: wait longer than the default second.
+    // Closes are seen late on a loaded machine: wait longer than the default second, inside a
+    // test limit above Vitest's 5 s default.
     await vi.waitFor(
       () => {
         testMatch.same(closed, testMatch.someOf(['/v1/chat/completions', '/v1/models', 'stream']));
       },
-      { timeout: 5_000 },
+      { timeout: 10_000 },
     );
     closed.length = 0;
     for await (const chunk of llm.stream(ASK)) {
@@ -737,9 +738,9 @@ describe('Mistral', () => {
       () => {
         testMatch.same(closed, ['stream']);
       },
-      { timeout: 5_000 },
+      { timeout: 10_000 },
     );
-  });
+  }, 15_000);
 });
 
 describe('sealed fields', () => {
