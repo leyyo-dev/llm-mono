@@ -22,9 +22,16 @@ export interface LlmQwenOptions extends LlmOpenaiOptions {
 @Config(LLM_QWEN_CONFIG, { prefix: 'LLM_QWEN', onDemand: true })
 export class LlmQwenConfig extends LlmConfig implements LlmQwenOptions {
   /** `LLM_QWEN_API_KEY`: the DashScope API key. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() apiKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  apiKey: string | undefined;
   /** `LLM_QWEN_REGION`: `international` or `china`. */
-  @Field('leyyo.llm.qwen.QwenRegion | undefined') @Sealed() region: QwenRegion | undefined;
+  @Field('leyyo.llm.qwen.QwenRegion | undefined')
+  @Sealed()
+  region: QwenRegion | undefined;
   /** `LLM_QWEN_BASE_URL`: another address of the compatible API; it wins over the region. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() baseUrl: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  baseUrl: string | undefined;
 }

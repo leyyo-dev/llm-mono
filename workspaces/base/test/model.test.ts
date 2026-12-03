@@ -573,10 +573,14 @@ describe('injection', () => {
   test('[llm-t127] injects a model by its name and by its class', () => {
     @Injectable()
     class ChatService {
-      @InjectLlm() accessor main!: LlmBase;
-      @InjectLlm('summary') accessor summary!: LlmBase;
-      @InjectLlm(FakeLlm, 'summary') accessor typed!: FakeLlm;
-      @InjectLlm(OtherLlm, 'summary') accessor wrong!: OtherLlm;
+      @InjectLlm()
+      accessor main!: LlmBase;
+      @InjectLlm('summary')
+      accessor summary!: LlmBase;
+      @InjectLlm(FakeLlm, 'summary')
+      accessor typed!: FakeLlm;
+      @InjectLlm(OtherLlm, 'summary')
+      accessor wrong!: OtherLlm;
     }
     const service = new ChatService();
     const main = FakeLlm.create().configure({}).attach();

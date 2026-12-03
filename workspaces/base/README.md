@@ -45,7 +45,8 @@ LlmOpenai.named('summary').configure(LLM_OPENAI_CONFIG); // LLM_OPENAI_SUMMARY_*
 LlmMemory.named('test').configure({ model: 'memory' }); // options, no environment
 
 class AnswerService {
-  @InjectLlm() accessor chat!: LlmBase;
+  @InjectLlm()
+  accessor chat!: LlmBase;
 
   async answer(question: string): Promise<string> {
     const response = await this.chat.chat({

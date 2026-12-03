@@ -21,7 +21,12 @@ export interface LlmOllamaOptions extends LlmOptions {
 @Config(LLM_OLLAMA_CONFIG, { prefix: 'LLM_OLLAMA', onDemand: true })
 export class LlmOllamaConfig extends LlmConfig implements LlmOllamaOptions {
   /** `LLM_OLLAMA_BASE_URL`: the address of the server. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() baseUrl: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  baseUrl: string | undefined;
   /** `LLM_OLLAMA_API_KEY`: an API key. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() apiKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  apiKey: string | undefined;
 }

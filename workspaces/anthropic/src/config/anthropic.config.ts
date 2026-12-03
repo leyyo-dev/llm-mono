@@ -22,8 +22,13 @@ export interface LlmAnthropicOptions extends LlmOptions {
 @Config(LLM_ANTHROPIC_CONFIG, { prefix: 'LLM_ANTHROPIC', onDemand: true })
 export class LlmAnthropicConfig extends LlmConfig implements LlmAnthropicOptions {
   /** `LLM_ANTHROPIC_API_KEY`: the API key. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() apiKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  apiKey: string | undefined;
   /** `LLM_ANTHROPIC_BASE_URL`, or `ANTHROPIC_BASE_URL`: the address of the API. */
-  @Field('leyyo.core.PlainText | undefined') @Alias('ANTHROPIC_BASE_URL') @Sealed() baseUrl:
-    string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Alias('ANTHROPIC_BASE_URL')
+  @Sealed()
+  baseUrl: string | undefined;
 }

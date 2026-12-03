@@ -21,7 +21,12 @@ export interface LlmMistralOptions extends LlmOptions {
 @Config(LLM_MISTRAL_CONFIG, { prefix: 'LLM_MISTRAL', onDemand: true })
 export class LlmMistralConfig extends LlmConfig implements LlmMistralOptions {
   /** `LLM_MISTRAL_API_KEY`: the API key. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() apiKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  apiKey: string | undefined;
   /** `LLM_MISTRAL_BASE_URL`: another address of the API. */
-  @Field('leyyo.core.PlainText | undefined') @Sealed() baseUrl: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Sealed()
+  baseUrl: string | undefined;
 }

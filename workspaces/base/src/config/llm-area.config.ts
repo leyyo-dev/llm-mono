@@ -15,5 +15,6 @@ export class LlmAreaConfig {
    * `LLM_EAGER`: every LLM connection opens at start; when unset each connection's own `eager`
    * decides (off by default: a connection opens on its first call).
    */
-  @Field('boolean | undefined') eager: boolean | undefined;
+  @Field('boolean | undefined')
+  eager: boolean | undefined;
 }

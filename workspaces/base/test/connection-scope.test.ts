@@ -24,7 +24,8 @@ afterEach(async () => {
 
 @Config('llm.test.ScopedMemoryConfig', { prefix: 'LLM_SCOPED_MEMORY', onDemand: true })
 class ScopedMemoryConfig implements LlmOptions {
-  @Field('leyyo.core.Integer') timeoutMs!: number;
+  @Field('leyyo.core.Integer')
+  timeoutMs!: number;
 }
 
 /**

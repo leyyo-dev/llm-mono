@@ -38,5 +38,8 @@ export class LlmBedrockConfig
   @Sealed()
   endpoint: string | undefined;
   /** `LLM_BEDROCK_API_KEY`: a Bedrock API key. */
-  @Field('leyyo.core.PlainText | undefined') @Secret() @Sealed() apiKey: string | undefined;
+  @Field('leyyo.core.PlainText | undefined')
+  @Secret()
+  @Sealed()
+  apiKey: string | undefined;
 }
