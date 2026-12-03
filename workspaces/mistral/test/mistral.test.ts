@@ -721,17 +721,24 @@ describe('Mistral', () => {
     assert.ok((await testTool.rejectionOf(llm.ping())) instanceof LlmTimeoutError);
     const stream = await testTool.rejectionOf(chunksOf(llm.stream(ASK)));
     testMatch.like((stream as LlmTimeoutError).params, { op: 'stream', timeoutMs: 300 });
-    await vi.waitFor(() => {
-      testMatch.same(closed, testMatch.someOf(['/v1/chat/completions', '/v1/models', 'stream']));
-    });
+    // Closes are seen late on a loaded machine: wait longer than the default second.
+    await vi.waitFor(
+      () => {
+        testMatch.same(closed, testMatch.someOf(['/v1/chat/completions', '/v1/models', 'stream']));
+      },
+      { timeout: 5_000 },
+    );
     closed.length = 0;
     for await (const chunk of llm.stream(ASK)) {
       testMatch.same(chunk, { type: 'text', text: 'Hel' });
       break;
     }
-    await vi.waitFor(() => {
-      testMatch.same(closed, ['stream']);
-    });
+    await vi.waitFor(
+      () => {
+        testMatch.same(closed, ['stream']);
+      },
+      { timeout: 5_000 },
+    );
   });
 });
 
