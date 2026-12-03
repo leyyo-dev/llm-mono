@@ -1,6 +1,6 @@
-import { afterEach, describe, test } from 'vitest';
+import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { sourceHooks, type SourceOpened } from '@leyyo/core';
+import { Logger, ServiceUnavailableError, sourceHooks, type SourceOpened } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { llms } from '@leyyo/llm';
 import { LlmMemory } from '@leyyo/llm/testing';
@@ -9,6 +9,7 @@ import { LlmMemory } from '@leyyo/llm/testing';
 // is what the memory model reports.
 
 afterEach(() => {
+  vi.restoreAllMocks();
   llms.$testReset();
   sourceHooks.$testReset();
 });
@@ -31,5 +32,30 @@ describe('hooks of the LLM connections', () => {
     });
     assert.match(opened[0]?.driver ?? '', /LlmMemory$/);
     await db.close();
+  });
+
+  test('[llm-t305] hooks are never awaited by connect or close; a failing one is logged and dropped', async () => {
+    const warn = vi.fn();
+    vi.spyOn(Logger.prototype as unknown as Record<'warn', unknown>, 'warn', 'get').mockReturnValue(
+      warn,
+    );
+    // A hook that never settles: connect and close still end.
+    llms.hook({ opened: () => new Promise<void>(() => undefined), closed: () => undefined });
+    const failure = new ServiceUnavailableError();
+    llms.hook({
+      opened: () => {
+        throw failure;
+      },
+      closed: () => Promise.reject(failure),
+    });
+    const llm = LlmMemory.create('hooked').configure({ model: 'memory' }).attach();
+    await llm.connect();
+    assert.equal(llm.isConnected, true);
+    await llm.close();
+    await testTool.flush();
+    assert.ok(warn.mock.calls.length >= 2);
+    for (const call of warn.mock.calls) {
+      assert.equal(call[0], 'a hook failed');
+    }
   });
 });

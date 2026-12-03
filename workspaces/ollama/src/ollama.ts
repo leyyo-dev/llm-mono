@@ -125,20 +125,35 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
     );
     const given = config.fetch;
     const signals = this._signals;
+    // The API key joins the headers of `.native(...)`. The library adds OLLAMA_API_KEY of the
+    // process for https://ollama.com when a call has no authorization: without an own one, the
+    // authorization it added is taken off again, so the library never sends a variable of its own.
+    const client: Partial<Config> =
+      apiKey === undefined ? config : { ...config, headers: this._headersOf(config, apiKey) };
+    const isAuthorized = new Headers(
+      client.headers as ConstructorParameters<typeof Headers>[0],
+    ).has('authorization');
     const signalled: typeof fetch = (input, init) => {
       const call = signals.getStore();
       const own = init?.signal ?? undefined;
       const signal =
         call === undefined ? own : own === undefined ? call : AbortSignal.any([own, call]);
-      const options = signal === undefined ? init : { ...init, signal };
+      const options: RequestInit = { ...init, ...(signal === undefined ? {} : { signal }) };
+      if (!isAuthorized) {
+        options.headers = this._unauthorized(init?.headers);
+      }
       return (given ?? globalThis.fetch)(input, options);
     };
-    // The API key joins the headers of `.native(...)`, so the library never reads OLLAMA_API_KEY.
-    const client: Partial<Config> =
-      apiKey === undefined ? config : { ...config, headers: this._headersOf(config, apiKey) };
     // Loaded on the first open: an application whose connections never open never loads it.
     const sdk = await ollamaLibrary.load();
     return new sdk.Ollama({ ...client, fetch: signalled });
+  }
+
+  /** The headers of a call without its authorization, which only the library could have added. */
+  private _unauthorized(given: RequestInit['headers']): Headers {
+    const headers = new Headers(given);
+    headers.delete('authorization');
+    return headers;
   }
 
   /** The headers of `.native(...)`, in any form `fetch` takes, with the API key as a bearer token. */

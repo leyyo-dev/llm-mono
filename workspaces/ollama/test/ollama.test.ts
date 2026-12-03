@@ -415,6 +415,31 @@ describe('Ollama', () => {
     assert.equal(server.requests.at(-1)?.url, '/api/chat');
   });
 
+  test('[llm-t309] the library never sends OLLAMA_API_KEY to ollama.com, with an apiKey or without one', async () => {
+    vi.stubEnv('OLLAMA_API_KEY', 'key-env');
+    const sent: Headers[] = [];
+    // Ollama's cloud, answered by the fake server.
+    const cloud = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      sent.push(new Headers(init?.headers));
+      const address = new URL(input instanceof Request ? input.url : input);
+      return fetch(`${host}${address.pathname}`, init);
+    };
+    const own = LlmOllama.create('own')
+      .configure({ model: 'qwen', baseUrl: 'https://ollama.com', apiKey: 'key-own' })
+      .native({ fetch: cloud })
+      .attach();
+    await own.connect();
+    await own.chat({ messages: [{ role: 'user', content: 'Hi' }] });
+    assert.equal(sent.at(-1)?.get('authorization'), 'Bearer key-own');
+    const keyless = LlmOllama.create('keyless')
+      .configure({ model: 'qwen', baseUrl: 'https://ollama.com' })
+      .native({ fetch: cloud })
+      .attach();
+    await keyless.connect();
+    await keyless.chat({ messages: [{ role: 'user', content: 'Hi' }] });
+    assert.equal(sent.at(-1)?.get('authorization'), null);
+  });
+
   test('[llm-t236] reasoning is think; the thinking comes back as reasoning', async () => {
     const llm = await opened('thinking', 'thinker');
     const response = await llm.chat({

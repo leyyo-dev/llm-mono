@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-anthropic",
-  "version": "2.0.14",
+  "version": "2.0.15",
   "description": "The Anthropic driver of the Leyyo LLM base, on @anthropic-ai/sdk",
   "keywords": [
     "leyyo",

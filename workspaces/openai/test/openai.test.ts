@@ -6,6 +6,7 @@ import {
   envSource,
   registry,
   Sealed,
+  sourceHookTool,
   type SourceOpened,
   Logger,
 } from '@leyyo/core';
@@ -185,6 +186,20 @@ describe('OpenAI', () => {
     assert.equal(opened[0]?.fields['model'], 'm');
     assert.ok(!JSON.stringify(opened[0]).includes('sk-secret'));
     assert.ok(opened[0].omitted.includes('apiKey'));
+  });
+
+  test('[llm-t304] with a digest key the API key goes out as its HMAC-SHA256 digest, never in clear', async () => {
+    const key = { id: 'k1', secret: 'hook-key' };
+    const opened: SourceOpened[] = [];
+    llms.hook({ opened: (e) => void opened.push(e) }, { digestKey: key });
+    const llm = LlmOpenai.create('digested')
+      .configure({ model: 'm', apiKey: 'sk-secret' })
+      .attach();
+    await llm.connect();
+    await testTool.flush();
+    testMatch.same(opened[0]?.fields['apiKey'], sourceHookTool.digest('sk-secret', key));
+    assert.ok(!opened[0]?.omitted.includes('apiKey'));
+    assert.ok(!JSON.stringify(opened[0]).includes('sk-secret'));
   });
 });
 

@@ -55,8 +55,8 @@ const chat = LlmBedrock.create('chat')
 
 The driver loads `@aws-sdk/client-bedrock-runtime` when a connection opens (its first call, or at
 start when it is eager), so importing `@leyyo/llm-bedrock` loads no library. An application that
-needs the library itself imports it from the `/sdk` subpath, never from the main entry; an import of
-`bedrock` from `@leyyo/llm-bedrock` must change to:
+needs the library itself imports it from the `/sdk` subpath, never from the main entry (llm-t280);
+an import of `bedrock` from `@leyyo/llm-bedrock` must change to:
 
 ```ts
 import { bedrock } from '@leyyo/llm-bedrock/sdk';

@@ -26,6 +26,7 @@ import {
   InvalidRequestError,
   RequestTimeoutError,
 } from '@mistralai/mistralai/models/errors';
+import { resetEnv } from '@mistralai/mistralai/lib/env';
 import { LLM_MISTRAL_CONFIG, LlmMistral, LlmMistralConfig } from '@leyyo/llm-mistral';
 import { mistral } from '@leyyo/llm-mistral/sdk';
 
@@ -487,6 +488,28 @@ describe('Mistral', () => {
       llm.chat({ messages: [{ role: 'user', content: 'Hi' }], promptCache: true }),
       DeveloperError,
     );
+  });
+
+  test('[llm-t308] without an API key the client gets an empty one, never MISTRAL_API_KEY', async () => {
+    vi.stubEnv('MISTRAL_API_KEY', 'key-env');
+    // The SDK keeps the variables it read; it reads them again here.
+    resetEnv();
+    try {
+      const keyless = LlmMistral.create('keyless')
+        .configure({ model: 'mistral-small-latest', baseUrl: url })
+        .native({ retryConfig: { strategy: 'none' } })
+        .attach();
+      await keyless.connect();
+      handler = (_request, response) => {
+        json(response, completion({ content: 'Hello' }, 'stop'));
+      };
+      await keyless.chat({ messages: [{ role: 'user', content: 'Hi' }] });
+      const sent = server.requests.at(-1)?.headers.authorization;
+      assert.ok(!String(sent).includes('key-env'));
+    } finally {
+      vi.unstubAllEnvs();
+      resetEnv();
+    }
   });
 
   test('[llm-t220] maxRetries 0 turns the retries off, more retries a failed call', async () => {

@@ -73,7 +73,7 @@ const embeddings = new LeyyoEmbeddings({ llm: 'search', dimensions: 256 });
   request has no place for is refused with the developer error `leyyo.llm.langchain.unsupported`
   (a system message after the first message, other message types, unknown content blocks, files
   by an id of the provider, tool calls without an id, invalid tool calls, tool results that are
-  not text), never dropped.
+  not text), never dropped (llm-t201, llm-t205).
 
 ## Environment variables
 

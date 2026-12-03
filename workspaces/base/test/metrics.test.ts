@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { config, testResets } from '@leyyo/core';
 import { testTool, type RecordingInfra } from '@leyyo/core/testing';
 import { llmMetrics, llms } from '@leyyo/llm';
-import { fakeLibraryError, FakeLlm } from './fake.ts';
+import { fakeLibraryError, FakeLlm, textReply } from './fake.ts';
 
 afterEach(async () => {
   llmMetrics.$testReset();
@@ -76,6 +76,38 @@ describe('metrics', () => {
     const text = render(infra);
     assert.ok(text.includes('llm_cost_total{connection="priced",model="fake-1"} 5'));
     assert.ok(!text.includes('model="free"} '));
+    await llm.close();
+  });
+
+  test('[llm-t307] the labels never hold a prompt, an answer or a tool argument', async () => {
+    config.load({ sources: [testTool.source()] });
+    const infra = testTool.infra();
+    const llm = FakeLlm.create('main').configure({ model: 'fake-1' }).attach();
+    await llm.connect();
+    llm.native.replies.push(
+      {
+        model: 'fake-1',
+        content: [
+          { type: 'tool-call', id: 'c0', name: 'find', input: { query: 'secret-argument' } },
+        ],
+        finish: 'tool-calls',
+        usage: { inputTokens: 1, outputTokens: 1 },
+      },
+      textReply('secret-answer'),
+    );
+    const result = await llm.run({
+      messages: [{ role: 'user', content: 'secret-prompt' }],
+      tools: [{ name: 'find', description: 'Finds', execute: () => 'secret-result' }],
+    });
+    assert.equal(result.response.text, 'secret-answer');
+    const values = [...infra.metrics.values()].flatMap((m) =>
+      m.calls.flatMap((c) => Object.values(c.labels).map(String)),
+    );
+    assert.ok(values.length > 0);
+    assert.deepEqual(
+      values.filter((v) => v.includes('secret')),
+      [],
+    );
     await llm.close();
   });
 });
