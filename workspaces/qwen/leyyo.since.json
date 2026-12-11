@@ -1,0 +1,9 @@
+{
+  "leyyo.llm.qwen.LlmQwenConfig": "2.0.0",
+  "leyyo.llm.qwen.LlmQwenConfig.apiKey": "2.0.0",
+  "leyyo.llm.qwen.LlmQwenConfig.baseUrl": "2.0.0",
+  "leyyo.llm.qwen.LlmQwenConfig.region": "2.0.0",
+  "leyyo.llm.qwen.QwenRegion": "2.0.0",
+  "leyyo.llm.qwen.QwenRegion#china": "2.0.0",
+  "leyyo.llm.qwen.QwenRegion#international": "2.0.0"
+}

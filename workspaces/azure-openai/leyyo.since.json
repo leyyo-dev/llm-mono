@@ -1,0 +1,11 @@
+{
+  "leyyo.llm.azure-openai.LlmAzureOpenaiConfig": "2.0.0",
+  "leyyo.llm.azure-openai.LlmAzureOpenaiConfig.api": "2.0.0",
+  "leyyo.llm.azure-openai.LlmAzureOpenaiConfig.apiKey": "2.0.0",
+  "leyyo.llm.azure-openai.LlmAzureOpenaiConfig.apiVersion": "2.0.0",
+  "leyyo.llm.azure-openai.LlmAzureOpenaiConfig.apiVersion#OPENAI_API_VERSION": "2.0.0",
+  "leyyo.llm.azure-openai.LlmAzureOpenaiConfig.baseUrl": "2.0.0",
+  "leyyo.llm.azure-openai.LlmAzureOpenaiConfig.deployment": "2.0.0",
+  "leyyo.llm.azure-openai.LlmAzureOpenaiConfig.endpoint": "2.0.0",
+  "leyyo.llm.azure-openai.LlmAzureOpenaiConfig.endpoint#AZURE_OPENAI_ENDPOINT": "2.0.0"
+}
