@@ -71,12 +71,14 @@ class LazyFake extends FakeLlm {
 }
 
 describe('LLM connections opened on their first call', () => {
-  test('[llm-t277] a connection stays closed at start, healthy and idle, and opens on its first call, once for concurrent ones', async () => {
+  test('[llm-t277] a connection stays closed at start, healthy and idle while optional, and opens on its first call, once for concurrent ones; a required one is opened by its check', async () => {
     config.load({ sources: [testTool.source()] });
     const infra = testTool.infra();
     const llm = FakeLlm.create('main')
       .configure({ model: 'fake-1', embeddingModel: 'emb-1' })
+      .optional()
       .attach();
+    const needed = FakeLlm.create('needed').configure({ model: 'fake-1' }).attach();
     const host = new LlmHost();
     await host.connect();
     try {
@@ -119,6 +121,16 @@ describe('LLM connections opened on their first call', () => {
       ]);
       await check.check(new AbortController().signal);
       assert.equal(llm.native.calls.filter((c) => c === 'check').length, 2);
+      // A required connection left idle is opened by its check, so a server that is down reads
+      // DOWN before the first call.
+      assert.equal(needed.opens, 0);
+      // A ping resolves with nothing: the check holds.
+      assert.equal(
+        await infra.checks.get('llm-needed')?.check(new AbortController().signal),
+        undefined,
+      );
+      assert.equal(needed.opens, 1);
+      assert.equal(needed.isConnected, true);
     } finally {
       await host.close();
     }
