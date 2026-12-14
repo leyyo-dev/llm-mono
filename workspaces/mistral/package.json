@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-mistral",
-  "version": "2.0.18",
+  "version": "2.0.19",
   "description": "The Mistral driver of the Leyyo LLM base, on @mistralai/mistralai",
   "keywords": [
     "leyyo",
@@ -39,7 +39,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"

@@ -1,0 +1,22 @@
+{
+  "leyyo.llm.openai.LlmOpenaiConfig": "2.0.0",
+  "leyyo.llm.openai.LlmOpenaiConfig.api": "2.0.0",
+  "leyyo.llm.openai.LlmOpenaiConfig.apiKey": "2.0.0",
+  "leyyo.llm.openai.LlmOpenaiConfig.baseUrl": "2.0.0",
+  "leyyo.llm.openai.LlmOpenaiConfig.baseUrl#OPENAI_BASE_URL": "2.0.0",
+  "leyyo.llm.openai.LlmOpenaiConfig.fileSearchStores": "2.0.0",
+  "leyyo.llm.openai.LlmOpenaiConfig.organization": "2.0.0",
+  "leyyo.llm.openai.LlmOpenaiConfig.organization#OPENAI_ORG_ID": "2.0.0",
+  "leyyo.llm.openai.LlmOpenaiConfig.project": "2.0.0",
+  "leyyo.llm.openai.LlmOpenaiConfig.project#OPENAI_PROJECT_ID": "2.0.0",
+  "leyyo.llm.openai.LlmOpenaiConfig.webSearch": "2.0.0",
+  "leyyo.llm.openai.OpenaiApi": "2.0.0",
+  "leyyo.llm.openai.OpenaiApi#chat-completions": "2.0.0",
+  "leyyo.llm.openai.OpenaiApi#responses": "2.0.0",
+  "leyyo.llm.openai.OpenaiComputerEnvironment": "2.0.0",
+  "leyyo.llm.openai.OpenaiComputerEnvironment#browser": "2.0.0",
+  "leyyo.llm.openai.OpenaiComputerEnvironment#linux": "2.0.0",
+  "leyyo.llm.openai.OpenaiComputerEnvironment#mac": "2.0.0",
+  "leyyo.llm.openai.OpenaiComputerEnvironment#ubuntu": "2.0.0",
+  "leyyo.llm.openai.OpenaiComputerEnvironment#windows": "2.0.0"
+}

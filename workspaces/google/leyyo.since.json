@@ -1,0 +1,11 @@
+{
+  "leyyo.llm.google.LlmGoogleConfig": "2.0.0",
+  "leyyo.llm.google.LlmGoogleConfig.apiKey": "2.0.0",
+  "leyyo.llm.google.LlmGoogleConfig.baseUrl": "2.0.0",
+  "leyyo.llm.google.LlmGoogleConfig.isVertex": "2.0.0",
+  "leyyo.llm.google.LlmGoogleConfig.isVertex#GOOGLE_GENAI_USE_VERTEXAI": "2.0.0",
+  "leyyo.llm.google.LlmGoogleConfig.location": "2.0.0",
+  "leyyo.llm.google.LlmGoogleConfig.location#GOOGLE_CLOUD_LOCATION": "2.0.0",
+  "leyyo.llm.google.LlmGoogleConfig.project": "2.0.0",
+  "leyyo.llm.google.LlmGoogleConfig.project#GOOGLE_CLOUD_PROJECT": "2.0.0"
+}

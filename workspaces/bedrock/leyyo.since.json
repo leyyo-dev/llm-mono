@@ -1,0 +1,6 @@
+{
+  "leyyo.llm.bedrock.LlmBedrockConfig": "2.0.0",
+  "leyyo.llm.bedrock.LlmBedrockConfig.apiKey": "2.0.0",
+  "leyyo.llm.bedrock.LlmBedrockConfig.endpoint": "2.0.0",
+  "leyyo.llm.bedrock.LlmBedrockConfig.endpoint#AWS_ENDPOINT_URL_BEDROCK_RUNTIME": "2.0.0"
+}
