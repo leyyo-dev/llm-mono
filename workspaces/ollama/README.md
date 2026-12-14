@@ -17,6 +17,7 @@
 🟩 ai
 🟩 ollama
 🟩 experimental
+🟩 node-only
 
 🟦 typescript
 
@@ -24,6 +25,8 @@
 🟥 x-mr-child
 
 Stability: experimental, no stability promise yet.
+
+Runtime: Node.js only (ollama).
 
 # @leyyo/llm-ollama
 

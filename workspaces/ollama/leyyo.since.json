@@ -1,0 +1,5 @@
+{
+  "leyyo.llm.ollama.LlmOllamaConfig": "2.0.0",
+  "leyyo.llm.ollama.LlmOllamaConfig.apiKey": "2.0.0",
+  "leyyo.llm.ollama.LlmOllamaConfig.baseUrl": "2.0.0"
+}
