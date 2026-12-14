@@ -15,4 +15,4 @@ Written:
 - @leyyo/llm-ai-sdk
 
 Not here: DeepSeek, Groq, xAI, Together, vLLM and LM Studio have the OpenAI chat API and run
-through `@leyyo/llm-openai` with a `baseURL`.
+through `@leyyo/llm-openai` with a `baseUrl`.
