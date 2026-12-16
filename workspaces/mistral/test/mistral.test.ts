@@ -1,4 +1,6 @@
 import type { ServerResponse } from 'node:http';
+import { runInNewContext } from 'node:vm';
+import { setFlagsFromString } from 'node:v8';
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
@@ -741,6 +743,44 @@ describe('Mistral', () => {
       { timeout: 10_000 },
     );
   }, 15_000);
+
+  test('[llm-t311] a request that timed out ends on the server also after a garbage collection (llm-287)', async () => {
+    // The SDK sends a clone of its request; Node's fetch links a clone's signal weakly, so without
+    // the driver's fetcher an abort is lost after a collection and the request stays open.
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    let isClosed = false;
+    let isIn = false;
+    handler = (_request, response) => {
+      isIn = true;
+      response.on('close', () => {
+        isClosed = true;
+      });
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.flushHeaders();
+    };
+    const llm = LlmMistral.create('collected')
+      .configure({
+        model: 'mistral-small-latest',
+        apiKey: 'none',
+        baseUrl: url,
+        maxRetries: 0,
+        timeoutMs: 1_000,
+      })
+      .attach();
+    await llm.connect();
+    const chat = testTool.rejectionOf(llm.chat(ASK));
+    await vi.waitFor(() => {
+      assert.ok(isIn);
+    });
+    gc();
+    await new Promise((resolve) => setImmediate(resolve));
+    gc();
+    assert.ok((await chat) instanceof LlmTimeoutError);
+    await vi.waitFor(() => {
+      assert.ok(isClosed);
+    });
+  });
 });
 
 describe('sealed fields', () => {

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import type { Mistral, SDKOptions } from '@mistralai/mistralai';
 import type { RetryConfig } from '@mistralai/mistralai/lib/retries';
@@ -97,6 +98,9 @@ const FINISHES: Readonly<Record<string, LlmFinish>> = {
  * 0.5 s, doubled up to 8 s, that stops after the time of `n` waits, so about `n` retries.
  */
 export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
+  /** The signal of the running call, for the fetcher of the client (see `open`). */
+  private readonly _signals = new AsyncLocalStorage<AbortSignal>();
+
   /** @inheritDoc */
   override get hasImageUrls(): boolean {
     return true;
@@ -158,7 +162,23 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
     );
     // Loaded on the first open: an application whose connections never open never loads it.
     const { sdk } = await mistralLibrary.load();
-    return new sdk.Mistral(options);
+    if (options.httpClient !== undefined) {
+      return new sdk.Mistral(options);
+    }
+    // The SDK sends a clone of its request (`request.clone()`), and Node's fetch links the signal
+    // of a clone to the original one weakly: after a garbage collection an abort (a timeout, the
+    // caller) no longer reaches it, and the request stays open on the server. The fetcher sends it
+    // with the signal of the call instead (llm-287).
+    const fetcher = (input: Request | string | URL, init?: RequestInit): Promise<Response> => {
+      const signal = this._signals.getStore();
+      return fetch(input, signal === undefined ? init : { ...init, signal });
+    };
+    return new sdk.Mistral({ ...options, httpClient: new sdk.HTTPClient({ fetcher }) });
+  }
+
+  /** Runs `call` with `signal` as the signal the fetcher sends its requests with. */
+  private _withSignal<T>(signal: AbortSignal, call: () => T): T {
+    return this._signals.run(signal, call);
   }
 
   /** The retry of the SDK for a number of retries: none for 0, a backoff of about `n` waits. */
@@ -192,13 +212,15 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
   // The SDK's own `timeoutMs` is skipped when a signal is given, as it always is here; the signal
   // of the base carries the timeouts.
   protected async check(native: Mistral, check: LlmCheck): Promise<void> {
-    await native.models.list(undefined, { signal: check.signal });
+    await this._withSignal(check.signal, () =>
+      native.models.list(undefined, { signal: check.signal }),
+    );
   }
 
   protected async complete(native: Mistral, prompt: LlmPrompt): Promise<LlmReply> {
-    const response = await native.chat.complete(this._requestOf(prompt), {
-      signal: prompt.signal,
-    });
+    const response = await this._withSignal(prompt.signal, () =>
+      native.chat.complete(this._requestOf(prompt), { signal: prompt.signal }),
+    );
     const choice = response.choices[0];
     const content: LlmAssistantPart[] = [];
     const thinking = this._thinkingOf(choice?.message?.content);
@@ -224,9 +246,8 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
   }
 
   protected async *streamReply(native: Mistral, prompt: LlmPrompt): AsyncIterable<LlmDelta> {
-    const stream = await native.chat.stream(
-      { ...this._requestOf(prompt), stream: true },
-      { signal: prompt.signal },
+    const stream = await this._withSignal(prompt.signal, () =>
+      native.chat.stream({ ...this._requestOf(prompt), stream: true }, { signal: prompt.signal }),
     );
     let model = prompt.model;
     let text = '';
@@ -277,13 +298,15 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
   }
 
   protected async embedTexts(native: Mistral, embedding: LlmEmbedding): Promise<LlmEmbedded> {
-    const response = await native.embeddings.create(
-      {
-        model: embedding.model,
-        inputs: [...embedding.inputs],
-        ...(embedding.dimensions === undefined ? {} : { outputDimension: embedding.dimensions }),
-      },
-      { signal: embedding.signal },
+    const response = await this._withSignal(embedding.signal, () =>
+      native.embeddings.create(
+        {
+          model: embedding.model,
+          inputs: [...embedding.inputs],
+          ...(embedding.dimensions === undefined ? {} : { outputDimension: embedding.dimensions }),
+        },
+        { signal: embedding.signal },
+      ),
     );
     const vectors = response.data
       .map((d, position) => ({ index: d.index ?? position, embedding: d.embedding ?? [] }))

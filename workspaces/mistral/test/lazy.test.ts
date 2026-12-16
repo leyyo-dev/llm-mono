@@ -17,7 +17,11 @@ vi.mock('@mistralai/mistralai', () => {
       this.number = library.clients;
     }
   }
-  return { Mistral, default: Mistral };
+  // The driver gives the client a fetcher of its own (llm-287).
+  class HTTPClient {
+    readonly isStandIn = true;
+  }
+  return { Mistral, HTTPClient, default: Mistral };
 });
 vi.mock('@mistralai/mistralai/models/errors', () => {
   library.isLoaded = true;

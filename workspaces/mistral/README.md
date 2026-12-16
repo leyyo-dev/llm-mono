@@ -84,6 +84,8 @@ stops after the time of `n` waits, so about `n` retries.
 | `LLM_MISTRAL_EAGER`                  | boolean \| undefined | (optional) |        |         |
 | `LLM_MISTRAL_INSECURE_REASON`        | text \| undefined    | (optional) |        |         |
 
+The driver gives the client an `httpClient` of its own that sends each request with the signal of the call: the SDK sends a clone of its request, and Node's fetch links the signal of a clone weakly, so after a garbage collection a timeout or an abort would no longer end the request (llm-287). An `httpClient` given in `.native(...)` replaces it; its requests may then stay open on the server after a timeout.
+
 Since 2026-12-02 (common-1660) an `http://` `baseUrl` off loopback, from the options or from `.native(...)`, is refused when the connection is attached, or at start for a config (`leyyo.core.transport.refused`); before, it went to the library as it was. `insecure: { reason }` (`LLM_MISTRAL_INSECURE_REASON`) or the trusted network of the deployment (`TRANSPORT_TRUSTED_HOSTS`) lets it through; loopback needs neither.
 
 The timeouts are ceilings that only stop a call from waiting forever: `LLM_MISTRAL_TIMEOUT_MS` bounds a whole chat or embedding (10 minutes when not set), `LLM_MISTRAL_STREAM_IDLE_TIMEOUT_MS` the wait for each chunk of a stream (2 minutes), `LLM_MISTRAL_PING_TIMEOUT_MS` the health check (15 seconds); 0 turns one off. `LLM_MISTRAL_EAGER=true` opens the connection at start instead of on its first call; `LLM_EAGER` wins over it.
