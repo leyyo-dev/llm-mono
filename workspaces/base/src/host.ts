@@ -48,8 +48,9 @@ export class LlmHost {
   @OnShutdown()
   async close(): Promise<void> {
     connections.stop('llm');
+    // A close builds nothing: a setup left without .attach() was never started.
     await Promise.all(
-      llms.list().map((d) =>
+      llms.$leyyo.attached().map((d) =>
         d.close().catch((e: unknown) => {
           log.warn('an llm connection could not be closed', e, { llm: d.name });
         }),
