@@ -8,8 +8,8 @@ dataSourceContractSuite(9, {
   area: 'llm',
   tech: 'fake',
   pool: llms,
-  // The contract opens every connection at bootstrap: eager, as before LLM connections opened on
-  // their first call (broker-308); the lazy open is covered by llm-t277 and the tests after it.
+  // The contract opens every connection at bootstrap: eager; `lazy` tests the open on the first
+  // call (dsr.3.8), llm-t277 and the tests after it what is the area's own.
   setup: (name) => FakeLlm.create(name).configure({ model: 'fake-1', eager: true }),
   bare: (name) => FakeLlm.create(name),
   host: () => new LlmHost(),
@@ -24,6 +24,19 @@ dataSourceContractSuite(9, {
   inject: (name) => InjectLlm(name),
   // Health checks and metrics through the core contracts, read from testTool.infra().
   infra: true,
+  lazy: {
+    setup: (name) => FakeLlm.create(name).configure({ model: 'fake-1' }),
+    native: (llm) => llm.native,
+    hold: (llm) => {
+      let release = (): void => undefined;
+      (llm as FakeLlm).openHold = new Promise((resolve) => {
+        release = resolve;
+      });
+      return () => {
+        release();
+      };
+    },
+  },
   reset: () => {
     connections.$testReset();
     // Forgets the metrics; they are created again at their first use.

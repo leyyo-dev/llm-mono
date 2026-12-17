@@ -1,11 +1,10 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { Config, ConfigLoadError, config, connections, testResets } from '@leyyo/core';
-import { testMatch, testTool } from '@leyyo/core/testing';
+import { testTool } from '@leyyo/core/testing';
 import {
   LlmConfig,
   LlmHost,
-  LlmUnavailableError,
   llms,
   type LlmChatRequest,
   type LlmChunk,
@@ -14,13 +13,7 @@ import {
 } from '@leyyo/llm';
 import type { HookSet } from '@leyyo/core';
 import { LlmMemory } from '@leyyo/llm/testing';
-import {
-  FakeLlm,
-  FakeSetup,
-  fakeLibraryError,
-  type FakeLibraryOptions,
-  type FakeOptions,
-} from './fake.ts';
+import { FakeLlm, FakeSetup, type FakeLibraryOptions, type FakeOptions } from './fake.ts';
 
 const HELLO: LlmChatRequest = { messages: [{ role: 'user', content: 'Hello' }] };
 
@@ -71,33 +64,15 @@ class LazyFake extends FakeLlm {
 }
 
 describe('LLM connections opened on their first call', () => {
-  test('[llm-t277] a connection stays closed at start, healthy and idle while optional, and opens on its first call, once for concurrent ones; a required one is opened by its check', async () => {
+  test('[llm-t277] first calls of every kind (chat, stream, embed, ping) share the one open', async () => {
     config.load({ sources: [testTool.source()] });
-    const infra = testTool.infra();
     const llm = FakeLlm.create('main')
       .configure({ model: 'fake-1', embeddingModel: 'emb-1' })
-      .optional()
       .attach();
-    const needed = FakeLlm.create('needed').configure({ model: 'fake-1' }).attach();
     const host = new LlmHost();
     await host.connect();
     try {
-      assert.equal(llm.isConnected, false);
       assert.equal(llm.opens, 0);
-      assert.equal(llm.direction, 'outbound');
-      const connection = connections.find('llm', 'main');
-      assert.equal(connection?.isIdle, true);
-      assert.equal(connection.direction, 'outbound');
-      assert.equal(
-        testTool.codeOf(() => llm.native),
-        'leyyo.llm.not-open',
-      );
-      const check = infra.checks.get('llm-main');
-      assert.ok(check !== undefined);
-      testMatch.same(await check.check(new AbortController().signal), {
-        status: 'UP',
-        details: { connection: 'idle' },
-      });
       let release = (): void => undefined;
       llm.openHold = new Promise<void>((resolve) => {
         release = resolve;
@@ -113,30 +88,17 @@ describe('LLM connections opened on their first call', () => {
       // One open for the four first calls.
       assert.equal(llm.opens, 1);
       assert.equal(llm.isConnected, true);
-      assert.equal(connection.isIdle, false);
       assert.deepEqual(llm.native.calls.filter((c) => c !== 'check').sort(), [
         'complete',
         'embed emb-1',
         'stream',
       ]);
-      await check.check(new AbortController().signal);
-      assert.equal(llm.native.calls.filter((c) => c === 'check').length, 2);
-      // A required connection left idle is opened by its check, so a server that is down reads
-      // DOWN before the first call.
-      assert.equal(needed.opens, 0);
-      // A ping resolves with nothing: the check holds.
-      assert.equal(
-        await infra.checks.get('llm-needed')?.check(new AbortController().signal),
-        undefined,
-      );
-      assert.equal(needed.opens, 1);
-      assert.equal(needed.isConnected, true);
     } finally {
       await host.close();
     }
   });
 
-  test('[llm-t278] the config is still checked at start; eager opens at start, LLM_EAGER wins; a failed first open is tried again', async () => {
+  test('[llm-t278] the config is still checked at start; eager opens at start, LLM_EAGER wins', async () => {
     // A wrong config stops the start of a connection that would open later.
     config.load({ sources: [testTool.source({ LLM_LAZY_MAX_TOKENS: 'many' })] });
     const wrong = LazyFake.createLazy().configure(LazyFakeConfig).attach();
@@ -169,26 +131,6 @@ describe('LLM connections opened on their first call', () => {
     await host.connect();
     assert.equal(forced.isConnected, true);
     await host.close();
-    await reset();
-
-    // A required connection whose first open fails gives the call the error of its open; the next
-    // call opens it again.
-    config.load({ sources: [testTool.source()] });
-    const flaky = FakeLlm.create('flaky').configure({ model: 'fake-1' }).attach();
-    host = new LlmHost();
-    await host.connect();
-    try {
-      flaky.failOpen = fakeLibraryError('unavailable', 'refused');
-      const error = await testTool.rejectionOf(flaky.chat(HELLO));
-      assert.ok(error instanceof LlmUnavailableError);
-      testMatch.like(error.params, { llm: 'flaky', op: 'connect' });
-      assert.equal(flaky.isConnected, false);
-      flaky.failOpen = undefined;
-      assert.equal((await flaky.chat(HELLO)).text, 'ok');
-      assert.equal(flaky.opens, 1);
-    } finally {
-      await host.close();
-    }
   });
 
   test('[llm-t286] a memory connection opens at start, so its native reads at once; eager: false or LLM_EAGER=false leave it for its first use', async () => {
