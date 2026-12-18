@@ -7,6 +7,7 @@
   "leyyo.llm.openai.LlmOpenaiConfig.fileSearchStores": "2.0.0",
   "leyyo.llm.openai.LlmOpenaiConfig.organization": "2.0.0",
   "leyyo.llm.openai.LlmOpenaiConfig.organization#OPENAI_ORG_ID": "2.0.0",
+  "leyyo.llm.openai.LlmOpenaiConfig.preset": "2.0.0",
   "leyyo.llm.openai.LlmOpenaiConfig.project": "2.0.0",
   "leyyo.llm.openai.LlmOpenaiConfig.project#OPENAI_PROJECT_ID": "2.0.0",
   "leyyo.llm.openai.LlmOpenaiConfig.webSearch": "2.0.0",
@@ -18,5 +19,11 @@
   "leyyo.llm.openai.OpenaiComputerEnvironment#linux": "2.0.0",
   "leyyo.llm.openai.OpenaiComputerEnvironment#mac": "2.0.0",
   "leyyo.llm.openai.OpenaiComputerEnvironment#ubuntu": "2.0.0",
-  "leyyo.llm.openai.OpenaiComputerEnvironment#windows": "2.0.0"
+  "leyyo.llm.openai.OpenaiComputerEnvironment#windows": "2.0.0",
+  "leyyo.llm.openai.OpenaiPreset": "2.0.0",
+  "leyyo.llm.openai.OpenaiPreset#deepseek": "2.0.0",
+  "leyyo.llm.openai.OpenaiPreset#groq": "2.0.0",
+  "leyyo.llm.openai.OpenaiPreset#openrouter": "2.0.0",
+  "leyyo.llm.openai.OpenaiPreset#together": "2.0.0",
+  "leyyo.llm.openai.OpenaiPreset#xai": "2.0.0"
 }

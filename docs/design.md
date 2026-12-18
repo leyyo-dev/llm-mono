@@ -298,6 +298,11 @@ on a fake HTTP server of its API (`testKit.httpServer` of `@leyyo/test`).
 - 2026-11-07: OpenAI runs on the Chat Completions API, which the compatible servers share; the
   Responses API later (`todo.md`). Done 2026-11-13, see below.
 - 2026-11-07: `connect` makes no call to the provider; `ping` does.
+- 2026-12-18 (todo llm-15): the OpenAI-compatible providers have presets, `preset` of
+  `@leyyo/llm-openai` (`deepseek`, `groq`, `openrouter`, `together`, `xai`): the address of the
+  API only, below `baseUrl` and `.native(...)`; no default model, as the providers rename theirs
+  often. Qwen and Azure OpenAI have their own address and leave `preset` out of their options.
+  Rerank (`hasRerank`, `rerank`) with Cohere, Voyage and Jina is still open.
 - 2026-11-07: tool parameters and output schemas are JSON Schema objects; zod schemas through
   `@leyyo/rule-zod` later. Done 2026-11-13, see below.
 - 2026-11-08: the leyyo `dsr` rule: `LlmBase`, `LlmSetup` with one `.configure(options | token)`

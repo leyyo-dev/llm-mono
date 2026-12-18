@@ -49,7 +49,15 @@ const local = LlmOpenai.create('local')
   .configure({ baseUrl: 'http://localhost:11434/v1', apiKey: 'none', model: 'qwen2.5:1.5b' })
   .native({ maxRetries: 0 }) // the options of the OpenAI client
   .attach();
+const fast = LlmOpenai.create('fast')
+  .configure({ preset: 'groq', apiKey: groqKey, model: 'llama-3.3-70b-versatile' })
+  .attach();
 ```
+
+`preset` (`LLM_OPENAI_PRESET`) names a compatible provider and gives the address of its API
+(`OPENAI_PRESET_URLS`): `deepseek`, `groq`, `openrouter`, `together`, `xai` (llm-t312, llm-t313).
+`baseUrl`, or `baseURL` of `.native(...)`, wins over it; the model stays the application's, since
+the providers rename theirs too often for a default. An unknown preset stops the config load.
 
 The driver loads `openai` when a connection opens (its first call, or at start when it is eager), so
 importing `@leyyo/llm-openai` loads no library. An application that needs the library itself imports

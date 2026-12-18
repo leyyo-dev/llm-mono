@@ -9,6 +9,8 @@ export {
 export { openaiComputer } from './computer.ts';
 export { LlmOpenai, LlmOpenaiSetup } from './openai.ts';
 export { OpenaiApiItems, type OpenaiApi } from './openai-api.ts';
+export { OPENAI_PRESET_URLS } from './openai.ts';
+export { OpenaiPresetItems, type OpenaiPreset } from './openai-preset.ts';
 export {
   OpenaiComputerEnvironmentItems,
   type OpenaiComputerEnvironment,

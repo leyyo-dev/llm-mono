@@ -9,7 +9,7 @@ export const LLM_AZURE_OPENAI_CONFIG = 'leyyo.llm.azure-openai.LlmAzureOpenaiCon
  * The options of an Azure OpenAI connection: those of OpenAI's protocol, the resource and the API
  * version. The models are the deployments of the resource; `model` names a deployment.
  */
-export interface LlmAzureOpenaiOptions extends LlmOpenaiOptions {
+export interface LlmAzureOpenaiOptions extends Omit<LlmOpenaiOptions, 'preset'> {
   /** The endpoint of the resource, `https://<resource>.openai.azure.com`; a `baseUrl` replaces it. */
   readonly endpoint?: string | undefined;
   /** The version of the Azure OpenAI API, e.g. `2025-04-01-preview`; required. */

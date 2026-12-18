@@ -7,7 +7,7 @@ import type { QwenRegion } from '../qwen-region.ts';
 export const LLM_QWEN_CONFIG = 'leyyo.llm.qwen.LlmQwenConfig';
 
 /** The options of a Qwen connection: those of OpenAI's protocol, and the region. */
-export interface LlmQwenOptions extends LlmOpenaiOptions {
+export interface LlmQwenOptions extends Omit<LlmOpenaiOptions, 'preset'> {
   /** The region of the API key; `international` (Singapore) by default. A `baseUrl` wins over it. */
   readonly region?: QwenRegion | undefined;
 }

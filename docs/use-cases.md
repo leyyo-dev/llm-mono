@@ -401,3 +401,20 @@ Groq, xAI, Together, vLLM, LM Studio) run through `@leyyo/llm-openai` with a `ba
 with the OpenAI SDK in any framework.
 
 **llm-u28**
+
+## A compatible provider by name: `preset` (2026-12-18)
+
+**Situation.** Velo's support bot answers on Groq for speed and falls back to DeepSeek; each needs
+the address of its OpenAI-compatible API, copied from the provider's docs into every service's
+config.
+
+**In NestJS.** The OpenAI SDK with a `baseURL` per provider, written by hand in each module.
+
+**What Leyyo offers.** `preset: 'groq'` (`LLM_OPENAI_PRESET=groq`) on `@leyyo/llm-openai` gives the
+address of the provider's API (`deepseek`, `groq`, `openrouter`, `together`, `xai`); `baseUrl` or
+`.native(...)` still win, and an unknown name stops the start.
+
+**What it brings.** The key and the model are all a service sets for a known provider; a typo in
+the name fails at start, not at the first call.
+
+**llm-u315** llm-t312, llm-t313, llm-t314

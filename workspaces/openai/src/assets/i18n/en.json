@@ -9,5 +9,12 @@
     "windows": "Windows",
     "linux": "Linux",
     "ubuntu": "Ubuntu"
+  },
+  "leyyo.llm.openai.OpenaiPreset": {
+    "deepseek": "DeepSeek",
+    "groq": "Groq",
+    "openrouter": "OpenRouter",
+    "together": "Together AI",
+    "xai": "xAI"
   }
 }

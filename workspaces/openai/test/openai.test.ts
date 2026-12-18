@@ -31,6 +31,8 @@ import {
   OpenaiApiItems,
   openaiComputer,
   OpenaiComputerEnvironmentItems,
+  OPENAI_PRESET_URLS,
+  OpenaiPresetItems,
 } from '@leyyo/llm-openai';
 import { openai } from '@leyyo/llm-openai/sdk';
 import en from '../src/assets/i18n/en.json' with { type: 'json' };
@@ -173,6 +175,45 @@ describe('OpenAI', () => {
           },
         ],
       ]),
+    );
+  });
+
+  test('[llm-t312] a preset gives the address of its provider; baseUrl and .native() win over it', async () => {
+    const groq = LlmOpenai.create('groq').configure({ apiKey: 'k', preset: 'groq' }).attach();
+    await groq.connect();
+    assert.equal(groq.native.baseURL, 'https://api.groq.com/openai/v1');
+    const own = LlmOpenai.create('own')
+      .configure({ apiKey: 'k', preset: 'groq', baseUrl: 'https://proxy.local/v1' })
+      .attach();
+    await own.connect();
+    assert.equal(own.native.baseURL, 'https://proxy.local/v1');
+    const native = LlmOpenai.create('native')
+      .configure({ apiKey: 'k', preset: 'xai' })
+      .native({ baseURL: 'https://gateway.local/v1' })
+      .attach();
+    await native.connect();
+    assert.equal(native.native.baseURL, 'https://gateway.local/v1');
+    testMatch.same(Object.keys(OPENAI_PRESET_URLS).sort(), [...OpenaiPresetItems].sort());
+  });
+
+  test('[llm-t313] LLM_OPENAI_PRESET names the provider; an unknown one stops the config load', async () => {
+    vi.stubEnv('LLM_OPENAI_API_KEY', 'sk-main');
+    vi.stubEnv('LLM_OPENAI_PRESET', 'deepseek');
+    const main = LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach();
+    config.load({ sources: [envSource()] });
+    testMatch.like(main.$leyyo.options(), { preset: 'deepseek' });
+    await main.connect();
+    assert.equal(main.native.baseURL, 'https://api.deepseek.com/v1');
+    llms.$testReset();
+    config.$testReset();
+    vi.stubEnv('LLM_OPENAI_PRESET', 'skynet');
+    const wrong = LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach();
+    assert.throws(
+      () => {
+        config.load({ sources: [envSource()] });
+        wrong.$leyyo.options();
+      },
+      (e: unknown) => e instanceof Error && e.name === 'ConfigLoadError',
     );
   });
 
@@ -1037,6 +1078,14 @@ describe('en texts', () => {
     );
   });
 
+  test('[llm-t314] every preset has a text', () => {
+    const texts = en as Record<string, Record<string, string> | undefined>;
+    testMatch.same(
+      Object.keys(texts['leyyo.llm.openai.OpenaiPreset'] ?? {}).sort(),
+      [...OpenaiPresetItems].sort(),
+    );
+  });
+
   test('[llm-t259] every computer environment has a text', () => {
     const texts = en as Record<string, Record<string, string> | undefined>;
     testMatch.same(
@@ -1360,6 +1409,6 @@ describe('sealed fields', () => {
       .decoratorsOf(LlmOpenaiConfig, { def: registry.get(Sealed) })
       .map((e) => e.member)
       .sort();
-    testMatch.same(sealed, ['api', 'apiKey', 'baseUrl', 'organization', 'project']);
+    testMatch.same(sealed, ['api', 'apiKey', 'baseUrl', 'organization', 'preset', 'project']);
   });
 });

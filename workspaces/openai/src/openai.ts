@@ -52,6 +52,7 @@ import { openaiComputer } from './computer.ts';
 import { openaiLibrary } from './openai-library.ts';
 import { LlmOpenaiConfig, type LlmOpenaiOptions } from './config/openai.config.ts';
 import { OpenaiComputerEnvironmentItems } from './openai-computer-environment.ts';
+import type { OpenaiPreset } from './openai-preset.ts';
 import type {
   OpenaiComputerAction,
   OpenaiComputerCall,
@@ -95,6 +96,15 @@ interface PendingCall {
 }
 
 /** The formats of `input_audio`, by media type. */
+/** The address of the API of every preset (`preset` of the options). */
+export const OPENAI_PRESET_URLS: Readonly<Record<OpenaiPreset, string>> = {
+  deepseek: 'https://api.deepseek.com/v1',
+  groq: 'https://api.groq.com/openai/v1',
+  openrouter: 'https://openrouter.ai/api/v1',
+  together: 'https://api.together.xyz/v1',
+  xai: 'https://api.x.ai/v1',
+};
+
 const AUDIO_FORMATS: Readonly<Record<string, 'wav' | 'mp3'>> = {
   'audio/wav': 'wav',
   'audio/x-wav': 'wav',
@@ -217,7 +227,10 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
    * of `@leyyo/core` (common-1660); none when neither gives one (the provider's `https` address).
    */
   protected override transportOf(options: O): readonly LlmTransport[] {
-    const address = options.baseUrl ?? this.nativeOption('baseURL');
+    const address =
+      options.baseUrl ??
+      this.nativeOption('baseURL') ??
+      (options.preset === undefined ? undefined : OPENAI_PRESET_URLS[options.preset]);
     return typeof address === 'string' ? [{ address }] : [];
   }
 
@@ -276,11 +289,18 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
 
   /**
    * The options of the client that neither the options nor `.native(...)` give: `null`, so the
-   * client reads no environment variable of its own. A driver on the same protocol gives its own
+   * client reads no environment variable of its own; the address of the `preset`, when one is set. A driver on the same protocol gives its own
    * address here.
    */
   protected defaultsOf(): Partial<ClientOptions> {
-    return { apiKey: null, adminAPIKey: null, baseURL: null, organization: null, project: null };
+    const { preset } = this.resolved();
+    return {
+      apiKey: null,
+      adminAPIKey: null,
+      baseURL: preset === undefined ? null : OPENAI_PRESET_URLS[preset],
+      organization: null,
+      project: null,
+    };
   }
 
   protected shut(): Promise<void> {

@@ -1,6 +1,7 @@
 import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
 import type { OpenaiApi } from '../openai-api.ts';
+import type { OpenaiPreset } from '../openai-preset.ts';
 import type { OpenaiComputerUse } from '../types.ts';
 
 /** The FQN of `LlmOpenaiConfig`, its token in `.configure(...)`. */
@@ -14,8 +15,14 @@ export const LLM_OPENAI_CONFIG = 'leyyo.llm.openai.LlmOpenaiConfig';
 export interface LlmOpenaiOptions extends LlmOptions {
   /** The API key; required, and a server that needs none takes any text (`none`). */
   readonly apiKey?: string | undefined;
-  /** The address of the API; `https://api.openai.com/v1` when missing. */
+  /** The address of the API; the preset's, else `https://api.openai.com/v1`, when missing. */
   readonly baseUrl?: string | undefined;
+  /**
+   * A compatible provider by name (`groq`, `together`, `openrouter`, `deepseek`, `xai`): the
+   * address of its API (`OPENAI_PRESET_URLS`), when neither `baseUrl` nor `.native(...)` gives one.
+   * The model stays the application's; the providers rename theirs too often for a default.
+   */
+  readonly preset?: OpenaiPreset | undefined;
   /** The organization of the calls. */
   readonly organization?: string | undefined;
   /** The project of the calls. */
@@ -38,7 +45,7 @@ export interface LlmOpenaiOptions extends LlmOptions {
 }
 
 /**
- * The config of an OpenAI connection, `LLM_OPENAI_*` (`_API_KEY`, `_BASE_URL`, `_ORGANIZATION`,
+ * The config of an OpenAI connection, `LLM_OPENAI_*` (`_API_KEY`, `_BASE_URL`, `_PRESET`, `_ORGANIZATION`,
  * `_PROJECT`, `_API`, `_WEB_SEARCH`, `_FILE_SEARCH_STORES`, `_MODEL`, `_EMBEDDING_MODEL`,
  * `_MAX_TOKENS`, `_TIMEOUT_MS`, `_STREAM_IDLE_TIMEOUT_MS`, `_PING_TIMEOUT_MS`, `_MAX_RETRIES`),
  * read only when a connection uses it (`.configure(LLM_OPENAI_CONFIG)`). The address, the
@@ -57,6 +64,10 @@ export class LlmOpenaiConfig extends LlmConfig implements LlmOpenaiOptions {
   @Alias('OPENAI_BASE_URL')
   @Sealed()
   baseUrl: string | undefined;
+  /** `LLM_OPENAI_PRESET`: a compatible provider by name, the address of its API. */
+  @Field('leyyo.llm.openai.OpenaiPreset | undefined')
+  @Sealed()
+  preset: OpenaiPreset | undefined;
   /** `LLM_OPENAI_ORGANIZATION`, or `OPENAI_ORG_ID`: the organization. */
   @Field('leyyo.core.PlainText | undefined')
   @Alias('OPENAI_ORG_ID')
