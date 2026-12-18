@@ -518,3 +518,30 @@ a service opens one connection per kind and the call stays the same for every dr
 
 **llm-u357** llm-t343, llm-t344, llm-t345, llm-t346, llm-t347, llm-t348, llm-t349, llm-t350, llm-t351,
 llm-t352, llm-t353, llm-t354, llm-t355, llm-t356
+
+## Cohere's Command models as one more chat provider (2026-12-18)
+
+**Situation.** Velo's support team in the EU runs its assistant on Cohere's Command models
+(private deployment, data residency) and its search on Cohere's embeddings and reranker, while
+other teams chat on OpenAI or Anthropic.
+
+**In NestJS.** Nest has no LLM layer; the team writes Cohere's v2 chat calls, its stream events
+and its tool format by hand, next to another integration per provider.
+
+**What Leyyo offers.** `@leyyo/llm-cohere` chats like every driver: `chat`, `stream` and `run`
+with tools, structured output and thinking, on `/v2/chat` and its server-sent events, and embeds
+and reranks on the same connection. Moving the assistant from Anthropic to Cohere is a change of
+driver and config, not of code.
+
+**What it brings.**
+
+- One API for chat, tools, streams, embeddings and reranking on Cohere.
+- Cohere's differences stay in the driver: no `auto` tool choice, the tool plan as the text of
+  the answer, tool results as documents.
+- No library: `fetch` and `postStream` of `LlmHttpBase`.
+
+**Why it is shaped this way.** Cohere's SDK would add a dependency for a few JSON endpoints; the
+driver keeps to the wire format of its docs, checked by fakes shaped from them, until an account
+lets the shared suite run against the real API.
+
+**llm-u362** llm-t358, llm-t359, llm-t360, llm-t361

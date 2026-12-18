@@ -5,7 +5,7 @@ import { LlmHttpStatusError } from './llm-http-status.error.ts';
 import { LlmProviderError } from './llm-provider.error.ts';
 import { LlmUnavailableError } from './llm-unavailable.error.ts';
 import type { LlmOptions, LlmTransport } from './options.ts';
-import type { LlmCheck, LlmDelta, LlmEmbedding, LlmReply } from './types.ts';
+import type { LlmCheck, LlmDelta, LlmEmbedding, LlmPrompt, LlmReply } from './types.ts';
 
 /** The options of a driver on `LlmHttpBase`: those of every driver, the API key and the address. */
 export interface LlmHttpOptions extends LlmOptions {
@@ -113,14 +113,20 @@ export abstract class LlmHttpBase<O extends LlmHttpOptions = LlmHttpOptions> ext
     }
   }
 
-  /** Never called: `hasChat` is `false`, so the base refuses a chat first. */
-  protected complete(): Promise<LlmReply> {
+  /** Refuses: `hasChat` is `false`, so the base never calls it; a driver that chats overrides it. */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the base does not chat; a driver that chats overrides it
+  protected complete(_native: LlmHttpClient, _prompt: LlmPrompt): Promise<LlmReply> {
     return Promise.reject(this.noChat());
   }
 
-  /** Never called: `hasChat` is `false`, so the base refuses a stream first. */
+  /** Refuses: `hasChat` is `false`, so the base never calls it; a driver that chats overrides it. */
   // eslint-disable-next-line require-yield -- it only refuses
-  protected async *streamReply(): AsyncIterable<LlmDelta> {
+  protected async *streamReply(
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the base does not chat; a driver that chats overrides it
+    _native: LlmHttpClient,
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the base does not chat; a driver that chats overrides it
+    _prompt: LlmPrompt,
+  ): AsyncIterable<LlmDelta> {
     await Promise.resolve();
     throw this.noChat();
   }
@@ -153,11 +159,69 @@ export abstract class LlmHttpBase<O extends LlmHttpOptions = LlmHttpOptions> ext
     body: unknown,
     call: { readonly signal: AbortSignal },
   ): Promise<T> {
+    const response = await this._send(native, path, body, call.signal);
+    return (await response.json()) as T;
+  }
+
+  /**
+   * Posts `body` as JSON to `path` and gives the JSON of every `data:` line of the server-sent
+   * events of the answer, as they come; a `data: [DONE]` ends it. Cancelling the iteration
+   * (`break`) cancels the body.
+   * @yields {unknown} The JSON of each event.
+   * @throws {LlmHttpStatusError} for an error status, as `post`.
+   */
+  protected async *postStream(
+    native: LlmHttpClient,
+    path: string,
+    body: unknown,
+    call: { readonly signal: AbortSignal },
+  ): AsyncGenerator<unknown, void, undefined> {
+    const response = await this._send(native, path, body, call.signal, 'text/event-stream');
+    const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+    if (reader === undefined) {
+      return;
+    }
+    let buffer = '';
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+        buffer += value;
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() ?? '';
+        for (const line of lines) {
+          if (!line.startsWith('data:')) {
+            continue;
+          }
+          const data = line.slice(5).trim();
+          if (data === '[DONE]') {
+            return;
+          }
+          if (data !== '') {
+            yield JSON.parse(data) as unknown;
+          }
+        }
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+  }
+
+  /** Sends the request; an error status becomes `LlmHttpStatusError`. */
+  private async _send(
+    native: LlmHttpClient,
+    path: string,
+    body: unknown,
+    signal: AbortSignal,
+    accept?: string,
+  ): Promise<Response> {
     const response = await native.fetch(`${native.baseUrl}${path}`, {
       method: 'POST',
-      headers: native.headers,
+      headers: accept === undefined ? native.headers : { ...native.headers, accept },
       body: JSON.stringify(body),
-      signal: call.signal,
+      signal,
     });
     if (!response.ok) {
       const providerMessage = this._providerMessageOf(await response.text().catch(() => ''));
@@ -169,7 +233,7 @@ export abstract class LlmHttpBase<O extends LlmHttpOptions = LlmHttpOptions> ext
       error.headers = response.headers;
       throw error;
     }
-    return (await response.json()) as T;
+    return response;
   }
 
   /** The message of an error body: `message`, `detail` or `error.message`, else its text. */

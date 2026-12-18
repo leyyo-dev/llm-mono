@@ -65,14 +65,16 @@ every call may name another model of the same provider.
 | `workspaces/mistral`      | `@leyyo/llm-mistral`      | `@mistralai/mistralai`                          | yes        |
 | `workspaces/bedrock`      | `@leyyo/llm-bedrock`      | `@aws-sdk/client-bedrock-runtime`, Converse API | yes        |
 | `workspaces/ollama`       | `@leyyo/llm-ollama`       | `ollama`: local and self-hosted models          | yes        |
-| `workspaces/cohere`       | `@leyyo/llm-cohere`       | none (`fetch`), API v2; no chat yet             | yes        |
+| `workspaces/cohere`       | `@leyyo/llm-cohere`       | none (`fetch`), API v2: Command chat            | yes        |
 | `workspaces/voyage`       | `@leyyo/llm-voyage`       | none (`fetch`); no chat                         | yes        |
 | `workspaces/jina`         | `@leyyo/llm-jina`         | none (`fetch`); no chat                         | yes        |
 
 Cohere, Voyage and Jina also rerank (`hasRerank`, `rerank(query, documents)`, 2026-12-18). Their
 APIs are small JSON endpoints, so their drivers load no library: they extend `LlmHttpBase` of the
 base (`fetch`, the bearer key, the status table of `statusClassOf`, `LlmHttpStatusError` as the
-cause) and set `hasChat` to `false`. The input type of an embedding (Cohere's `input_type`,
+cause) and Voyage and Jina set `hasChat` to `false`. Cohere's driver also chats on `/v2/chat` (the
+Command models, streaming over server-sent events through `postStream`, tools, structured output,
+thinking). The input type of an embedding (Cohere's `input_type`,
 Voyage's `input_type`, Jina's `task`) is an option of the connection, not of the call: a service
 that embeds queries and documents opens two connections.
 

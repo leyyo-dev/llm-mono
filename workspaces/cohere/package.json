@@ -1,12 +1,13 @@
 {
   "name": "@leyyo/llm-cohere",
-  "version": "2.0.0",
-  "description": "The Cohere driver of the Leyyo LLM base: embeddings and reranking of the Cohere API (v2)",
+  "version": "2.0.1",
+  "description": "The Cohere driver of the Leyyo LLM base: the Command chat, embeddings and reranking of the Cohere API (v2)",
   "keywords": [
     "leyyo",
     "llm",
     "ai",
     "cohere",
+    "chat",
     "rerank",
     "embeddings",
     "experimental",
@@ -60,7 +61,7 @@
   },
   "peerDependencies": {
     "@leyyo/core": "^2.0.260",
-    "@leyyo/llm": "^2.0.38"
+    "@leyyo/llm": "^2.0.39"
   },
   "devDependencies": {
     "@leyyo/core": "^2.0.260",

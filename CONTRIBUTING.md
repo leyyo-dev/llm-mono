@@ -65,9 +65,9 @@ defaults)`: the defaults, then `.native(...)`, then the options, a warning where
   (408 and 504 are `LlmTimeoutError`).
 - A driver whose provider makes no embeddings sets `hasEmbeddings` to `false` (Anthropic) and
   its `embedTexts` rejects with `noEmbeddings()` of the base. A driver that reranks sets
-  `hasRerank` to `true` and implements `rerankDocuments`; one that does not chat (Cohere, Voyage,
+  `hasRerank` to `true` and implements `rerankDocuments`; one that does not chat (Voyage,
   Jina) sets `hasChat` to `false`. The providers without a library extend `LlmHttpBase` and call
-  `post(native, path, body, call)`. The
+  `post(native, path, body, call)` (`postStream` for server-sent events). The
   other flags (`hasImageUrls`, `fileTypes`, `hasFileUrls`, `audioTypes`, `hasAudioUrls`,
   `hasReasoning`, `hasReasoningBudget`,
   `hasPromptCache`) are getters, `false` or empty in the base; a driver overrides what its
@@ -125,7 +125,7 @@ op}`, `llm_tokens_total{connection, model, kind}`, `llm_cost_total{connection, m
   | `LLM_MISTRAL_API_KEY`; `_MODEL`, `_EMBEDDING_MODEL`                                          | Mistral                                                                     |
   | `LLM_BEDROCK_REGION`, with `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY` or the AWS chain; `_MODEL` | Bedrock                                                                     |
   | `LLM_OLLAMA_BASE_URL`; `_MODEL`, `_EMBEDDING_MODEL`                                          | Ollama, `http://localhost:41434` of `ly-ollama`                             |
-  | `LLM_COHERE_API_KEY`; `_EMBEDDING_MODEL`, `_RERANK_MODEL`                                    | Cohere (no account yet)                                                     |
+  | `LLM_COHERE_API_KEY`; `_MODEL`, `_EMBEDDING_MODEL`, `_RERANK_MODEL`                          | Cohere (no account yet)                                                     |
   | `LLM_VOYAGE_API_KEY`; `_EMBEDDING_MODEL`, `_RERANK_MODEL`                                    | Voyage AI (no account yet)                                                  |
   | `LLM_JINA_API_KEY`; `_EMBEDDING_MODEL`, `_RERANK_MODEL`                                      | Jina AI (no account yet)                                                    |
 - A local run: the container `ly-ollama` of the leyyo catalog (`test-containers/README.md` of

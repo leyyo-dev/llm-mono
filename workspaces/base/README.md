@@ -231,7 +231,7 @@ type). The base checks every part and refuses, with the developer error
 | `hasPromptCache`     | `promptCache: true`                                    |
 | `hasEmbeddings`      | `embed`                                                |
 | `hasRerank`          | `rerank` (Cohere, Voyage, Jina)                        |
-| `hasChat`            | `chat`, `stream`, `run` (not Cohere, Voyage, Jina)     |
+| `hasChat`            | `chat`, `stream`, `run` (not Voyage, Jina)             |
 
 | Driver       | Image URLs | Files                      | File URLs        | Reasoning      | Budget | Cache     |
 | ------------ | ---------- | -------------------------- | ---------------- | -------------- | ------ | --------- |
@@ -241,6 +241,7 @@ type). The base checks every part and refuses, with the developer error
 | Anthropic    | yes        | PDF, text                  | yes (PDF)        | thinking       | yes    | markers   |
 | Google       | yes        | PDF, `text/*`              | yes              | thinking       | yes    | automatic |
 | Mistral      | yes        | PDF                        | yes              | effort         | no     | no        |
+| Cohere       | yes        | none                       | no               | thinking       | yes    | no        |
 | Bedrock      | no         | PDF, CSV, Word, Excel, ... | no               | Anthropic only | yes    | markers   |
 | Ollama       | no         | none                       | no               | `think`        | no     | automatic |
 | Memory       | yes        | every type                 | yes              | yes            | yes    | yes       |
@@ -293,7 +294,7 @@ const { results } = await ranker.rerank({ query: 'bike for kids', documents, top
 Each result has the document's place in the request (`index`), its `score` (higher is better, on
 the provider's scale) and the text. The model is the request's, else `rerankModel` of the options;
 `topN` keeps the best ones only. A driver without reranking refuses with `leyyo.llm.no-rerank`
-(`hasRerank` is `false`). The providers of embeddings and reranking only (Cohere, Voyage, Jina) do
+(`hasRerank` is `false`). The providers of embeddings and reranking only (Voyage, Jina) do
 not chat: `hasChat` is `false`, and `chat`, `stream` and `run` refuse with `leyyo.llm.no-chat`.
 
 Their drivers build on `LlmHttpBase`: the API called with `fetch` and no library, the API key as

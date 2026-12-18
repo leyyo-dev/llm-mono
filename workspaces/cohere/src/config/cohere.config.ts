@@ -11,7 +11,7 @@ export interface LlmCohereOptions extends LlmHttpOptions {
 }
 
 /**
- * The config of a Cohere connection, `LLM_COHERE_*` (`_API_KEY`, `_BASE_URL`, `_EMBEDDING_MODEL`,
+ * The config of a Cohere connection, `LLM_COHERE_*` (`_API_KEY`, `_BASE_URL`, `_MODEL`, `_MAX_TOKENS`, `_STREAM_IDLE_TIMEOUT_MS`, `_EMBEDDING_MODEL`,
  * `_RERANK_MODEL`, `_INPUT_TYPE`, `_TIMEOUT_MS`, `_PING_TIMEOUT_MS`), read only when a connection uses it
  * (`.configure(LLM_COHERE_CONFIG)`). The driver loads no library, so there are no aliases.
  */
