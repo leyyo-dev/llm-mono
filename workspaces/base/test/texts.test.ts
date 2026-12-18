@@ -4,6 +4,7 @@ import {
   LlmAuthenticationError,
   LlmCancelledError,
   LlmFinishItems,
+  LlmHttpStatusError,
   LlmOutputError,
   LlmProviderError,
   LlmQuotaError,
@@ -30,6 +31,7 @@ describe('en texts', () => {
     const classes = [
       LlmAuthenticationError,
       LlmCancelledError,
+      LlmHttpStatusError,
       LlmOutputError,
       LlmProviderError,
       LlmQuotaError,

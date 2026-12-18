@@ -12,6 +12,8 @@
   "leyyo.llm.LlmFinish#other": "2.0.0",
   "leyyo.llm.LlmFinish#stop": "2.0.0",
   "leyyo.llm.LlmFinish#tool-calls": "2.0.0",
+  "leyyo.llm.LlmHttpStatusError": "2.0.0",
+  "leyyo.llm.LlmHttpStatusError.headers": "2.0.0",
   "leyyo.llm.LlmOutputError": "2.0.0",
   "leyyo.llm.LlmProviderError": "2.0.0",
   "leyyo.llm.LlmQuotaError": "2.0.0",

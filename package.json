@@ -32,8 +32,13 @@
     "workspaces/mistral",
     "workspaces/bedrock",
     "workspaces/ollama",
+    "workspaces/cohere",
+    "workspaces/voyage",
+    "workspaces/jina",
     "workspaces/langchain",
-    "workspaces/ai-sdk"
+    "workspaces/ai-sdk",
+    "workspaces/mcp",
+    "workspaces/a2a"
   ],
   "engines": {
     "node": ">=24"

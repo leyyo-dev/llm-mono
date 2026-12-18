@@ -387,6 +387,40 @@ export interface LlmEmbedResponse {
   readonly inputTokens: number;
 }
 
+/** What `rerank` sends. */
+export interface LlmRerankRequest {
+  /** The model; the `rerankModel` of the options when not given. */
+  readonly model?: string;
+  /** What the documents are ranked against. */
+  readonly query: string;
+  /** The texts to rank; at least one. */
+  readonly documents: readonly string[];
+  /** How many of the best to give back; all by default. */
+  readonly topN?: number;
+  /** Cancels the call. */
+  readonly signal?: AbortSignal;
+}
+
+/** A document of the answer of `rerank`. */
+export interface LlmRanked {
+  /** Its place in the documents of the request. */
+  readonly index: number;
+  /** How well it fits the query; higher is better, on the provider's scale. */
+  readonly score: number;
+  /** The document itself. */
+  readonly document: string;
+}
+
+/** The answer of `rerank`. */
+export interface LlmRerankResponse {
+  /** The model that answered. */
+  readonly model: string;
+  /** The documents, the best first; at most `topN`. */
+  readonly results: readonly LlmRanked[];
+  /** The tokens the provider counted; 0 when it does not say. */
+  readonly inputTokens: number;
+}
+
 /** A message as drivers receive it: the content always as parts. */
 export type LlmPromptMessage =
   | { readonly role: 'user'; readonly content: readonly LlmUserPart[] }
@@ -481,6 +515,32 @@ export interface LlmEmbedding {
   readonly signal: AbortSignal;
   /** `timeoutMs` of the options, when on, for a library that takes a timeout of its own. */
   readonly timeoutMs?: number;
+}
+
+/** A reranking as drivers receive it. */
+export interface LlmReranking {
+  /** The model. */
+  readonly model: string;
+  /** What the documents are ranked against; not empty. */
+  readonly query: string;
+  /** The texts; at least one. */
+  readonly documents: readonly string[];
+  /** How many of the best to give back, when given. */
+  readonly topN?: number;
+  /** Cancels the call: the caller's signal and the timeout together. */
+  readonly signal: AbortSignal;
+  /** `timeoutMs` of the options, when on, for a library that takes a timeout of its own. */
+  readonly timeoutMs?: number;
+}
+
+/** What a driver's reranking gave: a score per document it returned, in any order. */
+export interface LlmReranked {
+  /** The model that answered. */
+  readonly model: string;
+  /** The places of the documents with their scores. */
+  readonly results: readonly { readonly index: number; readonly score: number }[];
+  /** The tokens the provider counted; 0 when it does not say. */
+  readonly inputTokens: number;
 }
 
 /** A health check as drivers receive it. */

@@ -418,3 +418,103 @@ address of the provider's API (`deepseek`, `groq`, `openrouter`, `together`, `xa
 the name fails at start, not at the first call.
 
 **llm-u315** llm-t312, llm-t313, llm-t314
+
+## The service's handlers as MCP tools (2026-12-18)
+
+**Situation.** Velo's support team wants its assistant (Claude Desktop, an IDE agent, an agent of
+its own) to look up orders and open refunds through the same service the web app calls, with the
+same checks: the same input rules, the same permissions, the same audit interceptor. Writing a
+second set of tool functions next to the routes means a second place where a check can be
+forgotten.
+
+**In NestJS.** `@rekog/mcp-nest` marks provider methods with `@Tool` and a zod schema written for
+the tool; Nest's guards, pipes and interceptors do not run on a tool call, so the tool repeats the
+checks of the route by hand.
+
+**What Leyyo offers.** `@leyyo/llm-mcp`: `@McpTools()` on a class and `@Tool({ description })` on
+its methods. The input schema the model sees is the JSON Schema of the method's `@Input` DTO, and a
+call runs the handler's whole pipeline: request checks, input pipeline, input checks,
+interceptors, output whitelist. `McpToolServer` answers Streamable HTTP (`handle(request)` on its
+own, `answer(ctx)` inside a route of `@leyyo/server`, behind the route's own `@Authenticate`) and
+any SDK transport (`connect`, stdio included).
+
+**What it brings.**
+
+- One DTO describes the route's body, the OpenAPI document and the tool's arguments.
+- A refused input or a failed check comes back to the model as a tool error it can read (the
+  core's error answer), not as a crash of the session.
+- The headers of the MCP request reach the checks of every tool call (`CALL_REQUEST`), so an
+  agent calls with the user's token and gets the user's permissions.
+
+**Why it is shaped this way.** Tools are handlers of a context of their own (`mcp`), so a
+middleware states that it runs there, as it does for `grpc` or `ws`. The HTTP transport is
+stateless: every request is answered on its own, so the service scales out without sticky
+sessions; a client that needs sessions or server-sent events uses `connect` with a transport of
+sessions.
+
+**llm-u326** llm-t316, llm-t317, llm-t318, llm-t319, llm-t320, llm-t321, llm-t322, llm-t323,
+llm-t324, llm-t327, llm-t328
+
+## The service as an A2A agent, and other agents as callers (2026-12-18)
+
+**Situation.** Velo's procurement agent (another team, another stack) needs quotes from the
+orders service, and the orders service wants to ask the carriers' agents for delivery dates. MCP
+connects a model to tools; agents of different owners talk to each other over Agent2Agent (A2A):
+an agent card tells what an agent can do, and tasks carry the work.
+
+**In NestJS.** Nest has no A2A package; a team mounts the A2A SDK's Express handlers next to Nest
+and writes an executor by hand, outside Nest's guards, pipes and interceptors.
+
+**What Leyyo offers.** `@leyyo/llm-a2a` serves the same `@Tool` methods (`@leyyo/llm-mcp`) as the
+skills of an agent: `A2aAgentServer.handle(request)` answers the card at
+`/.well-known/agent-card.json` and the JSON-RPC calls, streaming included. A task runs the
+handler's whole pipeline as the caller of the request, and `CancelTask` aborts its signal.
+`A2aRemoteAgent.connect(url).call(skill, input)` calls another agent and throws `A2aTaskError` or
+`A2aCallError` of the framework when it does not complete.
+
+**What it brings.**
+
+- One handler is a route, an MCP tool and an A2A skill, with one DTO and one set of checks.
+- A refused input or a failed check rejects the task with the core's error answer, which the
+  calling agent reads by name.
+- Tasks, their store and the protocol versions stay the SDK's; the package adds only the mapping.
+
+**Why it is shaped this way.** The skills take structured input (a data part, the skill in
+`metadata.skill`), since a service's handlers take DTOs; an agent that reads words and picks the
+skills itself is a model's job and comes later on `@leyyo/llm`. The SDK is a peer dependency, so
+the protocol follows its releases.
+
+**llm-u342** llm-t329, llm-t330, llm-t331, llm-t332, llm-t333, llm-t334, llm-t335, llm-t336,
+llm-t337, llm-t338, llm-t339, llm-t340, llm-t341
+
+## Reranking the candidates of a search (2026-12-18)
+
+**Situation.** Velo's help center finds articles with vector search: the hundred nearest
+embeddings of the question. The nearest vectors are not always the best answers, so the search
+reranks them with a cross-encoder model (Cohere, Voyage or Jina) and shows the best ten, or gives
+them to the chat model as its context.
+
+**In NestJS.** Nest has no LLM layer; a team calls each provider's HTTP API or SDK by hand, with
+its own errors, retries, timeouts and metrics, and changes code to move from one provider to
+another.
+
+**What Leyyo offers.** `rerank({ query, documents, topN })` is a call of `@leyyo/llm` like
+`embed`: the results come best first with their index, score and text, and `hasRerank` tells
+whether a connection can. `@leyyo/llm-cohere`, `@leyyo/llm-voyage` and `@leyyo/llm-jina` rerank
+and embed; the provider is the driver and the config (`LLM_VOYAGE_*`), not the code.
+
+**What it brings.**
+
+- One call for three providers; the request is checked before it costs a call.
+- The errors, the timeout, the cancel signal, the health check and the metrics (`op="rerank"`,
+  the tokens) of every LLM call.
+- The drivers load no library: a small JSON API on `fetch` (`LlmHttpBase`), one dependency less
+  per provider.
+
+**Why it is shaped this way.** These providers do not chat, so their connections say so
+(`hasChat` is `false`) and refuse a chat with a developer error instead of failing at the
+provider. The input type of an embedding (query or document) is an option of the connection, so
+a service opens one connection per kind and the call stays the same for every driver.
+
+**llm-u357** llm-t343, llm-t344, llm-t345, llm-t346, llm-t347, llm-t348, llm-t349, llm-t350, llm-t351,
+llm-t352, llm-t353, llm-t354, llm-t355, llm-t356

@@ -2,7 +2,7 @@ import { Field, TransportInsecureConfig } from '@leyyo/core';
 import type { LlmOptions } from '../options.ts';
 
 /**
- * The fields every driver's config shares, `<PREFIX>_MODEL`, `_EMBEDDING_MODEL`, `_MAX_TOKENS`,
+ * The fields every driver's config shares, `<PREFIX>_MODEL`, `_EMBEDDING_MODEL`, `_RERANK_MODEL`, `_MAX_TOKENS`,
  * `_TIMEOUT_MS`, `_STREAM_IDLE_TIMEOUT_MS`, `_PING_TIMEOUT_MS`, `_MAX_RETRIES`, `_EAGER`, `_INSECURE_REASON`; the prices are
  * given in the options only. A driver's config class extends it under its own `@Config`. The
  * timeouts have no field initializer: their defaults (`LLM_DEFAULT_*_MS`) are the base's, the same
@@ -15,6 +15,9 @@ export class LlmConfig implements LlmOptions {
   /** The model of an embedding that names none. */
   @Field('leyyo.core.PlainText | undefined')
   embeddingModel: string | undefined;
+  /** The model of a reranking that names none. */
+  @Field('leyyo.core.PlainText | undefined')
+  rerankModel: string | undefined;
   /** The most tokens an answer may have when the call gives no `maxTokens`. */
   @Field('leyyo.core.Integer | undefined')
   maxTokens: number | undefined;

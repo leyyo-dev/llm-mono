@@ -34,6 +34,7 @@
     "LlmOutputError": "LLM {{llm}} answered with output that is not JSON of the schema ({{op}})",
     "LlmStepLimitError": "LLM {{llm}} still called tools after {{maxSteps}} steps",
     "LlmCancelledError": "The call of LLM {{llm}} was cancelled ({{op}})",
-    "LlmProviderError": "LLM {{llm}} failed ({{op}})"
+    "LlmProviderError": "LLM {{llm}} failed ({{op}})",
+    "LlmHttpStatusError": "The provider answered HTTP {{status}} ({{path}})"
   }
 }

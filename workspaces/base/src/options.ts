@@ -11,6 +11,8 @@ export interface LlmOptions {
   readonly model?: string | undefined;
   /** The model of an embedding that names none, e.g. `text-embedding-3-small`. */
   readonly embeddingModel?: string | undefined;
+  /** The model of a reranking that names none, e.g. `rerank-2.5`. */
+  readonly rerankModel?: string | undefined;
   /** The most tokens an answer may have when the call gives no `maxTokens`. */
   readonly maxTokens?: number | undefined;
   /**

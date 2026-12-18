@@ -1,7 +1,7 @@
 import { metricFactory, testResets, type MetricCounter, type MetricHistogram } from '@leyyo/core';
 
 /** An operation of an LLM model that is measured; `run` is measured as the chats it makes. */
-export type LlmOperation = 'connect' | 'ping' | 'chat' | 'stream' | 'embed';
+export type LlmOperation = 'connect' | 'ping' | 'chat' | 'stream' | 'embed' | 'rerank';
 
 /** How an operation ended. */
 export type OperationResult = 'ok' | 'error';

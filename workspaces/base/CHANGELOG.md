@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.38 (2026-12-18)
+
+llm: MCP server (llm-16), A2A (llm-17), rerank with Cohere, Voyage and Jina (llm-15)
+
 ## 2.0.37 (2026-12-18)
 
 Move the pool onto core's dataSourcePools (common-1980)

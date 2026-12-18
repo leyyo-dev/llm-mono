@@ -16,6 +16,8 @@ import {
   type LlmPrompt,
   type LlmReasoning,
   type LlmReply,
+  type LlmReranked,
+  type LlmReranking,
   type LlmToolCallPart,
 } from '@leyyo/llm';
 
@@ -35,6 +37,10 @@ export interface FakeClient {
   deltas?: LlmDelta[] | undefined;
   /** The vectors of the next embedding. */
   vectors?: number[][] | undefined;
+  /** The scores of the next reranking, by index; every document scores its length otherwise. */
+  ranks?: { index: number; score: number }[] | undefined;
+  /** What the rerankings were given. */
+  readonly rerankings?: LlmReranking[];
   /** The next answer calls the tool `add` with these raw arguments, read by `toolCallOf`. */
   rawArgs?: unknown;
   isClosed: boolean;
@@ -59,6 +65,8 @@ function isFakeLibraryError(e: unknown): e is FakeLibraryError {
 /** The options of the fake driver. */
 export interface FakeOptions extends LlmOptions {
   readonly hasEmbeddings?: boolean;
+  readonly hasRerank?: boolean;
+  readonly hasChat?: boolean;
   /** What the fake provider takes beyond text; nothing when not given. */
   readonly takes?: {
     readonly imageUrls?: boolean;
@@ -94,6 +102,8 @@ export function textReply(text: string, model = 'fake-1'): LlmReply {
 /** An LLM driver over the fake client, for the tests of the base. */
 export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
   override readonly hasEmbeddings: boolean;
+  override readonly hasRerank: boolean;
+  override readonly hasChat: boolean;
   /** `open` fails with it. */
   failOpen: Error | undefined;
   /** The error `shut` rejects with, when set. */
@@ -122,7 +132,10 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
     hooks?: HookSet<LlmHook>,
   ) {
     super('fake', name, settings, library, hooks);
-    this.hasEmbeddings = ('options' in settings ? settings.options.hasEmbeddings : true) ?? true;
+    const options = 'options' in settings ? settings.options : undefined;
+    this.hasEmbeddings = options?.hasEmbeddings ?? true;
+    this.hasRerank = options?.hasRerank ?? false;
+    this.hasChat = options?.hasChat ?? true;
   }
 
   override get hasImageUrls(): boolean {
@@ -180,7 +193,14 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
       throw this.failOpen;
     }
     this.opens++;
-    return { calls: [], prompts: [], checks: [], replies: [], isClosed: false };
+    return {
+      calls: [],
+      prompts: [],
+      checks: [],
+      replies: [],
+      rerankings: [],
+      isClosed: false,
+    };
   }
 
   protected shut(native: FakeClient): Promise<void> {
@@ -236,6 +256,18 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
     const vectors = native.vectors ?? embedding.inputs.map(() => [1, 0]);
     native.vectors = undefined;
     return { model: embedding.model, vectors, inputTokens: embedding.inputs.length };
+  }
+
+  protected override async rerankDocuments(
+    native: FakeClient,
+    reranking: LlmReranking,
+  ): Promise<LlmReranked> {
+    await this._enter(native, `rerank ${reranking.model}`);
+    native.rerankings?.push(reranking);
+    const results =
+      native.ranks ?? reranking.documents.map((d, index) => ({ index, score: d.length }));
+    native.ranks = undefined;
+    return { model: reranking.model, results, inputTokens: 7 };
   }
 
   protected errorClassOf(e: unknown): LlmErrorClass | undefined {

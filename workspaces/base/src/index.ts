@@ -19,6 +19,13 @@ export { LlmAuthenticationError } from './llm-authentication.error.ts';
 export { LlmCancelledError } from './llm-cancelled.error.ts';
 export { LlmOutputError } from './llm-output.error.ts';
 export { LlmProviderError } from './llm-provider.error.ts';
+export { LlmHttpStatusError } from './llm-http-status.error.ts';
+export {
+  LlmHttpBase,
+  type LlmHttpClient,
+  type LlmHttpLibrary,
+  type LlmHttpOptions,
+} from './http-base.ts';
 export { LlmQuotaError } from './llm-quota.error.ts';
 export { LlmRequestError } from './llm-request.error.ts';
 export { LlmStepLimitError } from './llm-step-limit.error.ts';
@@ -56,6 +63,11 @@ export type {
   LlmEmbedding,
   LlmEmbedRequest,
   LlmEmbedResponse,
+  LlmRanked,
+  LlmReranked,
+  LlmReranking,
+  LlmRerankRequest,
+  LlmRerankResponse,
   LlmFilePart,
   LlmImagePart,
   LlmJsonSchema,

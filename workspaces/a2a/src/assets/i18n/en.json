@@ -1,0 +1,6 @@
+{
+  "leyyo.llm.a2a.error": {
+    "A2aCallError": "Agent {{agent}} could not be called ({{op}})",
+    "A2aTaskError": "Agent {{agent}} did not complete the skill {{skill}} ({{state}})"
+  }
+}

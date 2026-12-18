@@ -65,6 +65,30 @@ every call may name another model of the same provider.
 | `workspaces/mistral`      | `@leyyo/llm-mistral`      | `@mistralai/mistralai`                          | yes        |
 | `workspaces/bedrock`      | `@leyyo/llm-bedrock`      | `@aws-sdk/client-bedrock-runtime`, Converse API | yes        |
 | `workspaces/ollama`       | `@leyyo/llm-ollama`       | `ollama`: local and self-hosted models          | yes        |
+| `workspaces/cohere`       | `@leyyo/llm-cohere`       | none (`fetch`), API v2; no chat yet             | yes        |
+| `workspaces/voyage`       | `@leyyo/llm-voyage`       | none (`fetch`); no chat                         | yes        |
+| `workspaces/jina`         | `@leyyo/llm-jina`         | none (`fetch`); no chat                         | yes        |
+
+Cohere, Voyage and Jina also rerank (`hasRerank`, `rerank(query, documents)`, 2026-12-18). Their
+APIs are small JSON endpoints, so their drivers load no library: they extend `LlmHttpBase` of the
+base (`fetch`, the bearer key, the status table of `statusClassOf`, `LlmHttpStatusError` as the
+cause) and set `hasChat` to `false`. The input type of an embedding (Cohere's `input_type`,
+Voyage's `input_type`, Jina's `task`) is an option of the connection, not of the call: a service
+that embeds queries and documents opens two connections.
+
+`workspaces/mcp` (`@leyyo/llm-mcp`) is no driver: it serves the `@Tool` methods of a service as
+the tools of an MCP server on `@modelcontextprotocol/sdk` (the low-level protocol server, since the
+input schemas are the JSON Schemas `@leyyo/doc` writes from the DTOs, not zod). Its handlers run
+in the context `mcp`, compiled with `compileHandler` of `@leyyo/core`, and every call goes through
+`HandlerPlan.invoke` with the caller of the MCP request as `CALL_REQUEST`. The HTTP transport is
+stateless (JSON answers, no session); `connect` takes any other transport of the SDK.
+
+`workspaces/a2a` (`@leyyo/llm-a2a`) serves the same tools as the skills of an A2A agent on
+`@a2a-js/sdk` (protocol 1.0, JSON-RPC binding): the SDK's `DefaultRequestHandler` and
+`JsonRpcTransportHandler` keep the tasks, and an `AgentExecutor` of the package runs a skill
+through `ToolSet.run` of `@leyyo/llm-mcp`, the compiled tools both protocols share. A message
+names its skill in `metadata.skill` and carries its input as a data part; a refusal (4xx) rejects
+the task, any other error fails it. `A2aRemoteAgent` calls other agents the same way.
 
 ## 4. The API
 
@@ -233,15 +257,15 @@ const { vectors, inputTokens } = await chat.embed({ inputs: ['a text', 'another'
 | `LlmCancelledError`      | `BaseError`               | the caller's signal aborted the call                                 |
 | `LlmProviderError`       | `BaseError`               | anything else                                                        |
 
-The errors carry `llm` (the connection) and `op` (`chat`, `stream`, `run`, `embed`, `ping`) in
+The errors carry `llm` (the connection) and `op` (`chat`, `stream`, `run`, `embed`, `rerank`, `ping`) in
 their params, and a `reason` where one class covers several cases: `LlmRequestError`
 `unknown-model`, `embedding-family`, `reasoning-family`, `image-format`; `LlmOutputError`
 `not-json`, `not-of-schema`, `tool-arguments`; `LlmProviderError` `truncated`, `no-answer`,
-`vector-count`; `LlmUnavailableError` `not-connected`. The HTTP status comes from the class (its
+`vector-count`, `result-index`; `LlmUnavailableError` `not-connected`. The HTTP status comes from the class (its
 `$status`, set by `@leyyo/core`), never from a driver.
 
 Mistakes in the code are `DeveloperError`s with a key: `leyyo.llm.invalid-name`,
-`invalid-options`, `invalid-request`, `no-model`, `no-embeddings`, `not-supported`, `not-open`,
+`invalid-options`, `invalid-request`, `no-model`, `no-embeddings`, `no-rerank`, `no-chat`, `no-retries`, `not-supported`, `not-open`,
 the drivers' `leyyo.llm.openai.responses-only`, `openai.no-stop`, `openai.invalid-computer-use`,
 `openai.computer-tool-name`, `openai.computer-output`, `qwen.no-responses`,
 `google.no-media-type`, `google.credentials-without-vertex`, `google.repeated-credential`,

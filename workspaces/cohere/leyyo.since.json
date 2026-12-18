@@ -1,0 +1,6 @@
+{
+  "leyyo.llm.cohere.LlmCohereConfig": "2.0.0",
+  "leyyo.llm.cohere.LlmCohereConfig.apiKey": "2.0.0",
+  "leyyo.llm.cohere.LlmCohereConfig.baseUrl": "2.0.0",
+  "leyyo.llm.cohere.LlmCohereConfig.inputType": "2.0.0"
+}

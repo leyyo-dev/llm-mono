@@ -42,6 +42,11 @@ import type {
   LlmEmbedRequest,
   LlmEmbedResponse,
   LlmJsonSchema,
+  LlmRanked,
+  LlmReranked,
+  LlmReranking,
+  LlmRerankRequest,
+  LlmRerankResponse,
   LlmMessage,
   LlmPrice,
   LlmPrompt,
@@ -178,6 +183,15 @@ export interface LlmBaseLeyyo<O> {
   isEager(): boolean;
 }
 
+/** The work and the config key of each model option, for `leyyo.llm.no-model`. */
+const NO_MODEL: Readonly<
+  Record<'model' | 'embeddingModel' | 'rerankModel', { work: string; key: string }>
+> = {
+  model: { work: 'chat', key: 'MODEL' },
+  embeddingModel: { work: 'embedding', key: 'EMBEDDING_MODEL' },
+  rerankModel: { work: 'reranking', key: 'RERANK_MODEL' },
+};
+
 /**
  * A named connection to an LLM provider: its client and the defaults of its calls. Drivers extend
  * it; it opens on its first call (at bootstrap when it is eager) and the lifecycle closes it at
@@ -234,6 +248,13 @@ export abstract class LlmBase<
   readonly tech: string;
   /** Whether the provider makes embeddings; `embed` refuses to run when it does not. */
   readonly hasEmbeddings: boolean = true;
+  /**
+   * Whether the provider chats; `chat`, `stream` and `run` refuse to run when it does not (a
+   * provider of embeddings and reranking only, such as Voyage or Jina).
+   */
+  readonly hasChat: boolean = true;
+  /** Whether the provider reranks documents; `rerank` refuses to run when it does not. */
+  readonly hasRerank: boolean = false;
 
   /** Whether the provider takes images by their address (`{ type: 'image', url }`). */
   // eslint-disable-next-line @typescript-eslint/class-literal-property-style -- a getter, so drivers may override it with a getter that reads their options
@@ -367,6 +388,11 @@ export abstract class LlmBase<
   /** The model of an embedding that names none, when the options give one. */
   get embeddingModel(): string | undefined {
     return this.resolved().embeddingModel;
+  }
+
+  /** The model of a reranking that names none, when the options give one. */
+  get rerankModel(): string | undefined {
+    return this.resolved().rerankModel;
   }
 
   /**
@@ -510,6 +536,9 @@ export abstract class LlmBase<
    */
   chat(request: LlmChatRequest): Promise<LlmChatResponse> {
     return this._measured('chat', async () => {
+      if (!this.hasChat) {
+        throw this.noChat();
+      }
       const prompt = this._promptOf(request);
       const reply = await this._call(
         'chat',
@@ -537,6 +566,9 @@ export abstract class LlmBase<
    * @throws {LlmUnavailableError} and the other errors of `chat`, while iterating.
    */
   async *stream(request: LlmChatRequest): AsyncGenerator<LlmChunk, void, undefined> {
+    if (!this.hasChat) {
+      throw this.noChat();
+    }
     const connection = connections.find('llm', this.name);
     connection?.assertUp();
     const startedAt = performance.now();
@@ -621,6 +653,9 @@ export abstract class LlmBase<
    * @throws {LlmUnavailableError} and the other errors of `chat`.
    */
   async run(request: LlmRunRequest): Promise<LlmRunResult> {
+    if (!this.hasChat) {
+      throw this.noChat();
+    }
     const { maxSteps = DEFAULT_STEPS, tools: given, ...chat } = request;
     if (!Number.isInteger(maxSteps) || maxSteps < 1 || maxSteps > MAX_STEPS) {
       throw this._invalid(`maxSteps is an integer from 1 to ${String(MAX_STEPS)}`);
@@ -715,6 +750,74 @@ export abstract class LlmBase<
         model: embedded.model,
         vectors: embedded.vectors,
         inputTokens: embedded.inputTokens,
+      };
+    });
+  }
+
+  /**
+   * Ranks documents by how well they fit a query, the best first.
+   * @throws {DeveloperError} `leyyo.llm.no-rerank` when the provider reranks nothing,
+   * `leyyo.llm.invalid-request`, `leyyo.llm.no-model`.
+   * @throws {LlmRequestError} for an unknown model.
+   * @throws {LlmCancelledError} when the caller's signal aborted it.
+   */
+  rerank(request: LlmRerankRequest): Promise<LlmRerankResponse> {
+    return this._measured('rerank', async () => {
+      if (!this.hasRerank) {
+        throw this.noRerank();
+      }
+      const model = request.model ?? this.resolved().rerankModel;
+      if (model === undefined || model === '') {
+        throw this._noModel('rerankModel');
+      }
+      const { query, documents, topN } = request;
+      if (typeof query !== 'string' || query === '') {
+        throw this._invalid('query is a non-empty text');
+      }
+      if (!Array.isArray(documents) || documents.length === 0) {
+        throw this._invalid('documents is a non-empty array');
+      }
+      if (!documents.every((d) => typeof d === 'string' && d !== '')) {
+        throw this._invalid('every document is a non-empty text');
+      }
+      if (topN !== undefined && (!Number.isInteger(topN) || topN < 1)) {
+        throw this._invalid('topN is a positive integer');
+      }
+      const reranked = await this._call(
+        'rerank',
+        request.signal,
+        'timeoutMs',
+        (native, signal, timeoutMs) =>
+          this.rerankDocuments(native, {
+            model,
+            query,
+            documents,
+            signal,
+            ...(topN === undefined ? {} : { topN }),
+            ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          }),
+      );
+      const given: readonly string[] = documents;
+      const results: LlmRanked[] = [];
+      for (const { index, score } of reranked.results) {
+        const document = given[index];
+        if (!Number.isInteger(index) || document === undefined || typeof score !== 'number') {
+          throw new LlmProviderError({
+            llm: this.name,
+            op: 'rerank',
+            reason: 'result-index',
+            index,
+            documents: documents.length,
+          });
+        }
+        results.push({ index, score, document });
+      }
+      results.sort((a, b) => b.score - a.score || a.index - b.index);
+      llmMetrics.counted(this.name, reranked.model, 'input', reranked.inputTokens);
+      return {
+        model: reranked.model,
+        results: topN === undefined ? results : results.slice(0, topN),
+        inputTokens: reranked.inputTokens,
       };
     });
   }
@@ -966,6 +1069,38 @@ export abstract class LlmBase<
       tech: this.tech,
       hint: `The ${this.tech} driver makes no embeddings (hasEmbeddings is false), so embed cannot run on it.`,
       fix: "Embed on a connection whose driver makes embeddings, e.g. LlmOpenai.named('embedding').configure(LLM_OPENAI_CONFIG) and llms.get('embedding').embed({ inputs }); check llm.hasEmbeddings before calling embed.",
+    });
+  }
+
+  /**
+   * Ranks documents; called only when `hasRerank` is `true`. A driver that reranks overrides it;
+   * the base rejects with `noRerank()`.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- the base reranks nothing; drivers override it
+  protected rerankDocuments(_native: N, _reranking: LlmReranking): Promise<LlmReranked> {
+    return Promise.reject(this.noRerank());
+  }
+
+  /** The developer error `leyyo.llm.no-rerank` of `rerank` on a driver that reranks nothing. */
+  protected noRerank(): DeveloperError {
+    return new DeveloperError('leyyo.llm.no-rerank', 'This LLM reranks nothing', {
+      llm: this.name,
+      tech: this.tech,
+      hint: `The ${this.tech} driver has no reranking (hasRerank is false), so rerank cannot run on it.`,
+      fix: "Rerank on a connection whose driver reranks (Cohere, Voyage, Jina), e.g. LlmVoyage.create('rerank').configure(LLM_VOYAGE_CONFIG) and llms.get('rerank').rerank({ query, documents }); check llm.hasRerank before calling rerank.",
+    });
+  }
+
+  /**
+   * The developer error `leyyo.llm.no-chat` of `chat`, `stream` and `run` on a driver whose
+   * provider does not chat.
+   */
+  protected noChat(): DeveloperError {
+    return new DeveloperError('leyyo.llm.no-chat', 'This LLM does not chat', {
+      llm: this.name,
+      tech: this.tech,
+      hint: `The ${this.tech} driver makes embeddings and rankings only (hasChat is false), so chat, stream and run cannot run on it.`,
+      fix: 'Chat on a connection of a driver that chats (OpenAI, Anthropic, ...); check llm.hasChat before calling chat.',
     });
   }
 
@@ -1863,14 +1998,15 @@ export abstract class LlmBase<
     });
   }
 
-  private _noModel(option: 'model' | 'embeddingModel'): DeveloperError {
+  private _noModel(option: 'model' | 'embeddingModel' | 'rerankModel'): DeveloperError {
+    const { work, key } = NO_MODEL[option];
     return new DeveloperError(
       'leyyo.llm.no-model',
       `The call names no model and the options give no ${option}`,
       {
         llm: this.name,
-        hint: `Every ${option === 'model' ? 'chat' : 'embedding'} runs on a model: the one the request names, else the ${option} of the connection's options.`,
-        fix: `Set ${option} in the options or the config of the connection (LLM_{DRIVER}_${option === 'model' ? 'MODEL' : 'EMBEDDING_MODEL'}), or name it in the request: { model: '...', ... }.`,
+        hint: `Every ${work} runs on a model: the one the request names, else the ${option} of the connection's options.`,
+        fix: `Set ${option} in the options or the config of the connection (LLM_{DRIVER}_${key}), or name it in the request: { model: '...', ... }.`,
       },
     );
   }

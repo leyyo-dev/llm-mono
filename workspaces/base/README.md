@@ -64,6 +64,7 @@ class AnswerService {
 | `stream` | the same as text chunks, then one `done` chunk with the whole answer           |
 | `run`    | runs the tools with `execute` until the model answers without one (`maxSteps`) |
 | `embed`  | one vector per input text                                                      |
+| `rerank` | the documents ranked by how well they fit a query, the best first              |
 | `ping`   | a cheap call to the provider, never a chat (the health check)                  |
 
 ## Setup
@@ -90,6 +91,7 @@ keys for every driver's config):
 | --------------------- | ------------------------------------- | -------------------------------------------------------------- |
 | `model`               | `LLM_{DRIVER}_MODEL`                  | the model of a chat that names none                            |
 | `embeddingModel`      | `LLM_{DRIVER}_EMBEDDING_MODEL`        | the model of an embedding that names none                      |
+| `rerankModel`         | `LLM_{DRIVER}_RERANK_MODEL`           | the model of a reranking that names none                       |
 | `maxTokens`           | `LLM_{DRIVER}_MAX_TOKENS`             | the most tokens of an answer                                   |
 | `timeoutMs`           | `LLM_{DRIVER}_TIMEOUT_MS`             | how long a chat or an embedding may take (10 minutes)          |
 | `streamIdleTimeoutMs` | `LLM_{DRIVER}_STREAM_IDLE_TIMEOUT_MS` | how long a stream may wait for its next chunk (2 minutes)      |
@@ -228,6 +230,8 @@ type). The base checks every part and refuses, with the developer error
 | `hasReasoningBudget` | `reasoning: { budgetTokens }` (at least 1024)          |
 | `hasPromptCache`     | `promptCache: true`                                    |
 | `hasEmbeddings`      | `embed`                                                |
+| `hasRerank`          | `rerank` (Cohere, Voyage, Jina)                        |
+| `hasChat`            | `chat`, `stream`, `run` (not Cohere, Voyage, Jina)     |
 
 | Driver       | Image URLs | Files                      | File URLs        | Reasoning      | Budget | Cache     |
 | ------------ | ---------- | -------------------------- | ---------------- | -------------- | ------ | --------- |
@@ -273,6 +277,30 @@ LlmOpenai.configure({
   prices: { 'gpt-5-mini': { input: 0.25, output: 2, cachedInput: 0.025 } },
 });
 ```
+
+## Reranking
+
+`rerank({ query, documents, topN?, model?, signal? })` ranks texts by how well they fit a query,
+the second step of a search: the vector store finds a hundred candidates, the reranker puts the
+best ten first.
+
+```ts
+const ranker = LlmVoyage.create('ranker').configure(LLM_VOYAGE_CONFIG).attach();
+const { results } = await ranker.rerank({ query: 'bike for kids', documents, topN: 10 });
+// [{ index: 4, score: 0.91, document: '...' }, ...]
+```
+
+Each result has the document's place in the request (`index`), its `score` (higher is better, on
+the provider's scale) and the text. The model is the request's, else `rerankModel` of the options;
+`topN` keeps the best ones only. A driver without reranking refuses with `leyyo.llm.no-rerank`
+(`hasRerank` is `false`). The providers of embeddings and reranking only (Cohere, Voyage, Jina) do
+not chat: `hasChat` is `false`, and `chat`, `stream` and `run` refuse with `leyyo.llm.no-chat`.
+
+Their drivers build on `LlmHttpBase`: the API called with `fetch` and no library, the API key as
+a bearer token, `.native({ baseUrl, headers, fetch })`, an HTTP error status mapped like every
+driver's (`statusClassOf`) with `LlmHttpStatusError` (`status`, `path`, `providerMessage`) as its
+cause, every call sent once (`maxRetries` above 0 stops `connect`), and a health check that embeds
+or reranks `ping` on the connection's model.
 
 ## Zod schemas
 
@@ -375,7 +403,7 @@ never depends on it; llm-t306). Tests read both from the recorder of `testTool.i
 | `llm_tokens_total`               | `connection`, `model`, `kind` |
 | `llm_cost_total`                 | `connection`, `model`         |
 
-`op` is `connect`, `ping`, `chat`, `stream` or `embed` (`run` counts as its chats); `kind` is
+`op` is `connect`, `ping`, `chat`, `stream`, `embed` or `rerank` (`run` counts as its chats); `kind` is
 `input` or `output`; `llm_cost_total` adds up the `cost` of the priced models. The labels never hold
 a prompt, an answer or a tool argument (llm-t307).
 
