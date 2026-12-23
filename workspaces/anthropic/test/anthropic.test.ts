@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, type DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import { config, type DeveloperError, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -425,12 +425,19 @@ describe('Anthropic', () => {
   });
 
   test('[llm-t59] reads LLM_ANTHROPIC_*; the client reads no variable of its own', async () => {
-    vi.stubEnv('LLM_ANTHROPIC_API_KEY', 'sk-ant');
-    vi.stubEnv('LLM_ANTHROPIC_MODEL', 'claude-opus');
     vi.stubEnv('ANTHROPIC_BASE_URL', 'https://anthropic.local');
     vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'token-env');
     const llm = LlmAnthropic.create().configure(LLM_ANTHROPIC_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_ANTHROPIC_API_KEY: 'sk-ant',
+          LLM_ANTHROPIC_MODEL: 'claude-opus',
+          ANTHROPIC_BASE_URL: 'https://anthropic.local',
+          ANTHROPIC_AUTH_TOKEN: 'token-env',
+        }),
+      ],
+    });
     testMatch.like(llm.$leyyo.options(), {
       apiKey: 'sk-ant',
       model: 'claude-opus',

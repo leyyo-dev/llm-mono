@@ -3,7 +3,6 @@ import { strict as assert } from 'node:assert';
 import {
   config,
   DeveloperError,
-  envSource,
   registry,
   Sealed,
   sourceHookTool,
@@ -139,15 +138,21 @@ describe('OpenAI', () => {
   });
 
   test('[llm-t244] the main connection reads LLM_OPENAI_*, another name its own keys', async () => {
-    vi.stubEnv('LLM_OPENAI_API_KEY', 'sk-main');
-    vi.stubEnv('LLM_OPENAI_MODEL', 'gpt-main');
-    vi.stubEnv('LLM_OPENAI_MAX_TOKENS', '300');
     vi.stubEnv('OPENAI_BASE_URL', 'https://main.local/v1');
-    vi.stubEnv('LLM_OPENAI_SUMMARY_API_KEY', 'sk-summary');
-    vi.stubEnv('LLM_OPENAI_SUMMARY_BASE_URL', 'https://summary.local/v1');
     const main = LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach();
     const summary = LlmOpenai.create('summary').configure(LLM_OPENAI_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_OPENAI_API_KEY: 'sk-main',
+          LLM_OPENAI_MODEL: 'gpt-main',
+          LLM_OPENAI_MAX_TOKENS: '300',
+          OPENAI_BASE_URL: 'https://main.local/v1',
+          LLM_OPENAI_SUMMARY_API_KEY: 'sk-summary',
+          LLM_OPENAI_SUMMARY_BASE_URL: 'https://summary.local/v1',
+        }),
+      ],
+    });
     testMatch.like(main.$leyyo.options(), {
       apiKey: 'sk-main',
       model: 'gpt-main',
@@ -221,20 +226,23 @@ describe('OpenAI', () => {
   });
 
   test('[llm-t313] LLM_OPENAI_PRESET names the provider; an unknown one stops the config load', async () => {
-    vi.stubEnv('LLM_OPENAI_API_KEY', 'sk-main');
-    vi.stubEnv('LLM_OPENAI_PRESET', 'deepseek');
     const main = LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [testTool.source({ LLM_OPENAI_API_KEY: 'sk-main', LLM_OPENAI_PRESET: 'deepseek' })],
+    });
     testMatch.like(main.$leyyo.options(), { preset: 'deepseek' });
     await main.connect();
     assert.equal(main.native.baseURL, 'https://api.deepseek.com/v1');
     llms.$testReset();
     config.$testReset();
-    vi.stubEnv('LLM_OPENAI_PRESET', 'skynet');
     const wrong = LlmOpenai.create().configure(LLM_OPENAI_CONFIG).attach();
     assert.throws(
       () => {
-        config.load({ sources: [envSource()] });
+        config.load({
+          sources: [
+            testTool.source({ LLM_OPENAI_API_KEY: 'sk-main', LLM_OPENAI_PRESET: 'skynet' }),
+          ],
+        });
         wrong.$leyyo.options();
       },
       (e: unknown) => e instanceof Error && e.name === 'ConfigLoadError',

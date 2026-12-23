@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import { config, DeveloperError, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -434,12 +434,18 @@ describe('Google Gemini', () => {
   });
 
   test('[llm-t183] reads LLM_GOOGLE_* with the keys of Vertex AI; the flag is always given', async () => {
-    vi.stubEnv('LLM_GOOGLE_IS_VERTEX', 'true');
     vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'my-project');
-    vi.stubEnv('LLM_GOOGLE_LOCATION', 'europe-west4');
-    vi.stubEnv('LLM_GOOGLE_MODEL', 'gemini-2.5-pro');
     const vertex = LlmGoogle.create().configure(LLM_GOOGLE_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_GOOGLE_IS_VERTEX: 'true',
+          GOOGLE_CLOUD_PROJECT: 'my-project',
+          LLM_GOOGLE_LOCATION: 'europe-west4',
+          LLM_GOOGLE_MODEL: 'gemini-2.5-pro',
+        }),
+      ],
+    });
     testMatch.like(vertex.$leyyo.options(), {
       isVertex: true,
       project: 'my-project',
@@ -747,12 +753,17 @@ describe('Google Gemini', () => {
   });
 
   test('[llm-t190] the credential fields of @leyyo/cloud-gcp are read under LLM_GOOGLE_*', () => {
-    vi.stubEnv('LLM_GOOGLE_IS_VERTEX', 'true');
-    vi.stubEnv('LLM_GOOGLE_PROJECT', 'vertex-project');
-    vi.stubEnv('LLM_GOOGLE_IMPERSONATE_SERVICE_ACCOUNT', 'llm@p.iam.gserviceaccount.com');
-    vi.stubEnv('LLM_GOOGLE_CREDENTIALS_JSON', '{"type":"service_account"}');
     const llm = LlmGoogle.create().configure(LLM_GOOGLE_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_GOOGLE_IS_VERTEX: 'true',
+          LLM_GOOGLE_PROJECT: 'vertex-project',
+          LLM_GOOGLE_IMPERSONATE_SERVICE_ACCOUNT: 'llm@p.iam.gserviceaccount.com',
+          LLM_GOOGLE_CREDENTIALS_JSON: '{"type":"service_account"}',
+        }),
+      ],
+    });
     testMatch.like(llm.$leyyo.options(), {
       project: 'vertex-project',
       impersonateServiceAccount: 'llm@p.iam.gserviceaccount.com',

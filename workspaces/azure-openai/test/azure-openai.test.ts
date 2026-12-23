@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, envSource, registry, Sealed } from '@leyyo/core';
+import { config, registry, Sealed } from '@leyyo/core';
 import { LlmProviderError, llms } from '@leyyo/llm';
 import { llmSuite } from '@leyyo/llm-testing';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -119,11 +119,18 @@ describe('Azure OpenAI', () => {
   test('[llm-t71] reads LLM_AZURE_OPENAI_* and the keys of the AzureOpenAI client', async () => {
     vi.stubEnv('AZURE_OPENAI_ENDPOINT', url);
     vi.stubEnv('OPENAI_API_VERSION', '2025-04-01-preview');
-    vi.stubEnv('LLM_AZURE_OPENAI_API_KEY', 'key-azure');
-    vi.stubEnv('LLM_AZURE_OPENAI_DEPLOYMENT', 'gpt-deployment');
-    vi.stubEnv('LLM_OPENAI_API_KEY', 'key-openai');
     const llm = LlmAzureOpenai.create().configure(LLM_AZURE_OPENAI_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          AZURE_OPENAI_ENDPOINT: url,
+          OPENAI_API_VERSION: '2025-04-01-preview',
+          LLM_AZURE_OPENAI_API_KEY: 'key-azure',
+          LLM_AZURE_OPENAI_DEPLOYMENT: 'gpt-deployment',
+          LLM_OPENAI_API_KEY: 'key-openai',
+        }),
+      ],
+    });
     testMatch.like(llm.$leyyo.options(), {
       endpoint: url,
       apiVersion: '2025-04-01-preview',
@@ -154,13 +161,18 @@ describe('Azure OpenAI', () => {
   });
 
   test('[llm-t73] reads LLM_AZURE_OPENAI_API and _MAX_RETRIES; maxRetries reaches the client', async () => {
-    vi.stubEnv('LLM_AZURE_OPENAI_ENDPOINT', url);
-    vi.stubEnv('LLM_AZURE_OPENAI_API_VERSION', '2025-04-01-preview');
-    vi.stubEnv('LLM_AZURE_OPENAI_API_KEY', 'key-azure');
-    vi.stubEnv('LLM_AZURE_OPENAI_API', 'responses');
-    vi.stubEnv('LLM_AZURE_OPENAI_MAX_RETRIES', '1');
     const llm = LlmAzureOpenai.create().configure(LLM_AZURE_OPENAI_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_AZURE_OPENAI_ENDPOINT: url,
+          LLM_AZURE_OPENAI_API_VERSION: '2025-04-01-preview',
+          LLM_AZURE_OPENAI_API_KEY: 'key-azure',
+          LLM_AZURE_OPENAI_API: 'responses',
+          LLM_AZURE_OPENAI_MAX_RETRIES: '1',
+        }),
+      ],
+    });
     testMatch.like(llm.$leyyo.options(), { api: 'responses', maxRetries: 1 });
     await llm.connect();
     assert.equal(llm.native.maxRetries, 1);

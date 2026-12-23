@@ -105,6 +105,13 @@ op}`, `llm_tokens_total{connection, model, kind}`, `llm_cost_total{connection, m
   where it has no form (`same`, `like`, `error`, `anyOf`, `text`, `someOf`). Never Vitest's
   `expect`; ESLint asks for `test` and for an assertion in every test.
 - Test runs are quiet: console output shows only for failing tests.
+- A test never loads the config from the process environment (`envSource()`): the keys of a real
+  run on the developer's machine (`LLM_OPENAI_BASE_URL` of `ly-ollama`, ...) would win over what
+  the test set (llm-363). A test of the `LLM_*` keys hands them to
+  `config.load({ sources: [testTool.source({ LLM_OPENAI_API_KEY: 'sk-main', ... })] })`;
+  `vi.stubEnv` is only for a variable the provider's own library might read
+  (`OPENAI_API_KEY`, `ANTHROPIC_AUTH_TOKEN`), in a test that proves the client does not. Only the
+  tests of a real provider read the machine's keys, with `testTool.envOf('LLM_OPENAI')`.
 - The shared helpers come from `@leyyo/core/testing` (`testTool`: config sources, `codeOf`,
   `rejectionOf`, `flush`, `envOf`) and `@leyyo/test` (`guardSuite` for every `guard.test.ts`,
   `dataSourceContractSuite` for the contract of the area in `workspaces/base/test/contract.test.ts`,

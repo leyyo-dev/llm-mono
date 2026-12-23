@@ -380,3 +380,15 @@ on a fake HTTP server of its API (`testKit.httpServer` of `@leyyo/test`).
   marks an optional connection down. A dispatcher of the `undici` package with the limits off was
   not added (a new dependency, and a known source of breakage against the undici inside Node); the
   README says to ask an answer longer than 5 minutes as a stream or with `maxRetries: 0`.
+- **Unit tests never read the machine's keys** (llm-363, 2026-12-23; decided by Claude): the tests
+  of the `LLM_*` keys stubbed their values into the process (`vi.stubEnv`) and loaded the config
+  with `envSource()`, so every other key of the process was read too. With the keys of a real run
+  set (`LLM_OPENAI_BASE_URL` of `ly-ollama`), llm-t244 and llm-t313 failed: the main connection's
+  own key won over the `OPENAI_BASE_URL` fallback the test meant, and over the preset's address.
+  The same pattern stood in the config test of every driver (16 tests in 11 packages: Anthropic,
+  Azure OpenAI, Bedrock, Cohere, Google, Jina, Mistral, Ollama, OpenAI, Qwen, Voyage), each
+  waiting for a key of its own provider on the machine. All of them now hand exactly their keys to
+  `config.load({ sources: [testTool.source({...})] })`, as the `lazy.test.ts` files already did;
+  `vi.stubEnv` stays only for a variable the provider's own library might read, in the tests that
+  prove the client does not read it. No driver changed: none reads `process.env`. CONTRIBUTING
+  ("Tests") has the rule.

@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, envSource, registry, Sealed } from '@leyyo/core';
+import { config, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LlmAuthenticationError,
@@ -90,7 +90,6 @@ describe('Voyage on a fake server', () => {
     next = undefined;
     llms.$testReset();
     config.$testReset();
-    vi.unstubAllEnvs();
   });
 
   /** A connection to the fake server. */
@@ -192,12 +191,17 @@ describe('Voyage on a fake server', () => {
   });
 
   test('[llm-t352] reads LLM_VOYAGE_*, seals the connection fields, pings what it has and reports its address', async () => {
-    vi.stubEnv('LLM_VOYAGE_API_KEY', 'key-env');
-    vi.stubEnv('LLM_VOYAGE_BASE_URL', `${server.url}/v1`);
-    vi.stubEnv('LLM_VOYAGE_RERANK_MODEL', 'rerank-env');
-    vi.stubEnv('LLM_VOYAGE_INPUT_TYPE', 'query');
     const llm = LlmVoyage.create().configure(LLM_VOYAGE_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_VOYAGE_API_KEY: 'key-env',
+          LLM_VOYAGE_BASE_URL: `${server.url}/v1`,
+          LLM_VOYAGE_RERANK_MODEL: 'rerank-env',
+          LLM_VOYAGE_INPUT_TYPE: 'query',
+        }),
+      ],
+    });
     await llm.connect();
     testMatch.like(llm.$leyyo.options(), {
       apiKey: 'key-env',

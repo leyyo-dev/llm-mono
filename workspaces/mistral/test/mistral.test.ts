@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm';
 import { setFlagsFromString } from 'node:v8';
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import { config, DeveloperError, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -426,13 +426,18 @@ describe('Mistral', () => {
   });
 
   test('[llm-t218] reads LLM_MISTRAL_*, another name its own keys', () => {
-    vi.stubEnv('LLM_MISTRAL_API_KEY', 'key-main');
-    vi.stubEnv('LLM_MISTRAL_MODEL', 'mistral-large-latest');
-    vi.stubEnv('LLM_MISTRAL_CODE_API_KEY', 'key-code');
-    vi.stubEnv('LLM_MISTRAL_CODE_MODEL', 'codestral-latest');
     const main = LlmMistral.create().configure(LLM_MISTRAL_CONFIG).attach();
     const code = LlmMistral.create('code').configure(LLM_MISTRAL_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_MISTRAL_API_KEY: 'key-main',
+          LLM_MISTRAL_MODEL: 'mistral-large-latest',
+          LLM_MISTRAL_CODE_API_KEY: 'key-code',
+          LLM_MISTRAL_CODE_MODEL: 'codestral-latest',
+        }),
+      ],
+    });
     testMatch.like(main.$leyyo.options(), {
       apiKey: 'key-main',
       model: 'mistral-large-latest',

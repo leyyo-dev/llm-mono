@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.24 (2026-12-23)
+
+tests: config tests take only their own keys; the Exceptionless suite reads its key from the server; a stopped mirror still lets lifecycle events out (llm-363, error-68, entity-1021)
+
 ## 2.0.23 (2026-12-23)
 
 tests: real-run records in the remaining suites, a describe per server, targets that name the sandbox (site-33)

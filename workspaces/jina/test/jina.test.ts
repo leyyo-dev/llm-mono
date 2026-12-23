@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, envSource, registry, Sealed } from '@leyyo/core';
+import { config, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { llms } from '@leyyo/llm';
 import { llmTransportCheck } from '@leyyo/llm-testing';
@@ -83,7 +83,6 @@ describe('Jina on a fake server', () => {
   afterEach(() => {
     llms.$testReset();
     config.$testReset();
-    vi.unstubAllEnvs();
   });
 
   test('[llm-t348] embeds with a task and dimensions and reranks without asking the documents back', async () => {
@@ -130,12 +129,17 @@ describe('Jina on a fake server', () => {
   });
 
   test('[llm-t356] reads LLM_JINA_*, seals the connection fields and reports its address', async () => {
-    vi.stubEnv('LLM_JINA_API_KEY', 'key-env');
-    vi.stubEnv('LLM_JINA_BASE_URL', `${server.url}/v1`);
-    vi.stubEnv('LLM_JINA_RERANK_MODEL', 'rerank-env');
-    vi.stubEnv('LLM_JINA_TASK', 'retrieval.query');
     const llm = LlmJina.create().configure(LLM_JINA_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_JINA_API_KEY: 'key-env',
+          LLM_JINA_BASE_URL: `${server.url}/v1`,
+          LLM_JINA_RERANK_MODEL: 'rerank-env',
+          LLM_JINA_TASK: 'retrieval.query',
+        }),
+      ],
+    });
     testMatch.like(llm.$leyyo.options(), { apiKey: 'key-env', task: 'retrieval.query' });
     await llm.connect();
     await llm.ping();

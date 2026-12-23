@@ -1,7 +1,7 @@
 import type { ServerResponse } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import { config, DeveloperError, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmCancelledError,
@@ -398,9 +398,6 @@ describe('Ollama', () => {
   });
 
   test('[llm-t235] reads LLM_OLLAMA_*; the API key joins the headers of .native()', async () => {
-    vi.stubEnv('LLM_OLLAMA_BASE_URL', host);
-    vi.stubEnv('LLM_OLLAMA_API_KEY', 'key-own');
-    vi.stubEnv('LLM_OLLAMA_MODEL', 'qwen');
     const sent: Headers[] = [];
     const llm = LlmOllama.create()
       .configure(LLM_OLLAMA_CONFIG)
@@ -412,7 +409,15 @@ describe('Ollama', () => {
         },
       })
       .attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_OLLAMA_BASE_URL: host,
+          LLM_OLLAMA_API_KEY: 'key-own',
+          LLM_OLLAMA_MODEL: 'qwen',
+        }),
+      ],
+    });
     testMatch.like(llm.$leyyo.options(), { baseUrl: host, apiKey: 'key-own', model: 'qwen' });
     await llm.connect();
     await llm.chat({ messages: [{ role: 'user', content: 'Hi' }] });

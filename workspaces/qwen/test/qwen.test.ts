@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import { config, DeveloperError, registry, Sealed } from '@leyyo/core';
 import { LlmUnavailableError, llms } from '@leyyo/llm';
 import { llmSuite } from '@leyyo/llm-testing';
 import { testMatch, testTool } from '@leyyo/core/testing';
@@ -117,13 +117,19 @@ describe('Qwen', () => {
   });
 
   test('[llm-t269] reads LLM_QWEN_* with its region, never the keys of OpenAI', async () => {
-    vi.stubEnv('LLM_QWEN_API_KEY', 'sk-qwen');
-    vi.stubEnv('LLM_QWEN_REGION', 'china');
-    vi.stubEnv('LLM_QWEN_MODEL', 'qwen-max');
-    vi.stubEnv('LLM_OPENAI_API_KEY', 'sk-openai');
     vi.stubEnv('OPENAI_BASE_URL', 'http://openai.local/v1');
     const llm = LlmQwen.create().configure(LLM_QWEN_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_QWEN_API_KEY: 'sk-qwen',
+          LLM_QWEN_REGION: 'china',
+          LLM_QWEN_MODEL: 'qwen-max',
+          LLM_OPENAI_API_KEY: 'sk-openai',
+          OPENAI_BASE_URL: 'http://openai.local/v1',
+        }),
+      ],
+    });
     testMatch.like(llm.$leyyo.options(), {
       apiKey: 'sk-qwen',
       region: 'china',

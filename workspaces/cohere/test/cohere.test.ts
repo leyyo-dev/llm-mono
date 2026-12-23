@@ -1,6 +1,6 @@
-import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, test } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, envSource, registry, Sealed } from '@leyyo/core';
+import { config, registry, Sealed } from '@leyyo/core';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { llms } from '@leyyo/llm';
 import { llmTransportCheck } from '@leyyo/llm-testing';
@@ -80,7 +80,6 @@ describe('Cohere on a fake server', () => {
   afterEach(() => {
     llms.$testReset();
     config.$testReset();
-    vi.unstubAllEnvs();
   });
 
   test('[llm-t354] embeds in requests of 96 texts with an input type and reranks with top_n on API v2', async () => {
@@ -128,12 +127,17 @@ describe('Cohere on a fake server', () => {
   });
 
   test('[llm-t355] reads LLM_COHERE_*, seals the connection fields and reports its address', async () => {
-    vi.stubEnv('LLM_COHERE_API_KEY', 'key-env');
-    vi.stubEnv('LLM_COHERE_BASE_URL', server.url);
-    vi.stubEnv('LLM_COHERE_EMBEDDING_MODEL', 'embed-env');
-    vi.stubEnv('LLM_COHERE_INPUT_TYPE', 'search_query');
     const llm = LlmCohere.create().configure(LLM_COHERE_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_COHERE_API_KEY: 'key-env',
+          LLM_COHERE_BASE_URL: server.url,
+          LLM_COHERE_EMBEDDING_MODEL: 'embed-env',
+          LLM_COHERE_INPUT_TYPE: 'search_query',
+        }),
+      ],
+    });
     await llm.connect();
     await llm.ping();
     testMatch.like(server.requests.at(-1), {

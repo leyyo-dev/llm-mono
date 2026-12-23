@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-jina",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "The Jina AI driver of the Leyyo LLM base: embeddings and reranking",
   "keywords": [
     "leyyo",

@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { crc32 } from 'node:zlib';
 import { afterAll, afterEach, beforeAll, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
-import { config, DeveloperError, envSource, registry, Sealed } from '@leyyo/core';
+import { config, DeveloperError, registry, Sealed } from '@leyyo/core';
 import {
   LlmAuthenticationError,
   LlmProviderError,
@@ -568,11 +568,17 @@ describe('Amazon Bedrock', () => {
 
   test('[llm-t165] reads LLM_BEDROCK_* and AWS_REGION; credentials need both keys', async () => {
     vi.stubEnv('AWS_REGION', 'eu-central-1');
-    vi.stubEnv('LLM_BEDROCK_ACCESS_KEY_ID', 'AKIDTEST');
-    vi.stubEnv('LLM_BEDROCK_SECRET_ACCESS_KEY', 'secret');
-    vi.stubEnv('LLM_BEDROCK_MODEL', 'amazon.nova-lite-v1:0');
     const llm = LlmBedrock.create().configure(LLM_BEDROCK_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          AWS_REGION: 'eu-central-1',
+          LLM_BEDROCK_ACCESS_KEY_ID: 'AKIDTEST',
+          LLM_BEDROCK_SECRET_ACCESS_KEY: 'secret',
+          LLM_BEDROCK_MODEL: 'amazon.nova-lite-v1:0',
+        }),
+      ],
+    });
     testMatch.like(llm.$leyyo.options(), {
       region: 'eu-central-1',
       accessKeyId: 'AKIDTEST',
@@ -816,12 +822,17 @@ describe('Amazon Bedrock', () => {
   });
 
   test('[llm-t172] reads the credential fields of @leyyo/cloud-aws under LLM_BEDROCK_*', () => {
-    vi.stubEnv('LLM_BEDROCK_PROFILE', 'dev');
-    vi.stubEnv('LLM_BEDROCK_ROLE_ARN', 'arn:aws:iam::1:role/llm');
-    vi.stubEnv('LLM_BEDROCK_ROLE_SESSION_NAME', 'llm');
-    vi.stubEnv('LLM_BEDROCK_MODEL', 'amazon.nova-lite-v1:0');
     const llm = LlmBedrock.create().configure(LLM_BEDROCK_CONFIG).attach();
-    config.load({ sources: [envSource()] });
+    config.load({
+      sources: [
+        testTool.source({
+          LLM_BEDROCK_PROFILE: 'dev',
+          LLM_BEDROCK_ROLE_ARN: 'arn:aws:iam::1:role/llm',
+          LLM_BEDROCK_ROLE_SESSION_NAME: 'llm',
+          LLM_BEDROCK_MODEL: 'amazon.nova-lite-v1:0',
+        }),
+      ],
+    });
     testMatch.like(llm.$leyyo.options(), {
       profile: 'dev',
       roleArn: 'arn:aws:iam::1:role/llm',

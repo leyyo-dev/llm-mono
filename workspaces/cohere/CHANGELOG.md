@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.3 (2026-12-23)
+
+tests: config tests take only their own keys; the Exceptionless suite reads its key from the server; a stopped mirror still lets lifecycle events out (llm-363, error-68, entity-1021)
+
 ## 2.0.2 (2026-12-23)
 
 tests: suites against real servers record their run with vitestKit.useRealRun (site-33)
