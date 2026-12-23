@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.1 (2026-12-23)
+
+tests: suites against real servers record their run with vitestKit.useRealRun (site-33)
+
 ## 2.0.0 (2026-12-18)
 
 llm: MCP server (llm-16), A2A (llm-17), rerank with Cohere, Voyage and Jina (llm-15)

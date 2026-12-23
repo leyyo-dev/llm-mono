@@ -13,11 +13,17 @@ import {
 import { llmTransportCheck } from '@leyyo/llm-testing';
 import { testKit, type TestHttpReply, type TestHttpServer } from '@leyyo/test';
 import { LLM_VOYAGE_CONFIG, LlmVoyage, LlmVoyageConfig } from '@leyyo/llm-voyage';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Real runs wait for an account: LLM_VOYAGE_API_KEY (with _EMBEDDING_MODEL, _RERANK_MODEL).
 const env = testTool.envOf('LLM_VOYAGE');
 
 describe.skipIf(env['apiKey'] === undefined)('Voyage, real run (waits for an account)', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/llm-voyage',
+    target: 'Voyage AI API v1',
+    kind: 'account',
+  });
   test('[llm-t349] embeds and reranks on Voyage (waits for a Voyage account: LLM_VOYAGE_API_KEY)', async () => {
     const llm = LlmVoyage.create('real')
       .configure({

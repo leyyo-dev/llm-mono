@@ -6,6 +6,7 @@ import { llmSuite } from '@leyyo/llm-testing';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
 import { LLM_QWEN_CONFIG, LlmQwen, LlmQwenConfig } from '@leyyo/llm-qwen';
+import { vitestKit } from '@leyyo/test/vitest';
 
 /** The JSON body of a request of the fake provider; `{}` without one. */
 const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
@@ -16,6 +17,11 @@ const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =
 const env = testTool.envOf('LLM_QWEN');
 
 describe.skipIf(env['apiKey'] === undefined)('the shared suite on Qwen', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/llm-qwen',
+    target: 'Qwen on Alibaba Cloud Model Studio (DashScope, OpenAI-compatible API v1)',
+    kind: 'account',
+  });
   llmSuite(2, {
     attach: (name) =>
       LlmQwen.create(name)

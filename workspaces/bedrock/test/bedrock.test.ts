@@ -26,6 +26,7 @@ import {
   type LlmBedrockOptions,
 } from '@leyyo/llm-bedrock';
 import { bedrock } from '@leyyo/llm-bedrock/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against Bedrock when LLM_BEDROCK_REGION is set, with the credentials of
 // LLM_BEDROCK_ACCESS_KEY_ID and _SECRET_ACCESS_KEY or of the AWS SDK's default chain; skipped
@@ -33,6 +34,11 @@ import { bedrock } from '@leyyo/llm-bedrock/sdk';
 const env = testTool.envOf('LLM_BEDROCK');
 
 describe.skipIf(env['region'] === undefined)('the shared suite on Amazon Bedrock', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/llm-bedrock',
+    target: 'Amazon Bedrock',
+    kind: 'account',
+  });
   llmSuite(2, {
     attach: (name) =>
       LlmBedrock.create(name)

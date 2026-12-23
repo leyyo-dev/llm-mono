@@ -6,11 +6,13 @@ import { llms } from '@leyyo/llm';
 import { llmTransportCheck } from '@leyyo/llm-testing';
 import { testKit, type TestHttpServer } from '@leyyo/test';
 import { LLM_COHERE_CONFIG, LlmCohere, LlmCohereConfig } from '@leyyo/llm-cohere';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Real runs wait for an account: LLM_COHERE_API_KEY (with _EMBEDDING_MODEL, _RERANK_MODEL).
 const env = testTool.envOf('LLM_COHERE');
 
 describe.skipIf(env['apiKey'] === undefined)('Cohere, real run (waits for an account)', () => {
+  vitestKit.useRealRun({ package: '@leyyo/llm-cohere', target: 'Cohere API v2', kind: 'account' });
   test('[llm-t353] embeds and reranks on Cohere (waits for a Cohere account: LLM_COHERE_API_KEY)', async () => {
     const llm = LlmCohere.create('real')
       .configure({

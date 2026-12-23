@@ -24,6 +24,7 @@ import {
 import { llmSuite } from '@leyyo/llm-testing';
 import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
+import { vitestKit } from '@leyyo/test/vitest';
 import {
   LLM_OPENAI_CONFIG,
   LlmOpenai,
@@ -57,6 +58,16 @@ const env = testTool.envOf('LLM_OPENAI');
 describe.skipIf(env['apiKey'] === undefined && env['baseUrl'] === undefined)(
   'the shared suite on OpenAI',
   () => {
+    // A base URL is the compatible server (`ly-ollama` at `/v1`); without one it is OpenAI itself.
+    vitestKit.useRealRun(
+      env['baseUrl'] === undefined
+        ? { package: '@leyyo/llm-openai', target: 'OpenAI API v1', kind: 'account' }
+        : {
+            package: '@leyyo/llm-openai',
+            target: 'Ollama, OpenAI-compatible API /v1 (ollama/ollama:latest)',
+            kind: 'container',
+          },
+    );
     llmSuite(2, {
       attach: (name) =>
         LlmOpenai.create(name)

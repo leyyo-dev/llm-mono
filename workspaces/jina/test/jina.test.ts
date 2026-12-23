@@ -6,11 +6,13 @@ import { llms } from '@leyyo/llm';
 import { llmTransportCheck } from '@leyyo/llm-testing';
 import { testKit, type TestHttpServer } from '@leyyo/test';
 import { LLM_JINA_CONFIG, LlmJina, LlmJinaConfig } from '@leyyo/llm-jina';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Real runs wait for an account: LLM_JINA_API_KEY (with _EMBEDDING_MODEL, _RERANK_MODEL).
 const env = testTool.envOf('LLM_JINA');
 
 describe.skipIf(env['apiKey'] === undefined)('Jina, real run (waits for an account)', () => {
+  vitestKit.useRealRun({ package: '@leyyo/llm-jina', target: 'Jina AI API v1', kind: 'account' });
   test('[llm-t347] embeds and reranks on Jina (waits for a Jina account: LLM_JINA_API_KEY)', async () => {
     const llm = LlmJina.create('real')
       .configure({

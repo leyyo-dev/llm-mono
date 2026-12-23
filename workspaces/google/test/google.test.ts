@@ -23,6 +23,7 @@ import {
 import { LLM_GOOGLE_CONFIG, LlmGoogle, LlmGoogleConfig } from '@leyyo/llm-google';
 import { genai } from '@leyyo/llm-google/sdk';
 import { gcpCredentials } from '@leyyo/cloud-gcp';
+import { vitestKit } from '@leyyo/test/vitest';
 
 /** The JSON body of a request of the fake provider; `{}` without one. */
 const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
@@ -35,6 +36,11 @@ const model = env['model'] ?? 'gemini-2.5-flash';
 const embeddingModel = env['embeddingModel'] ?? 'gemini-embedding-001';
 
 describe.skipIf(apiKey === undefined)('the shared suite on Google Gemini', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/llm-google',
+    target: 'Google Gemini API',
+    kind: 'account',
+  });
   llmSuite(2, {
     attach: (name) => LlmGoogle.create(name).configure({ model, embeddingModel, apiKey }).attach(),
   });

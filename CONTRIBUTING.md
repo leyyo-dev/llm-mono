@@ -132,6 +132,10 @@ op}`, `llm_tokens_total{connection, model, kind}`, `llm_cost_total{connection, m
   leyyo/docker-compose; `docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile ollama up -d`,
   then its one-time model pulls) with `qwen2.5:1.5b` and
   `all-minilm`; it serves the Ollama driver and, at `/v1`, the OpenAI driver.
+- A suite gated on a provider's keys names what it runs against with `vitestKit.useRealRun(...)`
+  of `@leyyo/test`. A full run with the keys and `LEYYO_REAL_RUNS=1` (`LEYYO_REAL_RUNS=1 npm test`)
+  records it in `docs/real-runs.json`; never record with a filter (`-t`, one file), and never
+  write a line by hand.
 
 ## Before committing
 

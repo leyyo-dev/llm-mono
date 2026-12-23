@@ -5,6 +5,7 @@ import { LlmProviderError, LlmQuotaError, llms, type LlmChunk } from '@leyyo/llm
 import { llmSuite } from '@leyyo/llm-testing';
 import { testKit, type TestHttpServer } from '@leyyo/test';
 import { LlmCohere } from '@leyyo/llm-cohere';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Real runs wait for an account: LLM_COHERE_API_KEY (with _MODEL).
 const env = testTool.envOf('LLM_COHERE');
@@ -12,6 +13,11 @@ const env = testTool.envOf('LLM_COHERE');
 describe.skipIf(env['apiKey'] === undefined)(
   'the shared suite on Cohere, real run (waits for a Cohere account: LLM_COHERE_API_KEY)',
   () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/llm-cohere',
+      target: 'Cohere API v2',
+      kind: 'account',
+    });
     llmSuite(2, {
       attach: (name) =>
         LlmCohere.create(name)

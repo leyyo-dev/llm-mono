@@ -18,6 +18,7 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
 import { LLM_ANTHROPIC_CONFIG, LlmAnthropic, LlmAnthropicConfig } from '@leyyo/llm-anthropic';
 import { anthropic } from '@leyyo/llm-anthropic/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 /** The JSON body of a request of the fake provider; `{}` without one. */
 const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
@@ -27,6 +28,11 @@ const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =
 const env = testTool.envOf('LLM_ANTHROPIC');
 
 describe.skipIf(env['apiKey'] === undefined)('the shared suite on Anthropic', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/llm-anthropic',
+    target: 'Anthropic API',
+    kind: 'account',
+  });
   llmSuite(2, {
     attach: (name) =>
       LlmAnthropic.create(name)

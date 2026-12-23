@@ -20,6 +20,7 @@ import { testMatch, testTool } from '@leyyo/core/testing';
 import { testKit, type TestHttpRequest, type TestHttpServer } from '@leyyo/test';
 import { LLM_OLLAMA_CONFIG, LlmOllama, LlmOllamaConfig } from '@leyyo/llm-ollama';
 import { ollama } from '@leyyo/llm-ollama/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 /** The JSON body of a request of the fake provider; `{}` without one. */
 const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
@@ -33,6 +34,11 @@ const model = env['model'] ?? 'qwen2.5:1.5b';
 const embeddingModel = env['embeddingModel'] ?? 'all-minilm';
 
 describe.skipIf(url === undefined)('the shared suite on Ollama', () => {
+  vitestKit.useRealRun({
+    package: '@leyyo/llm-ollama',
+    target: 'Ollama (ollama/ollama:latest)',
+    kind: 'container',
+  });
   llmSuite(2, {
     attach: (name) =>
       LlmOllama.create(name).configure({ model, embeddingModel, baseUrl: url }).attach(),

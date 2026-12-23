@@ -31,6 +31,7 @@ import {
 import { resetEnv } from '@mistralai/mistralai/lib/env';
 import { LLM_MISTRAL_CONFIG, LlmMistral, LlmMistralConfig } from '@leyyo/llm-mistral';
 import { mistral } from '@leyyo/llm-mistral/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 /** The JSON body of a request of the fake provider; `{}` without one. */
 const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =>
@@ -43,6 +44,7 @@ const model = env['model'] ?? 'mistral-small-latest';
 const embeddingModel = env['embeddingModel'] ?? 'mistral-embed';
 
 describe.skipIf(apiKey === undefined)('the shared suite on Mistral', () => {
+  vitestKit.useRealRun({ package: '@leyyo/llm-mistral', target: 'Mistral API', kind: 'account' });
   llmSuite(2, {
     attach: (name) => LlmMistral.create(name).configure({ model, embeddingModel, apiKey }).attach(),
   });

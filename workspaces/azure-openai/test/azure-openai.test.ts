@@ -12,6 +12,7 @@ import {
 } from '@leyyo/llm-azure-openai';
 import { LlmOpenai } from '@leyyo/llm-openai';
 import { openai } from '@leyyo/llm-openai/sdk';
+import { vitestKit } from '@leyyo/test/vitest';
 
 // Runs against an Azure OpenAI resource when LLM_AZURE_OPENAI_ENDPOINT and _API_KEY are set, with
 // LLM_AZURE_OPENAI_API_VERSION and the deployments in _MODEL and _EMBEDDING_MODEL; skipped
@@ -21,6 +22,12 @@ const env = testTool.envOf('LLM_AZURE_OPENAI');
 describe.skipIf(env['endpoint'] === undefined || env['apiKey'] === undefined)(
   'the shared suite on Azure OpenAI',
   () => {
+    vitestKit.useRealRun({
+      package: '@leyyo/llm-azure-openai',
+      target:
+        env['apiVersion'] === undefined ? 'Azure OpenAI' : `Azure OpenAI API ${env['apiVersion']}`,
+      kind: 'account',
+    });
     llmSuite(2, {
       attach: (name) =>
         LlmAzureOpenai.create(name)
