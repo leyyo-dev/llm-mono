@@ -55,19 +55,32 @@ const bodyOf = (request: TestHttpRequest | undefined): Record<string, unknown> =
 // LLM_OPENAI_BASE_URL is (`http://localhost:41434/v1` of ly-ollama); skipped otherwise.
 const env = testTool.envOf('LLM_OPENAI');
 
+/**
+ * What a run is recorded against: OpenAI itself without a base URL, the catalog's Ollama
+ * (`ly-ollama`: port 41434 on this machine, `ly-ollama:11434` inside the stack) when the base URL
+ * is its address, and any other compatible server by its host alone (no path, query or
+ * credentials).
+ */
+const REAL_RUN = ((): { target: string; kind: 'account' | 'container' | 'server' } => {
+  const baseUrl = env['baseUrl'];
+  if (baseUrl === undefined) {
+    return { target: 'OpenAI API v1', kind: 'account' };
+  }
+  const url = URL.canParse(baseUrl) ? new URL(baseUrl) : undefined;
+  const isLocal = ['localhost', '127.0.0.1', '[::1]'].includes(url?.hostname ?? '');
+  if ((isLocal && url?.port === '41434') || url?.host === 'ly-ollama:11434') {
+    return {
+      target: 'Ollama, OpenAI-compatible API /v1 (ollama/ollama:latest)',
+      kind: 'container',
+    };
+  }
+  return { target: `OpenAI-compatible server (${url?.host ?? 'unknown host'})`, kind: 'server' };
+})();
+
 describe.skipIf(env['apiKey'] === undefined && env['baseUrl'] === undefined)(
   'the shared suite on OpenAI',
   () => {
-    // A base URL is the compatible server (`ly-ollama` at `/v1`); without one it is OpenAI itself.
-    vitestKit.useRealRun(
-      env['baseUrl'] === undefined
-        ? { package: '@leyyo/llm-openai', target: 'OpenAI API v1', kind: 'account' }
-        : {
-            package: '@leyyo/llm-openai',
-            target: 'Ollama, OpenAI-compatible API /v1 (ollama/ollama:latest)',
-            kind: 'container',
-          },
-    );
+    vitestKit.useRealRun({ package: '@leyyo/llm-openai', ...REAL_RUN });
     llmSuite(2, {
       attach: (name) =>
         LlmOpenai.create(name)
