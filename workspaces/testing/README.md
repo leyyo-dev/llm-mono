@@ -58,8 +58,7 @@ need no Vitest (memory drivers and helpers) stay in `@leyyo/llm/testing`.
 
 ## Exports
 
-- `llmSuite`: the behaviour every LLM driver must have; it sends a few short chats, checks loosely about the wording and closes the model at the end.
-- `LlmSuiteLock`: a lock of the machine that test files in different processes share by name, the oldest waiter first; `exclusive` of `LlmSuiteTarget` takes it around every test of the suite, for a server that answers one request at a time (a local model on a CPU), so two files against it take turns and a test never waits behind another file's request. `timeoutMs` of the target is the limit of its tests when it is measured slow (120 s without it).
+- `llmSuite`: the behaviour every LLM driver must have; it sends a few short chats, checks loosely about the wording and closes the model at the end. Every test has 120 s. Against a local Ollama on a CPU, give it a model held below the processors of the machine (the leyyo catalog's `leyyo-test`: `qwen2.5:1.5b` with `PARAMETER num_thread 8`); with every processor (16 threads on the Docker machine) a token takes about 1.4 s and a tool round trip more than a minute.
 - `llmTransportCheck`: inside a test, checks that a driver reports its address to the transport policy of `@leyyo/core` (common-1660): plain `http://` off loopback refused at attach in `production`, accepted with `insecure: { reason }` and listed, loopback and `https://` untouched.
 
 Types:

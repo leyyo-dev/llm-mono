@@ -137,16 +137,16 @@ op}`, `llm_tokens_total{connection, model, kind}`, `llm_cost_total{connection, m
   | `LLM_JINA_API_KEY`; `_EMBEDDING_MODEL`, `_RERANK_MODEL`                                      | Jina AI (no account yet)                                                    |
 - A local run: the container `ly-ollama` of the leyyo catalog (`test-containers/README.md` of
   leyyo/docker-compose; `docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile ollama up -d`,
-  then its one-time model pulls) with `qwen2.5:1.5b` and
+  then its one-time model pulls and `ollama create`) with `leyyo-test` and
   `all-minilm`; it serves the Ollama driver and, at `/v1`, the OpenAI driver.
-- A suite against a server that answers one request at a time (the catalog's Ollama on a CPU: one
-  slot) sets `exclusive` of `llmSuite` to the address of the server (`localhost:41434`), in every
-  file that runs against it: the Ollama file and the OpenAI file at `/v1` take turns test by test
-  through `LlmSuiteLock`, a lock in the temporary folder of the system, so a test is never timed
-  on another file's request (the agent's decision, llm-369, 2026-12-23; `docs/design.md`). The
-  wait for the lock is the `beforeEach`'s, not the test's. The 120 s of a test is the suite's for
-  every target; only a target measured slow sets its own `timeoutMs`, with the measurement next to
-  it (the two files of the catalog's CPU Ollama: 300 s), never a raise of the suite's limit.
+- The live Ollama tests expect the catalog's test model `leyyo-test` (`LLM_OLLAMA_MODEL` and
+  `LLM_OPENAI_MODEL`; the default of the Ollama file): `qwen2.5:1.5b` with
+  `PARAMETER num_thread 8`. Never point them at the base model on the catalog's container: Ollama
+  gives a model every processor of the Docker machine (16 threads), llama.cpp stalls at that count
+  and generates at about 1.4 s a token, so a tool round trip takes 60 to 70 s instead of half a
+  second (llm-369, llm-376, 2026-12-23; `docs/design.md`). `/v1` runs the model with the same 8
+  threads. With it the Ollama file and the OpenAI file at `/v1` run side by side on the suite's
+  120 s like every other target: no lock between them and no limit of their own.
 - A suite gated on a provider's keys names what it runs against with `vitestKit.useRealRun(...)`
   of `@leyyo/test`. A full run with the keys and `LEYYO_REAL_RUNS=1` (`LEYYO_REAL_RUNS=1 npm test`)
   records it in `docs/real-runs.json`; never record with a filter (`-t`, one file), and never

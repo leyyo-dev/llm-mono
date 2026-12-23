@@ -307,13 +307,13 @@ after the start. The shared suite runs on it.
 
 ## 8. Tests
 
-`@leyyo/llm-testing` exports `llmSuite(file, { attach, unknownModel?, gaps?, exclusive?, timeoutMs? })`: ping, a chat, a
+`@leyyo/llm-testing` exports `llmSuite(file, { attach, unknownModel?, gaps? })`: ping, a chat, a
 cut answer, a stream, a tool call, the tool loop, structured output, embeddings, an unknown model,
 a cancelled call, a closed model, a zod tool in `run` and zod structured output. Every driver runs it when its own keys are set (`dsr.7.1`;
 `testTool.envOf('LLM_OPENAI')` of `@leyyo/core/testing`), skipped otherwise, and has offline tests
-on a fake HTTP server of its API (`testKit.httpServer` of `@leyyo/test`). `exclusive` names a
-server that answers one request at a time; the suites that name the same one take turns, test by
-test (`LlmSuiteLock`, decision of 2026-12-23, llm-369).
+on a fake HTTP server of its API (`testKit.httpServer` of `@leyyo/test`). Every test of the suite
+has 120 s, for every target. The live Ollama tests (the Ollama file, and the OpenAI file at `/v1`)
+run on the catalog's test model `leyyo-test`, 8 threads (llm-376, 2026-12-23).
 
 ## 9. Decisions
 
@@ -430,3 +430,26 @@ test (`LlmSuiteLock`, decision of 2026-12-23, llm-369).
     catalog's Ollama only; `TIMEOUT_MS` of the suite stays 120 s for every other target. It can go
     again once the catalog's model runs on 8 threads (a round trip under a second, measured
     above).
+  - Taken back on the same day by llm-376, below: `exclusive`, `LlmSuiteLock` and `timeoutMs` are
+    gone.
+- **The live Ollama tests run on `leyyo-test`; the lock and the 300 s are gone** (llm-376,
+  2026-12-23; the removal decided by the agent, not yet by the user). The catalog got the test
+  model `leyyo-test`: `qwen2.5:1.5b` with `PARAMETER num_thread 8` (leyyo/docker-compose,
+  `LLM_OLLAMA_MODEL` and `LLM_OPENAI_MODEL` of its Env block). It is the model the two live files
+  expect, and the default of the Ollama file; the base model on that container takes the 16
+  processors of the Docker machine and generates at about 1.4 s a token.
+  - Measured, one tool round trip alone (two requests, 166 and 210 prompt tokens, 20 and 18
+    generated, model loaded): `qwen2.5:1.5b` 72.7 s (40.8 s and 31.9 s, `n_threads = 16` in the
+    server's log); `leyyo-test` through `/api/chat` 0.52 to 0.54 s, through `/v1/chat/completions`
+    0.54 s. The first request after a load adds 1.6 to 3.3 s.
+  - `/v1` honours the thread count: the OpenAI-compatible API has no field for it, but the
+    parameter is the model's, and a model loaded by a `/v1` request alone (unloaded before) logs
+    `n_threads = 8` and answers as fast.
+  - Both live files at the same time, no lock, 5 runs at a 1-minute load of 22 to 35: all passed
+    (29 and 42 tests), 13 to 14 s of wall time a run, the 13 suite tests of a file 10.5 to 12.1 s
+    together, the slowest test 5.3 s (a tool round trip that queued behind the other file's
+    requests), against the 120 s of a test.
+  - So `timeoutMs` and `exclusive` left the two files, and since nothing else used them they left
+    `LlmSuiteTarget` too, with `LlmSuiteLock` and its tests (llm-t370 to llm-t373; the ids are not
+    reused). leyyo is unpublished: removed, not deprecated. A server that does need turns gets
+    them back from git history.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.26 (2026-12-23)
+
+the Ollama live suites run on the catalog's 8-thread model; the suite lock and the 300 s limit are gone (llm-376)
+
 ## 2.0.25 (2026-12-23)
 
 embedded broker: no delivery before the CONNACK, a QoS 2 publish repaired, a pod takes messages only when its three Redis connections are ready; the Ollama live suites take turns (mqtt-358, llm-369)
