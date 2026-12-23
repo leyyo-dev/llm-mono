@@ -1,0 +1,20 @@
+{
+  "runs": [
+    {
+      "package": "@leyyo/llm-openai",
+      "target": "Ollama, OpenAI-compatible API /v1 (ollama/ollama:latest)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 13
+    },
+    {
+      "package": "@leyyo/llm-ollama",
+      "target": "Ollama (ollama/ollama:latest)",
+      "kind": "container",
+      "date": "2026-12-23",
+      "result": "pass",
+      "tests": 13
+    }
+  ]
+}
