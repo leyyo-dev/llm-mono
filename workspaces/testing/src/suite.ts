@@ -1,4 +1,12 @@
-import { afterAll, beforeAll, describe, test as vitestTest, type TestContext } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  test as vitestTest,
+  type TestContext,
+} from 'vitest';
 import { strict as assert } from 'node:assert';
 import { testMatch } from '@leyyo/core/testing';
 import { z } from '@leyyo/rule-zod';
@@ -11,6 +19,7 @@ import {
   type LlmTool,
   type LlmToolHandler,
 } from '@leyyo/llm';
+import { LlmSuiteLock } from './suite-lock.ts';
 
 /** What the suite runs on. */
 export interface LlmSuiteTarget {
@@ -26,10 +35,33 @@ export interface LlmSuiteTarget {
    * reason. They are skipped.
    */
   readonly gaps?: Readonly<Record<string, string>>;
+  /**
+   * The name of a server that answers one request at a time (a local model on a CPU: Ollama
+   * with one slot), the same in every test file that runs the suite against it: the address of
+   * the server. The tests of such suites never run at the same moment, in whatever process:
+   * each takes the lock of the name (`LlmSuiteLock`) before it starts and gives it back after,
+   * so the time of a test is the time of its own requests. Without it the requests of two files
+   * queue in the server, and every test pays for the other file's too. Leave it out for a
+   * provider that answers requests side by side.
+   */
+  readonly exclusive?: string;
+  /**
+   * How long a test of this target may take, in milliseconds; 120000 without it. Only for a
+   * target that is measured slow (a local model on a CPU), with the measurement written down
+   * where it is set; the other targets keep the default.
+   */
+  readonly timeoutMs?: number;
 }
 
 /** How long a test may take; remote models answer slowly. */
 const TIMEOUT_MS = 120_000;
+
+/**
+ * How often the limit of a test a test waits for the lock of an `exclusive` target, in its
+ * `beforeEach`: a test of another file at its limit, with its hooks. It is no part of the time
+ * of the test.
+ */
+const LOCK_WAIT_TESTS = 2;
 
 const WEATHER: LlmTool = {
   name: 'get_weather',
@@ -51,20 +83,28 @@ const ASK_WEATHER = 'What is the weather in Paris now? Use the get_weather tool.
  */
 export function llmSuite(_file: number, target: LlmSuiteTarget): void {
   const suffix = `${String(process.pid)}-${String(Date.now())}`;
+  const timeoutMs = target.timeoutMs ?? TIMEOUT_MS;
   let llm: LlmBase;
 
   /** `it` with the timeout of a remote model, skipped for a gap of the target. */
   const test =
     (id: string) =>
     (title: string, run: (context: TestContext) => Promise<void>): void => {
-      (target.gaps?.[id] === undefined ? vitestTest : vitestTest.skip)(title, run, TIMEOUT_MS);
+      (target.gaps?.[id] === undefined ? vitestTest : vitestTest.skip)(title, run, timeoutMs);
     };
+
+  if (target.exclusive !== undefined) {
+    const lock = new LlmSuiteLock(target.exclusive);
+    // The wait is the hook's, not the test's: at most one test of another file runs meanwhile.
+    beforeEach(({ signal }) => lock.acquire(signal), LOCK_WAIT_TESTS * timeoutMs);
+    afterEach(() => lock.release());
+  }
 
   describe(`chats`, () => {
     beforeAll(async () => {
       llm = target.attach(`suite-${suffix}`);
       await llm.connect();
-    }, TIMEOUT_MS);
+    }, timeoutMs);
 
     afterAll(async () => {
       await llm.close();
@@ -226,7 +266,7 @@ export function llmSuite(_file: number, target: LlmSuiteTarget): void {
     beforeAll(async () => {
       zodded = target.attach(`zod-${suffix}`);
       await zodded.connect();
-    }, TIMEOUT_MS);
+    }, timeoutMs);
 
     afterAll(async () => {
       await zodded.close();

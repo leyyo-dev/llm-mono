@@ -60,7 +60,12 @@ const env = testTool.envOf('LLM_OPENAI');
  * is its address, and any other compatible server by its host alone (no path, query or
  * credentials).
  */
-const REAL_RUN = ((): { target: string; kind: 'account' | 'container' | 'server' } => {
+const REAL_RUN = ((): {
+  target: string;
+  kind: 'account' | 'container' | 'server';
+  /** The address of a server with one model slot, which the Ollama suite runs against too. */
+  exclusive?: string;
+} => {
   const baseUrl = env['baseUrl'];
   if (baseUrl === undefined) {
     return { target: 'OpenAI API v1', kind: 'account' };
@@ -71,6 +76,7 @@ const REAL_RUN = ((): { target: string; kind: 'account' | 'container' | 'server'
     return {
       target: 'Ollama, OpenAI-compatible API /v1 (ollama/ollama:latest)',
       kind: 'container',
+      exclusive: url.host,
     };
   }
   return { target: `OpenAI-compatible server (${url?.host ?? 'unknown host'})`, kind: 'server' };
@@ -79,8 +85,17 @@ const REAL_RUN = ((): { target: string; kind: 'account' | 'container' | 'server'
 describe.skipIf(env['apiKey'] === undefined && env['baseUrl'] === undefined)(
   'the shared suite on OpenAI',
   () => {
-    vitestKit.useRealRun({ package: '@leyyo/llm-openai', ...REAL_RUN });
+    vitestKit.useRealRun({
+      package: '@leyyo/llm-openai',
+      target: REAL_RUN.target,
+      kind: REAL_RUN.kind,
+    });
     llmSuite(2, {
+      // The catalog's Ollama on a CPU: one slot, about 30 s a request on a calm machine and seen at
+      // 100 s next to other work (llm-369, `docs/design.md`). Every other server keeps the default.
+      ...(REAL_RUN.exclusive === undefined
+        ? {}
+        : { exclusive: REAL_RUN.exclusive, timeoutMs: 300_000 }),
       attach: (name) =>
         LlmOpenai.create(name)
           .configure({

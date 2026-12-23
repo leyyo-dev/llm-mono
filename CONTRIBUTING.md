@@ -139,6 +139,14 @@ op}`, `llm_tokens_total{connection, model, kind}`, `llm_cost_total{connection, m
   leyyo/docker-compose; `docker compose -f ~/projects/leyyo/docker-compose/test-containers/compose.yaml --profile ollama up -d`,
   then its one-time model pulls) with `qwen2.5:1.5b` and
   `all-minilm`; it serves the Ollama driver and, at `/v1`, the OpenAI driver.
+- A suite against a server that answers one request at a time (the catalog's Ollama on a CPU: one
+  slot) sets `exclusive` of `llmSuite` to the address of the server (`localhost:41434`), in every
+  file that runs against it: the Ollama file and the OpenAI file at `/v1` take turns test by test
+  through `LlmSuiteLock`, a lock in the temporary folder of the system, so a test is never timed
+  on another file's request (the agent's decision, llm-369, 2026-12-23; `docs/design.md`). The
+  wait for the lock is the `beforeEach`'s, not the test's. The 120 s of a test is the suite's for
+  every target; only a target measured slow sets its own `timeoutMs`, with the measurement next to
+  it (the two files of the catalog's CPU Ollama: 300 s), never a raise of the suite's limit.
 - A suite gated on a provider's keys names what it runs against with `vitestKit.useRealRun(...)`
   of `@leyyo/test`. A full run with the keys and `LEYYO_REAL_RUNS=1` (`LEYYO_REAL_RUNS=1 npm test`)
   records it in `docs/real-runs.json`; never record with a filter (`-t`, one file), and never

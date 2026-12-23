@@ -3,4 +3,5 @@
 import './guard.ts';
 
 export { llmSuite, type LlmSuiteTarget } from './suite.ts';
+export { LlmSuiteLock } from './suite-lock.ts';
 export { llmTransportCheck, type LlmTransportCase } from './transport.ts';

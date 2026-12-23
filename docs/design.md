@@ -307,11 +307,13 @@ after the start. The shared suite runs on it.
 
 ## 8. Tests
 
-`@leyyo/llm-testing` exports `llmSuite(file, { attach, unknownModel?, gaps? })`: ping, a chat, a
+`@leyyo/llm-testing` exports `llmSuite(file, { attach, unknownModel?, gaps?, exclusive?, timeoutMs? })`: ping, a chat, a
 cut answer, a stream, a tool call, the tool loop, structured output, embeddings, an unknown model,
 a cancelled call, a closed model, a zod tool in `run` and zod structured output. Every driver runs it when its own keys are set (`dsr.7.1`;
 `testTool.envOf('LLM_OPENAI')` of `@leyyo/core/testing`), skipped otherwise, and has offline tests
-on a fake HTTP server of its API (`testKit.httpServer` of `@leyyo/test`).
+on a fake HTTP server of its API (`testKit.httpServer` of `@leyyo/test`). `exclusive` names a
+server that answers one request at a time; the suites that name the same one take turns, test by
+test (`LlmSuiteLock`, decision of 2026-12-23, llm-369).
 
 ## 9. Decisions
 
@@ -392,3 +394,39 @@ on a fake HTTP server of its API (`testKit.httpServer` of `@leyyo/test`).
   `vi.stubEnv` stays only for a variable the provider's own library might read, in the tests that
   prove the client does not read it. No driver changed: none reads `process.env`. CONTRIBUTING
   ("Tests") has the rule.
+- **Two live suites on one CPU model take turns** (llm-369, 2026-12-23; decided by the agent, not
+  yet by the user). The tool round trips (llm-t80, llm-t86) took 116 to 117 s of the suite's
+  120 s against `ly-ollama` (`qwen2.5:1.5b`, CPU). Measured on the server's own numbers, one
+  round trip alone (two requests, model loaded, 1-minute load 13 to 48): 166 and 211 prompt
+  tokens read in 1.5 to 1.7 s each, 20 and 18 tokens generated in 27 to 30 s and 23 to 25 s, so
+  56 to 64 s; the load of the model (4.4 to 5.6 s, kept for 5 minutes) is paid once, by an earlier
+  test. Where the time goes:
+  - Generation runs at 1.3 to 1.5 s a token while reading the prompt runs at 100 tokens a second.
+    Ollama gives a model as many threads as the container has processors (16, every processor of
+    the Docker machine), and llama.cpp stalls at that count as soon as anything else runs. The
+    same round trip with `options.num_thread` in the request: 8 or 12 threads 0.5 s and 0.3 s, 14
+    threads 1.2 s and 0.6 s, 16 threads 35 s and 22 s. That is a setting of the server's model,
+    not of a test: the catalog's model needs `PARAMETER num_thread 8` (a model made from
+    `qwen2.5:1.5b` once, named in the `LLM_OLLAMA_MODEL` and `LLM_OPENAI_MODEL` of its Env block);
+    the OpenAI-compatible API has no field for it, and the test container is not ours to change
+    from a test. A change for leyyo/docker-compose, reported; not done here.
+  - The server has one slot (`n_slots = 1`), and the Ollama file and the OpenAI file (at `/v1` of
+    the same server) run at once, so every request waited behind one of the other file: 4 requests
+    of about 29 s in each tool test, the 116 s seen.
+  - Not the tokens asked for: the two answers are 20 and 18 tokens. A system prompt asking for one
+    short sentence changed nothing (18 tokens), a reworded question gave 12; the tool definition
+    costs 1.6 s of prompt. No prompt was changed, and no warm-up added.
+  - What changed: `exclusive` of `LlmSuiteTarget` (the address of the server) and `LlmSuiteLock`: a
+    folder in the temporary folder of the system with the lock and a ticket per waiter, the oldest
+    first, taken in a `beforeEach` (its own limit, twice the test's, since it waits for one test of
+    the other file) and given back in an `afterEach`; a lock or ticket of a process that is gone is
+    ignored. Only the Ollama file and the OpenAI file when its base URL is the catalog's Ollama set
+    it; every other provider runs as before, with the same 120 s.
+  - The lock was not enough on a shared machine. With it a tool test is its own two requests,
+    about 60 s on a calm machine; a recording run that began at a 1-minute load of 8 met other
+    work (load 190), its requests took 46 to 70 s, and llm-t86 of the OpenAI file passed 120 s
+    (two requests of 70 s and 50 s); one request was seen at 100 s. So the last step was taken
+    too: `timeoutMs` of `LlmSuiteTarget`, a limit per target, set to 300 s by the two files of the
+    catalog's Ollama only; `TIMEOUT_MS` of the suite stays 120 s for every other target. It can go
+    again once the catalog's model runs on 8 threads (a round trip under a second, measured
+    above).

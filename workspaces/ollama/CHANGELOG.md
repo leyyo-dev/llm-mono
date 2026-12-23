@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.23 (2026-12-23)
+
+embedded broker: no delivery before the CONNACK, a QoS 2 publish repaired, a pod takes messages only when its three Redis connections are ready; the Ollama live suites take turns (mqtt-358, llm-369)
+
 ## 2.0.22 (2026-12-23)
 
 tests: config tests take only their own keys; the Exceptionless suite reads its key from the server; a stopped mirror still lets lifecycle events out (llm-363, error-68, entity-1021)

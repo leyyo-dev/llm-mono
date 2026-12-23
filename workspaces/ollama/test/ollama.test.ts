@@ -33,6 +33,13 @@ const url = env['baseUrl'];
 const model = env['model'] ?? 'qwen2.5:1.5b';
 const embeddingModel = env['embeddingModel'] ?? 'all-minilm';
 
+/**
+ * The limit of a test against a model on a CPU (llm-369, `docs/design.md`): a request of the
+ * catalog's `qwen2.5:1.5b` takes about 30 s on a calm machine and was seen at 100 s next to other
+ * work, and a tool round trip is two requests.
+ */
+const CPU_MODEL_TIMEOUT_MS = 300_000;
+
 describe.skipIf(url === undefined)('the shared suite on Ollama', () => {
   vitestKit.useRealRun({
     package: '@leyyo/llm-ollama',
@@ -42,6 +49,9 @@ describe.skipIf(url === undefined)('the shared suite on Ollama', () => {
   llmSuite(2, {
     attach: (name) =>
       LlmOllama.create(name).configure({ model, embeddingModel, baseUrl: url }).attach(),
+    // One model slot on a CPU: the OpenAI suite at /v1 of the same server takes turns with this one.
+    ...(url !== undefined && URL.canParse(url) ? { exclusive: new URL(url).host } : {}),
+    timeoutMs: CPU_MODEL_TIMEOUT_MS,
   });
 });
 
