@@ -296,6 +296,26 @@ Labels never hold a prompt, an answer or a tool argument (`inf.4.3`). After a co
 and closed, the hooks of `llms.hook(...)` are told (`opened`, `closed`; `docs/hooks.md` of
 leyyo/common-mono), the API keys as digests.
 
+A connection attached after `LlmHost.connect` ran (2026-12-23, record-39 of leyyo/common-mono;
+decided by proposal, by the session that works the todo, not by the user yet; the same design as
+`CacheHost` of cache-mono and `SearchHost` of search-mono): the host takes in what is attached late,
+instead of the application declaring `before: [LlmHost]` on its hook (which works, and stays
+allowed). Before, such a connection was never registered with `connections`, had no health check,
+was never opened when eager, and its first call failed. The pool tells the host of every attach
+through its own watch, `llms.$leyyo.watch` (`createAttachWatch` of `@leyyo/core` 2.0.269, the floor
+of the base since; the host watches from the moment it took its list until its shutdown hook). The
+host registers it with `connections` in the attach itself, so its first call opens it whichever hook
+uses it first, and gives it its health check; reading its config and `connections.start` (the open
+of an eager one) run in the background. `LlmHost.connectLate`, a hook of `ready` and of `verify`
+(after every ready hook), waits for them and throws the first failure, so a wrong config or an eager
+required one that cannot open fails the start with its own error. After `verify` nothing waits: the
+failure is logged as an error (`an llm connection attached after the start failed`) and the call
+fails with it; the next one tries again. The shutdown hook closes everything attached, late ones
+included, and ends the watch: one attached after it is not opened (llm-t377 … llm-t379). Not
+covered: a host that is itself first loaded inside a hook (a plain `import()` with no static import
+of `@leyyo/llm` anywhere) has no bootstrap hook in that start, so nothing watches. Known limit, kept
+on purpose: a connection attached while the application runs gets no decorated classes.
+
 ## 7. Memory implementation
 
 `LlmMemory` (`prv.6.8`, `dsr.6.1`; in `/testing` by `prv.6.11`) has no config: `.configure(...)` takes only options. It answers in the process: the replies pushed to `native.replies` first,

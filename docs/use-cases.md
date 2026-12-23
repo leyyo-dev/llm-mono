@@ -378,12 +378,15 @@ import { openai } from '@leyyo/llm-openai/sdk';
 
 - Pods that never call a model load no model library.
 - A config mistake still stops the start; only the provider's answer waits for the first call.
+- A connection attached later than the start of `LlmHost` (inside a bootstrap or a ready hook of the
+  application, or while it runs) joins the same way, nothing to declare: its config is checked, its
+  first call opens it, an eager one opens at once, and it closes at shutdown (2026-12-23).
 - Operations open every connection at start with one key, without a code change.
 - The memory model of the tests (`LlmMemory`) opens at start, as it loads nothing: a test pushes
   its replies to `native.replies` right after the start. `eager: false` or `LLM_EAGER=false`
   leaves it for its first call, to test the lazy path.
 
-**llm-u285** llm-t277, llm-t278, llm-t279, llm-t280, llm-t281, llm-t282, llm-t283, llm-t284, llm-t286
+**llm-u285** llm-t277, llm-t278, llm-t279, llm-t280, llm-t281, llm-t282, llm-t283, llm-t284, llm-t286, llm-t377, llm-t378, llm-t379
 
 - `connectionScope` (`process`, `request`) is in the options already, so a driver that opens a
   client per request on an edge runtime comes later without changing the API; the open on the

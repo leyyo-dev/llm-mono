@@ -167,6 +167,15 @@ Concurrent first calls share one open. The start still reads the config of every
 opened or not: a config that does not load stops it. A first open that fails gives the call the
 error of the open, and the next call opens again.
 
+A connection may be attached later than that: inside a bootstrap or a ready hook of the application
+(a driver chosen by the config, loaded with `await import(...)`), or while the application runs.
+`LlmHost` takes it in as it is attached, nothing to declare: its first call opens it, it has its
+health check and closes at shutdown. During the start its config is checked and an eager one opened
+before the application runs, so a wrong key or an unreachable server still stops the start (the
+`ready` or `verify` hook `LlmHost.connectLate`); while the application runs such a failure is logged
+as an error and the call fails (llm-t377 … llm-t379). `@OnBootstrap({ before: [LlmHost] })` is not
+needed for it (it works too).
+
 `LlmMemory` of `@leyyo/llm/testing` opens at start by default: it loads nothing and opens nothing
 real, so a test reads its `native` right after the start. `.configure({ eager: false })` leaves it
 for its first call, and `LLM_EAGER=false` still wins over both. A driver sets this in
