@@ -12,9 +12,12 @@ import {
   type AgentCard,
   type AgentProvider,
   type AgentSkill,
+  type ListTasksRequest,
+  type ListTasksResponse,
   type Message,
   type SecurityRequirement,
   type SecurityScheme,
+  type Task,
 } from '@a2a-js/sdk';
 import {
   AgentEvent,
@@ -27,8 +30,9 @@ import {
   type ExecutionEventBus,
   type RequestContext,
   type TaskStore,
+  type User,
 } from '@a2a-js/sdk/server';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { a2aParts, JSON_MEDIA_TYPE } from './parts.ts';
 
 /** Options of an `A2aAgentServer`. */
@@ -55,8 +59,20 @@ export interface A2aAgentServerOptions {
   readonly container?: Container;
   /** The application-wide middleware; the global `pipeline` of `@leyyo/core` by default. */
   readonly pipeline?: PipelineSettings;
-  /** Where the tasks are kept; in memory by default (one process). */
+  /**
+   * Where the tasks are kept; in memory by default (one process). It keeps the tasks of one owner
+   * (`context.user.userName`, see `ownerOf`) apart from another's.
+   */
   readonly taskStore?: TaskStore;
+  /**
+   * Who a request comes from (the subject of its verified token, a tenant): a caller lists, reads,
+   * follows and cancels the tasks of its own owner only. By default the owner is the credential
+   * itself (a digest of the `Authorization` header), so a renewed token is a new owner; give a
+   * function that answers the subject to keep the tasks over a renewal. It must verify what it
+   * reads: an unverified claim or header is an owner anyone can take. `undefined` is a caller
+   * without an owner: its tasks are reached by their id only, never listed.
+   */
+  readonly ownerOf?: (caller: CallRequest) => string | undefined | Promise<string | undefined>;
 }
 
 /** The key of the caller in the state of a call context of the SDK. */
@@ -64,6 +80,43 @@ const CALLER_KEY = 'leyyo.llm.a2a.caller';
 
 /** The caller of a call without one. */
 const NO_CALLER: CallRequest = { headers: {}, query: {} };
+
+/** The caller of a request as the SDK knows it: the owner its tasks are kept under. */
+class Owner implements User {
+  readonly isAuthenticated = true;
+
+  constructor(readonly userName: string) {}
+}
+
+/** The owner of the callers that have none; no digest and, by its space, no usual subject. */
+const NO_OWNER: User = { isAuthenticated: false, userName: 'no owner' };
+
+/**
+ * The task store of the agent, asked for no list by a caller without an owner: such callers share
+ * one place, where the id of a task (random, told to its sender only) is what opens it.
+ */
+class OwnedTaskStore implements TaskStore {
+  constructor(private readonly _store: TaskStore) {}
+
+  save(task: Task, context: ServerCallContext): Promise<void> {
+    return this._store.save(task, context);
+  }
+
+  load(taskId: string, context: ServerCallContext): Promise<Task | undefined> {
+    return this._store.load(taskId, context);
+  }
+
+  list(params: ListTasksRequest, context: ServerCallContext): Promise<ListTasksResponse> {
+    return context.user?.isAuthenticated === true
+      ? this._store.list(params, context)
+      : Promise.resolve({
+          tasks: [],
+          nextPageToken: '',
+          pageSize: params.pageSize ?? 0,
+          totalSize: 0,
+        });
+  }
+}
 
 /** A task that runs: what cancels it and the context it belongs to. */
 interface Running {
@@ -83,6 +136,7 @@ interface Running {
  * the input checks, the interceptors and the output pipeline. It completes with the result as a
  * data artifact; a refusal (4xx) rejects it and any other error fails it, with the error answer
  * of the core as a data part of the status message. `CancelTask` aborts the handler's signal.
+ * A task belongs to its sender (`ownerOf`): to any other caller it does not exist.
  * @see A2A 1.0
  */
 export class A2aAgentServer {
@@ -143,7 +197,19 @@ export class A2aAgentServer {
   /** Answers a JSON-RPC call: one JSON answer, or a stream of events. */
   private async _answer(body: unknown, caller: CallRequest, version?: string): Promise<Response> {
     const id = (body as { id?: unknown } | null)?.id ?? null;
+    let user: User;
+    try {
+      const owner = await this._ownerOf(caller);
+      user = owner === undefined || owner === '' ? NO_OWNER : new Owner(owner);
+    } catch (e) {
+      return Response.json({
+        jsonrpc: '2.0',
+        id,
+        error: JsonRpcTransportHandler.mapToJSONRPCError(e),
+      });
+    }
     const context = new ServerCallContext({
+      user,
       ...(version === undefined ? {} : { requestedVersion: version }),
       state: new Map<string, unknown>([
         ['headers', caller.headers],
@@ -182,6 +248,17 @@ export class A2aAgentServer {
     return new Response(stream, { headers: SSE_HEADERS });
   }
 
+  /** The owner of a caller's tasks: what `ownerOf` answers, else a digest of its credential. */
+  private _ownerOf(caller: CallRequest): string | undefined | Promise<string | undefined> {
+    if (this._options.ownerOf !== undefined) {
+      return this._options.ownerOf(caller);
+    }
+    const credential = caller.headers['authorization'];
+    return typeof credential !== 'string' || credential === ''
+      ? undefined
+      : `credential:${createHash('sha256').update(credential).digest('hex')}`;
+  }
+
   /** The JSON-RPC handler of the SDK, made once. */
   private _transportOf(): JsonRpcTransportHandler {
     if (this._transport === undefined) {
@@ -191,7 +268,7 @@ export class A2aAgentServer {
       };
       const handler = new DefaultRequestHandler(
         this.card,
-        this._options.taskStore ?? new InMemoryTaskStore(),
+        new OwnedTaskStore(this._options.taskStore ?? new InMemoryTaskStore()),
         executor,
       );
       this._transport = new JsonRpcTransportHandler(handler);

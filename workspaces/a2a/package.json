@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-a2a",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Handlers of a Leyyo service as the skills of an A2A agent (Agent2Agent protocol), and a client to call other agents",
   "keywords": [
     "leyyo",

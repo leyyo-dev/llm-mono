@@ -23,7 +23,13 @@ import {
   JsonRpcTransportFactory,
   type Client,
 } from '@a2a-js/sdk/client';
-import { A2aAgentServer, A2aCallError, A2aRemoteAgent, A2aTaskError } from '@leyyo/llm-a2a';
+import {
+  A2aAgentServer,
+  A2aCallError,
+  A2aRemoteAgent,
+  A2aTaskError,
+  type A2aAgentServerOptions,
+} from '@leyyo/llm-a2a';
 
 beforeEach(() => {
   TestSecurityProvider.create().attach();
@@ -104,7 +110,7 @@ class QuoteTools {
 const URL_OF_AGENT = 'http://localhost/a2a';
 
 /** An agent of the quote tools on its own container. */
-function agentOf(): A2aAgentServer {
+function agentOf(options: Pick<A2aAgentServerOptions, 'ownerOf'> = {}): A2aAgentServer {
   return new A2aAgentServer({
     name: 'quotes',
     description: 'Quotes of orders',
@@ -114,6 +120,7 @@ function agentOf(): A2aAgentServer {
     hosts: [QuoteTools],
     container: new Container({ classes: [QuoteTools] }),
     pipeline: new PipelineSettings(),
+    ...options,
   });
 }
 
@@ -277,6 +284,103 @@ describe('A2aAgentServer', () => {
     testMatch.same(seen, ['slow 9', 'aborted']);
     const stored = await client.getTask({ tenant: '', id: taskId, historyLength: undefined });
     assert.equal(stored.status?.state, TaskState.TASK_STATE_CANCELED);
+  });
+
+  /** Calls a method of the agent as JSON-RPC, with the headers of a caller. */
+  async function rpc(
+    agent: A2aAgentServer,
+    method: string,
+    params: object,
+    headers: Record<string, string> = {},
+  ): Promise<{ result?: Record<string, unknown>; error?: { message: string } }> {
+    const response = await agent.handle(
+      new Request(URL_OF_AGENT, {
+        method: 'POST',
+        headers: { 'a2a-version': '1.0', ...headers },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      }),
+    );
+    return (await response.json()) as never;
+  }
+
+  /** Sends an order to `quotes.get`; answers the id of the task. */
+  async function sent(agent: A2aAgentServer, headers?: Record<string, string>): Promise<string> {
+    const { result, error } = await rpc(
+      agent,
+      'SendMessage',
+      {
+        message: {
+          messageId: 'm1',
+          role: 'ROLE_USER',
+          parts: [{ data: { orderId: 7 } }],
+          metadata: { skill: 'quotes.get' },
+        },
+      },
+      headers,
+    );
+    const id = (result?.['task'] as { id?: string } | undefined)?.id;
+    assert.ok(id !== undefined, JSON.stringify(error));
+    return id;
+  }
+
+  /** The ids `ListTasks` answers a caller. */
+  async function listed(
+    agent: A2aAgentServer,
+    headers?: Record<string, string>,
+  ): Promise<string[]> {
+    const { result, error } = await rpc(agent, 'ListTasks', {}, headers);
+    assert.equal(error, undefined);
+    return ((result?.['tasks'] ?? []) as { id: string }[]).map((t) => t.id);
+  }
+
+  test('[llm-t380] a task belongs to its sender: another caller neither lists, reads, follows nor cancels it', async () => {
+    const agent = agentOf();
+    const ada = { authorization: 'Bearer ada' };
+    const id = await sent(agent, ada);
+    assert.deepEqual(await listed(agent, ada), [id]);
+    assert.equal((await rpc(agent, 'GetTask', { id }, ada)).error, undefined);
+    for (const other of [{ authorization: 'Bearer bob' }, {}]) {
+      assert.deepEqual(await listed(agent, other), []);
+      for (const method of ['GetTask', 'CancelTask']) {
+        assert.match((await rpc(agent, method, { id }, other)).error?.message ?? '', /not found/i);
+      }
+      const followed = await agent.handle(
+        new Request(URL_OF_AGENT, {
+          method: 'POST',
+          headers: { 'a2a-version': '1.0', ...other },
+          body: JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'SubscribeToTask',
+            params: { id },
+          }),
+        }),
+      );
+      assert.match(await followed.text(), /not found/i);
+    }
+  });
+
+  test('[llm-t381] a caller without a credential reaches its task by the id, and is never given a list', async () => {
+    const agent = agentOf();
+    const id = await sent(agent);
+    assert.equal((await rpc(agent, 'GetTask', { id })).error, undefined);
+    assert.deepEqual(await listed(agent), []);
+  });
+
+  test('[llm-t382] ownerOf keeps the tasks over a renewed token; one that refuses the caller fails the call', async () => {
+    const agent = agentOf({
+      ownerOf: (caller) => {
+        const token = String(caller.headers['authorization']);
+        return token.includes('bad')
+          ? Promise.reject(new Error('refused'))
+          : Promise.resolve(token.split(' ')[1]?.split('-')[0]);
+      },
+    });
+    const id = await sent(agent, { authorization: 'Bearer ada-1' });
+    assert.deepEqual(await listed(agent, { authorization: 'Bearer ada-2' }), [id]);
+    assert.deepEqual(await listed(agent, { authorization: 'Bearer bob-1' }), []);
+    const refused = await rpc(agent, 'ListTasks', {}, { authorization: 'Bearer bad' });
+    assert.ok(refused.error !== undefined && refused.result === undefined);
   });
 
   test('[llm-t336] other methods answer 405 and a body that is no JSON a parse error', async () => {

@@ -75,7 +75,19 @@ const response = await agent.handle(request, peerAddress);
 - The headers of the HTTP request are the headers of the tool call (`CALL_REQUEST` of
   `@leyyo/core`); `peer`, the second argument of `handle`, is the address of the connection.
 - Tasks are kept by the SDK's `TaskStore`: in memory by default (one process), `taskStore` for
-  another.
+  another, which must keep the tasks of each `context.user.userName` apart.
+- A task belongs to its sender (llm-t380): another caller gets `Task not found` from `GetTask`,
+  `CancelTask` and `SubscribeToTask`, and `ListTasks` answers a caller's own tasks only. The owner
+  is the credential, a digest of the `Authorization` header, so a renewed token no longer reaches
+  the tasks of the old one. `ownerOf` answers another, e.g. the subject of the token, and must
+  verify it itself (llm-t382):
+
+  ```ts
+  new A2aAgentServer({ ..., ownerOf: async (caller) => (await verify(caller.headers)).sub });
+  ```
+
+- A caller without an owner (no `Authorization`, `undefined` of `ownerOf`) reaches its task by its
+  random id only: `ListTasks` answers it an empty list (llm-t381).
 
 ## Calling another agent
 
