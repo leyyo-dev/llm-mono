@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm",
-  "version": "2.0.40",
+  "version": "2.0.41",
   "description": "The LLM base of the Leyyo platform for Node.js: named models, chats with tools, streaming, structured output and embeddings, a tool loop, one set of errors, a memory model and the shared driver tests",
   "keywords": [
     "leyyo",
@@ -64,11 +64,11 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/core": "^2.0.269",
+    "@leyyo/core": "^2.0.290",
     "@leyyo/rule-zod": "^2.0.0"
   },
   "devDependencies": {
-    "@leyyo/core": "^2.0.269",
+    "@leyyo/core": "^2.0.290",
     "@leyyo/llm-testing": "*",
     "@leyyo/rule-zod": "^2.0.0"
   }

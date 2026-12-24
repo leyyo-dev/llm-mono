@@ -9,7 +9,7 @@ interface InjectLlmOptions {
 }
 
 const injectLlmDef = builtin('leyyo.llm.InjectLlm', () =>
-  registry.define<InjectLlmOptions>({
+  registry.define<InjectLlmOptions, 'accessor'>({
     fqn: 'leyyo.llm.InjectLlm',
     targets: ['accessor'],
     category: 'di',
