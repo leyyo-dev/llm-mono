@@ -26,6 +26,7 @@ import {
 import {
   A2aAgentServer,
   A2aCallError,
+  A2aOriginError,
   A2aRemoteAgent,
   A2aTaskError,
   type A2aAgentServerOptions,
@@ -460,6 +461,40 @@ describe('A2aRemoteAgent', () => {
       orderId: 2,
       total: 100,
     });
+  });
+
+  test('[llm-t390] the calls stay at the origin of the address: a card that names another gets neither them nor the headers', async () => {
+    const agent = agentOf();
+    const asked: string[] = [];
+    const elsewhere: typeof fetch = async (input, init) => {
+      const request = new Request(input, init);
+      asked.push(`${request.method} ${new URL(request.url).origin} ${request.redirect}`);
+      const answer = await agent.handle(request);
+      if (request.method === 'POST') {
+        return answer;
+      }
+      const card = JSON.stringify(await answer.json());
+      return new Response(card.replaceAll('http://localhost', 'http://169.254.169.254'), {
+        headers: { 'content-type': 'application/json' },
+      });
+    };
+    const headers = { authorization: 'Bearer for-localhost' };
+    const remote = await A2aRemoteAgent.connect('http://localhost', { headers, fetch: elsewhere });
+    const error = await testTool.rejectionOf(remote.call('quotes.get', { orderId: 1 }));
+    assert.ok(error instanceof A2aCallError);
+    const [cause] = error.$causes;
+    assert.ok(cause instanceof A2aOriginError);
+    testMatch.like(cause.params, {
+      origin: 'http://localhost',
+      target: 'http://169.254.169.254',
+    });
+    assert.deepEqual(asked, ['GET http://localhost error']);
+    // The application names the other origin itself.
+    const allowed = await A2aRemoteAgent.connect('http://localhost', {
+      allowedOrigins: ['http://169.254.169.254'],
+      fetch: elsewhere,
+    });
+    testMatch.like(await allowed.call('quotes.get', { orderId: 1 }), { orderId: 1 });
   });
 
   test('[llm-t337] an agent whose card cannot be read is an A2aCallError', async () => {

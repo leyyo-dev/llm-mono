@@ -212,6 +212,8 @@ export class LlmCohere extends LlmHttpBase<LlmCohereOptions> {
     let finish: string | undefined;
     let usage: WireUsage | undefined;
     for await (const given of events) {
+      // Every event resets the idle timer of the base, also one that brings no text.
+      yield { type: 'text', text: '' };
       const event = given as WireEvent;
       const message = event.delta?.message;
       switch (event.type ?? '') {

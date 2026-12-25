@@ -331,6 +331,8 @@ export class LlmGoogle extends LlmBase<GoogleGenAI, LlmGoogleOptions> {
     let model = prompt.model;
     let usage: LlmReply['usage'] = { inputTokens: 0, outputTokens: 0 };
     for await (const chunk of stream) {
+      // Every event resets the idle timer of the base, also one that brings no text.
+      yield { type: 'text', text: '' };
       model = chunk.modelVersion ?? model;
       if (chunk.usageMetadata !== undefined) {
         usage = this._usageOf(chunk);

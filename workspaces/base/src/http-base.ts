@@ -181,17 +181,20 @@ export abstract class LlmHttpBase<O extends LlmHttpOptions = LlmHttpOptions> ext
     if (reader === undefined) {
       return;
     }
-    let buffer = '';
+    // The pieces of the line being read: a long one is joined once, never scanned again per chunk.
+    let pieces: string[] = [];
     try {
       for (;;) {
         const { done, value } = await reader.read();
         if (done) {
           break;
         }
-        buffer += value;
-        const lines = buffer.split(/\r?\n/);
-        buffer = lines.pop() ?? '';
-        for (const line of lines) {
+        const lines = value.split('\n');
+        const rest = lines.pop() ?? '';
+        for (const end of lines) {
+          pieces.push(end);
+          const line = pieces.join('');
+          pieces = [];
           if (!line.startsWith('data:')) {
             continue;
           }
@@ -202,6 +205,9 @@ export abstract class LlmHttpBase<O extends LlmHttpOptions = LlmHttpOptions> ext
           if (data !== '') {
             yield JSON.parse(data) as unknown;
           }
+        }
+        if (rest !== '') {
+          pieces.push(rest);
         }
       }
     } finally {

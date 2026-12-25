@@ -206,6 +206,8 @@ export class LlmOllama extends LlmBase<Ollama, LlmOllamaOptions> {
       const calls: LlmToolCallPart[] = [];
       let last: ChatResponse | undefined;
       for await (const chunk of stream) {
+        // Every event resets the idle timer of the base, also one that brings no text.
+        yield { type: 'text', text: '' };
         const thought = chunk.message.thinking ?? '';
         if (thought !== '') {
           reasoning += thought;

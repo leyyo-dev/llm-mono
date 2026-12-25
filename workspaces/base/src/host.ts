@@ -111,7 +111,7 @@ export class LlmHost {
     return {
       area: 'llm',
       name: llm.name,
-      open: () => llm.connect(),
+      open: (signal?: AbortSignal) => llm.connect(signal),
       probe: () => connections.probe(llm),
       unavailable: () => new LlmUnavailableError({ llm: llm.name, op: 'down' }),
       direction: llm.direction,

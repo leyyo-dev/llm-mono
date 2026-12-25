@@ -2,5 +2,6 @@
 // package (a dev dependency); the fakes that need no Vitest stay in `@leyyo/llm/testing`.
 import './guard.ts';
 
+export { llmResilienceSuite, type LlmResilienceTarget } from './resilience.ts';
 export { llmSuite, type LlmSuiteTarget } from './suite.ts';
 export { llmTransportCheck, type LlmTransportCase } from './transport.ts';

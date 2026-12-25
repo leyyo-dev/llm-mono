@@ -94,7 +94,7 @@ keys for every driver's config):
 | `rerankModel`         | `LLM_{DRIVER}_RERANK_MODEL`           | the model of a reranking that names none                       |
 | `maxTokens`           | `LLM_{DRIVER}_MAX_TOKENS`             | the most tokens of an answer                                   |
 | `timeoutMs`           | `LLM_{DRIVER}_TIMEOUT_MS`             | how long a chat or an embedding may take (10 minutes)          |
-| `streamIdleTimeoutMs` | `LLM_{DRIVER}_STREAM_IDLE_TIMEOUT_MS` | how long a stream may wait for its next chunk (2 minutes)      |
+| `streamIdleTimeoutMs` | `LLM_{DRIVER}_STREAM_IDLE_TIMEOUT_MS` | how long a stream may wait for its next event (2 minutes)      |
 | `pingTimeoutMs`       | `LLM_{DRIVER}_PING_TIMEOUT_MS`        | how long the health check may take (15 seconds)                |
 | `maxRetries`          | `LLM_{DRIVER}_MAX_RETRIES`            | the retries of the library (its own backoff)                   |
 | `eager`               | `LLM_{DRIVER}_EAGER`                  | open at start, not on the first call (below); `LLM_EAGER` wins |
@@ -107,7 +107,13 @@ Their defaults are `LLM_DEFAULT_TIMEOUT_MS` (10 minutes: long answers of reasoni
 minutes), `LLM_DEFAULT_STREAM_IDLE_TIMEOUT_MS` (2 minutes without a chunk) and
 `LLM_DEFAULT_PING_TIMEOUT_MS` (15 seconds, so the probe of an optional connection always comes back;
 llm-t146); 0 turns one off. A stream is bounded only by its idle timeout, and only the wait for the
-provider counts: the time the caller takes with a chunk never does (llm-t148). The base races every
+provider counts: the time the caller takes with a chunk never does (llm-t148). Every event the
+provider's library gives resets it, also one without text (the arguments of a tool call, reasoning).
+A keep-alive does not: the SDKs drop it before the driver sees it (the `ping` events of Anthropic, the
+comment lines of server-sent events), so a model that is silent for longer than
+`streamIdleTimeoutMs` but for keep-alives needs a higher one.
+**Behaviour change (2026-12-24):** only events with text or reasoning did, so a long tool call failed
+with `LlmTimeoutError` while its arguments still came in (llm-t384). The base races every
 call against its timeout and aborts the request's signal; a driver also gives the timeout to its
 library where the library has the same kind (the request `timeout` of OpenAI and Anthropic, the
 `httpOptions.timeout` of Google for calls without streaming, `requestTimeout` of Bedrock for calls
@@ -219,6 +225,10 @@ is loaded for a connection that reads its config.
 - A request connection never opens at start: `eager: true` with it is the developer error
   `leyyo.llm.eager-request` at `.attach()`, `LLM_EAGER=true` the same error at start, and a driver's
   `defaultEager` is ignored under it (llm-t289).
+
+**Behaviour change (2026-12-24):** a shared first open that runs into `CONNECTIONS_OPEN_TIMEOUT_MS` of
+`@leyyo/core` ends at once, so the next call opens again; it used to wait for the hung open. A client
+that still opens later is closed (llm-t385).
 
 ## Messages, reasoning and caching
 

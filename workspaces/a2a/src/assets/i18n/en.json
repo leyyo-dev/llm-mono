@@ -1,6 +1,7 @@
 {
   "leyyo.llm.a2a.error": {
     "A2aCallError": "Agent {{agent}} could not be called ({{op}})",
+    "A2aOriginError": "The card of an agent at {{origin}} names an address of {{target}}",
     "A2aTaskError": "Agent {{agent}} did not complete the skill {{skill}} ({{state}})"
   }
 }

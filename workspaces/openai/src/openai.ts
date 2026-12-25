@@ -370,6 +370,8 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
     const calls: PendingCall[] = [];
     const slots = new Map<number, PendingCall>();
     for await (const chunk of stream) {
+      // Every event resets the idle timer of the base, also one that brings no text.
+      yield { type: 'text', text: '' };
       model = chunk.model === '' ? model : chunk.model;
       if (chunk.usage != null) {
         usage = this._chatUsageOf(chunk.usage);
@@ -1121,8 +1123,10 @@ export class LlmOpenai<O extends LlmOpenaiOptions = LlmOpenaiOptions> extends Ll
       this._requestOptionsOf(prompt),
     );
     let isFinished = false;
-    // The other events (items added, parts done, tool calls in progress) add nothing.
+    // The other events (items added, parts done, tool calls in progress) add no text.
     for await (const event of stream) {
+      // Every event resets the idle timer of the base, also one that brings no text.
+      yield { type: 'text', text: '' };
       if (event.type === 'response.reasoning_summary_text.delta') {
         yield { type: 'reasoning', text: event.delta };
       } else if (

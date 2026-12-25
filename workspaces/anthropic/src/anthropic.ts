@@ -241,6 +241,9 @@ export class LlmAnthropic extends LlmBase<Anthropic, LlmAnthropicOptions> {
     let given: GivenUsage = {};
     const blocks: (PendingBlock | undefined)[] = [];
     for await (const event of stream) {
+      // Every event the SDK gives resets the idle timer of the base, also one that brings no text;
+      // it drops the `ping` events of the API, so a phase of pings only counts as idle.
+      yield { type: 'text', text: '' };
       switch (event.type) {
         case 'message_start':
           model = event.message.model;

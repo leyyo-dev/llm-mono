@@ -333,6 +333,8 @@ export class LlmBedrock extends LlmBase<BedrockRuntimeClient, LlmBedrockOptions>
     let isStopped = false;
     let usage: LlmReply['usage'] = { inputTokens: 0, outputTokens: 0 };
     for await (const event of response.stream ?? []) {
+      // Every event resets the idle timer of the base, also one that brings no text.
+      yield { type: 'text', text: '' };
       if (event.contentBlockStart !== undefined) {
         const tool = event.contentBlockStart.start?.toolUse;
         if (tool !== undefined) {

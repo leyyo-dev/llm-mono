@@ -69,6 +69,9 @@ import type {
   LlmUsage,
 } from './types.ts';
 
+/** The marks around a Markdown code block. */
+const FENCE = '```';
+
 const log = logger.named('leyyo.llm.LlmBase');
 
 /** One of the error classes a driver maps the errors of its library to. */
@@ -448,26 +451,73 @@ export abstract class LlmBase<
    * (`ping` checks it). Does nothing when it is open; concurrent calls share one open. Once open,
    * the hooks of `llms.hook(...)` are told (`opened`).
    * @throws {LlmProviderError} and the other error classes, mapped from the library's error.
+   * @param signal aborts the open (the deadline of a shared first open, `CONNECTIONS_OPEN_TIMEOUT_MS`
+   * of `@leyyo/core`): it fails at once, so the next call opens again, and a client that opens
+   * anyway is closed.
    */
-  async connect(): Promise<void> {
+  async connect(signal?: AbortSignal): Promise<void> {
     if (this._native !== undefined) {
       return;
     }
     // One open at a time: a probe and an explicit call share it, so no client is made twice and
     // left open.
-    this._llmConnecting ??= this._open().finally(() => {
+    this._llmConnecting ??= this._open(signal).finally(() => {
       this._llmConnecting = undefined;
     });
     await this._llmConnecting;
   }
 
+  /**
+   * Opens the client, or fails as soon as `signal` aborts; a client that still opens after that is
+   * closed when it arrives.
+   */
+  private async _openWithin(signal: AbortSignal | undefined): Promise<N> {
+    if (signal === undefined) {
+      return this.open();
+    }
+    const params = { llm: this.name, tech: this.tech, op: 'connect', reason: 'aborted' };
+    if (signal.aborted) {
+      throw new LlmUnavailableError(params);
+    }
+    const aborted = Promise.withResolvers<never>();
+    const state = { isAborted: false };
+    const onAbort = (): void => {
+      state.isAborted = true;
+      aborted.reject(new LlmUnavailableError(params));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    const opening = (async () => this.open())();
+    try {
+      return await Promise.race([opening, aborted.promise]);
+    } catch (e) {
+      if (state.isAborted) {
+        // An open that fails late opened nothing; a client that fails to close is logged.
+        void opening.then(
+          (late) =>
+            Promise.resolve()
+              .then(() => this.shut(late))
+              .catch((f: unknown) => {
+                log.warn('a client that opened after its open was aborted failed to close', f, {
+                  llm: this.name,
+                  tech: this.tech,
+                });
+              }),
+          () => undefined,
+        );
+      }
+      throw e;
+    } finally {
+      signal.removeEventListener('abort', onAbort);
+    }
+  }
+
   /** Makes the client and tells the hooks; `connect` runs it once at a time. */
-  private async _open(): Promise<void> {
+  private async _open(signal: AbortSignal | undefined): Promise<void> {
     // A missing or wrong config is the config's error, never one of the provider.
     this.resolved();
     await this._measured('connect', async () => {
       try {
-        this._native = await this.open();
+        this._native = await this._openWithin(signal);
       } catch (e) {
         throw this.mapError(e, 'connect');
       }
@@ -1595,10 +1645,17 @@ export abstract class LlmBase<
     }
   }
 
-  /** The JSON of a text, without a Markdown code fence some models wrap it in. */
+  /**
+   * The JSON of a text, without a Markdown code fence some models wrap it in. Never a pattern over
+   * the whole text: the model writes it, and one with much whitespace made it backtrack for minutes.
+   */
   private _jsonOf(text: string): string {
-    const fenced = /^\s*```(?:json)?\s*([\s\S]*?)\s*```\s*$/.exec(text);
-    return fenced?.[1] ?? text;
+    const whole = text.trim();
+    if (whole.length < 2 * FENCE.length || !whole.startsWith(FENCE) || !whole.endsWith(FENCE)) {
+      return text;
+    }
+    const inner = whole.slice(FENCE.length, -FENCE.length);
+    return inner.startsWith('json') ? inner.slice('json'.length) : inner;
   }
 
   /**

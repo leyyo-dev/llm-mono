@@ -366,6 +366,24 @@ describe('Amazon Bedrock', () => {
     await assert.rejects(broken.ping(), LlmAuthenticationError);
   });
 
+  test('[llm-t394] credentials that never come end the ping, the chat and the stream at the time limits of the connection', async () => {
+    const llm = await opened(
+      'silent',
+      {
+        accessKeyId: undefined,
+        secretAccessKey: undefined,
+        pingTimeoutMs: 50,
+        timeoutMs: 50,
+        streamIdleTimeoutMs: 50,
+      },
+      { credentials: () => new Promise<never>(() => undefined) },
+    );
+    const ask: LlmChatRequest = { messages: [{ role: 'user', content: 'Ping' }] };
+    await assert.rejects(llm.ping(), LlmTimeoutError);
+    await assert.rejects(llm.chat(ask), LlmTimeoutError);
+    await assert.rejects(llm.stream(ask).next(), LlmTimeoutError);
+  });
+
   test('[llm-t160] sends a Converse request and reads its answer', async () => {
     const llm = await opened('chat');
     const response = await llm.chat({

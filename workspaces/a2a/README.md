@@ -104,6 +104,12 @@ const quote = await quotes.call('quotes.get', { orderId: 7 });
   `headers` go with every request and `fetch` replaces the global one.
 - `call(skill, input, { signal })` sends the input as a data part with the skill in
   `metadata.skill`, waits for the task to end and gives the value of its artifact.
+- **Behaviour change (2026-12-24):** the calls go only to the origin of the address (scheme, host and
+  port) and to the `allowedOrigins`; the card is the agent's own word, so it cannot send the headers
+  and the input to another server (llm-t390). A call refused for it is an `A2aCallError` whose cause (`$causes`) is
+  `A2aOriginError` (`origin`, `target`). Redirects are not followed, for the card either: give the
+  final address. An agent whose card names another host needs
+  `allowedOrigins: ['https://rpc.quotes.velo.example']`.
 - `A2aCallError` (params `agent`, `op`): the card could not be read, the connection failed or the
   agent answered a protocol error; the original is its cause.
 - `A2aTaskError` (params `agent`, `skill`, `taskId`, `state`, and `remoteName`, `remoteMessage`

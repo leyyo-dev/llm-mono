@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.0.27 (2026-12-25)
+
+llm: an A2A agent is called only at its own origin; time limits of calls and streams
+
 ## 2.0.26 (2026-12-23)
 
 the Ollama live suites run on the catalog's 8-thread model; the suite lock and the 300 s limit are gone (llm-376)

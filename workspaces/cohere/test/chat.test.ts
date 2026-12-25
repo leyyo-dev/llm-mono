@@ -330,6 +330,34 @@ describe('the chat of Cohere on a fake server', () => {
     });
   });
 
+  test('[llm-t386] an event that comes in many small pieces is read in linear time, its text whole', async () => {
+    const text = 'ab\u00e7 '.repeat(4_000_000);
+    const events = [
+      { type: 'content-delta', index: 0, delta: { message: { content: { text } } } },
+      { type: 'message-end', delta: { finish_reason: 'COMPLETE' } },
+    ];
+    const bytes = Buffer.from(events.map((e) => `data: ${JSON.stringify(e)}\r\n\r\n`).join(''));
+    let at = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(bytes.subarray(at, (at += 1024)));
+        if (at >= bytes.length) {
+          controller.close();
+        }
+      },
+    });
+    const llm = LlmCohere.create('pieces')
+      .configure({ apiKey: 'key-1', model: 'command-a-03-2025' })
+      .native({ fetch: () => Promise.resolve(new Response(body)) })
+      .attach();
+    await llm.connect();
+    let read = 0;
+    for await (const chunk of llm.stream({ messages: [{ role: 'user', content: 'Hi' }] })) {
+      read += chunk.type === 'text' ? chunk.text.length : 0;
+    }
+    assert.equal(read, text.length);
+  });
+
   test('[llm-t361] a stream without message-end is truncated; an error status is mapped', async () => {
     const llm = await cohere();
     events = EVENTS.slice(0, 3);

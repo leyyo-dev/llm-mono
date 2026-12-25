@@ -257,6 +257,8 @@ export class LlmMistral extends LlmBase<Mistral, LlmMistralOptions> {
     const calls: PendingCall[] = [];
     const slots = new Map<number, PendingCall>();
     for await (const event of stream) {
+      // Every event resets the idle timer of the base, also one that brings no text.
+      yield { type: 'text', text: '' };
       const chunk = event.data;
       model = chunk.model === '' ? model : chunk.model;
       if (chunk.usage !== undefined) {

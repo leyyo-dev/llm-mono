@@ -8,6 +8,7 @@ import {
 } from '@a2a-js/sdk/client';
 import { randomUUID } from 'node:crypto';
 import { A2aCallError } from './a2a-call.error.ts';
+import { A2aOriginError } from './a2a-origin.error.ts';
 import { A2aTaskError } from './a2a-task.error.ts';
 import { a2aParts } from './parts.ts';
 
@@ -17,6 +18,11 @@ export interface A2aRemoteAgentOptions {
   readonly name?: string;
   /** The path of the card under the address; `/.well-known/agent-card.json` by default. */
   readonly cardPath?: string;
+  /**
+   * The origins (`https://rpc.quotes.example`) its card may send the calls to besides the origin of
+   * the address; a call to any other is refused, so a card never takes the credentials elsewhere.
+   */
+  readonly allowedOrigins?: readonly string[];
   /** Headers sent with every request (credentials). */
   readonly headers?: Readonly<Record<string, string>>;
   /** The `fetch` to send with; the global one by default. */
@@ -59,7 +65,7 @@ export class A2aRemoteAgent {
    * @throws {A2aCallError} when the card cannot be read or names no transport this client has.
    */
   static async connect(url: string, options: A2aRemoteAgentOptions = {}): Promise<A2aRemoteAgent> {
-    const fetchImpl = A2aRemoteAgent._fetchOf(options);
+    const fetchImpl = A2aRemoteAgent._fetchOf(url, options);
     const factory = new ClientFactory(
       ClientFactoryOptions.createFrom(ClientFactoryOptions.default, {
         transports: [new JsonRpcTransportFactory({ fetchImpl })],
@@ -131,19 +137,26 @@ export class A2aRemoteAgent {
     });
   }
 
-  /** The `fetch` that adds the headers of the options. */
-  private static _fetchOf(options: A2aRemoteAgentOptions): typeof fetch {
+  /**
+   * The `fetch` that adds the headers of the options. It sends only to the origin of the agent's
+   * address and the allowed ones, and follows no redirect: the target of a call is the card's word.
+   */
+  private static _fetchOf(url: string, options: A2aRemoteAgentOptions): typeof fetch {
     const base = options.fetch ?? globalThis.fetch;
-    const headers = options.headers;
-    if (headers === undefined) {
-      return base;
-    }
+    const headers = options.headers ?? {};
+    const originOf = (address: string): string => URL.parse(address)?.origin ?? address;
+    const own = originOf(url);
+    const allowed = new Set([own, ...(options.allowedOrigins ?? []).map(originOf)]);
     return (input, init) => {
+      const target = originOf(input instanceof Request ? input.url : String(input));
+      if (!allowed.has(target)) {
+        return Promise.reject(new A2aOriginError({ origin: own, target }));
+      }
       const merged = new Headers(init?.headers);
       for (const [key, value] of Object.entries(headers)) {
         merged.set(key, value);
       }
-      return base(input, { ...init, headers: merged });
+      return base(input, { ...init, headers: merged, redirect: 'error' });
     };
   }
 }

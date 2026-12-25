@@ -257,6 +257,36 @@ describe('answers', () => {
     assert.equal(response.output, undefined);
   });
 
+  test('[llm-t383] a fenced answer is unwrapped in any form; one full of whitespace costs no time', async () => {
+    const llm = await opened();
+    const output = { schema: { type: 'object' } } as const;
+    const ask = async (text: string): Promise<unknown> => {
+      llm.native.replies.push(textReply(text));
+      return (await llm.chat({ ...HELLO, output })).output;
+    };
+    for (const text of [
+      '```json\n{"b":2}\n```',
+      ' \n```\n{"b":2}```\n\n',
+      '```json{"b":2}```',
+      '\n{"b":2}\n',
+    ]) {
+      testMatch.same(await ask(text), { b: 2 });
+    }
+    testMatch.same(await ask('```json\n{"md":"```ts\\ncode\\n```"}\n```'), {
+      md: '```ts\ncode\n```',
+    });
+    const started = performance.now();
+    for (const text of [
+      `\`\`\`json${'\n'.repeat(3000)}x`,
+      `\`\`\`json\n{"a":"${' '.repeat(100_000)}`,
+      `\`\`\`${' '.repeat(100_000)}x\`\`\``,
+    ]) {
+      const failed = await testTool.rejectionOf(ask(text));
+      assert.ok(failed instanceof LlmOutputError, String(failed));
+    }
+    assert.ok(performance.now() - started < 1000, String(performance.now() - started));
+  });
+
   test('[llm-t112] structured output is parsed, also inside a code fence', async () => {
     const llm = await opened();
     const output = { schema: { type: 'object' } } as const;

@@ -1,7 +1,7 @@
 import { afterEach, describe, test, vi } from 'vitest';
 import { strict as assert } from 'node:assert';
 import { Config, ConfigLoadError, config, connections, testResets } from '@leyyo/core';
-import { testTool } from '@leyyo/core/testing';
+import { testMatch, testTool } from '@leyyo/core/testing';
 import {
   LlmConfig,
   LlmHost,
@@ -162,5 +162,33 @@ describe('LLM connections opened on their first call', () => {
     config.load({ sources: [testTool.source({ LLM_EAGER: 'false' })] });
     const held = LlmMemory.create('held').configure({ model: 'memory' }).attach();
     assert.equal(held.$leyyo.isEager(), false);
+  });
+});
+
+describe('an open that takes too long', () => {
+  test('[llm-t385] it fails at its deadline, so the next call opens again; the client that opens late is closed', async () => {
+    config.load({ sources: [testTool.source({ CONNECTIONS_OPEN_TIMEOUT_MS: '30' })] });
+    const connection = FakeLlm.create().configure({ model: 'fake-1' }).attach();
+    const host = new LlmHost();
+    await host.connect();
+    const gate = Promise.withResolvers<undefined>();
+    connection.openHold = gate.promise;
+    await testTool.rejectionOf(connection.chat(HELLO));
+    await testTool.settle(5);
+    connection.openHold = undefined;
+    await connection.chat(HELLO);
+    const live = connection.native;
+    gate.resolve(undefined);
+    await testTool.settle(5);
+    assert.equal(connection.native, live);
+    testMatch.same(
+      connection.openedClients.map((c) => c.isClosed),
+      [false, true],
+    );
+    // A signal aborted before opens nothing.
+    await connection.close();
+    await assert.rejects(connection.connect(AbortSignal.abort()));
+    assert.equal(connection.isConnected, false);
+    await host.close();
   });
 });

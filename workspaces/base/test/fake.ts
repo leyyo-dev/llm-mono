@@ -184,6 +184,8 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
   opens = 0;
   /** `open` waits for it, when set. */
   openHold: Promise<void> | undefined;
+  /** Every client `open` gave, in order. */
+  readonly openedClients: FakeClient[] = [];
 
   protected async open(): Promise<FakeClient> {
     if (this.openHold !== undefined) {
@@ -193,7 +195,7 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
       throw this.failOpen;
     }
     this.opens++;
-    return {
+    const client: FakeClient = {
       calls: [],
       prompts: [],
       checks: [],
@@ -201,6 +203,8 @@ export class FakeLlm extends LlmBase<FakeClient, FakeOptions> {
       rerankings: [],
       isClosed: false,
     };
+    this.openedClients.push(client);
+    return client;
   }
 
   protected shut(native: FakeClient): Promise<void> {

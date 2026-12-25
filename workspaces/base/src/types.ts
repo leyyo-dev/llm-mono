@@ -496,7 +496,8 @@ export interface LlmReply {
 
 /**
  * A piece of a streamed answer as drivers give it: reasoning and text as they come, the whole
- * answer last.
+ * answer last. An event of the provider that brings neither is given as an empty text: the caller
+ * never sees it, and the stream does not count as idle.
  */
 export type LlmDelta =
   | { readonly type: 'reasoning'; readonly text: string }
