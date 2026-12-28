@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-mcp",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Handlers of a Leyyo service as tools of an MCP server (Model Context Protocol), on the pipeline and security of @leyyo/core",
   "keywords": [
     "leyyo",
@@ -41,7 +41,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -57,17 +57,17 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/common-http": "^2.0.71",
-    "@leyyo/core": "^2.0.317",
-    "@leyyo/doc": "^2.0.51",
+    "@leyyo/common-http": "^2.0.102",
+    "@leyyo/core": "^2.0.321",
+    "@leyyo/doc": "^2.0.61",
     "@modelcontextprotocol/sdk": "^1.32.2"
   },
   "devDependencies": {
-    "@leyyo/common-http": "^2.0.71",
-    "@leyyo/core": "^2.0.317",
-    "@leyyo/doc": "^2.0.51",
-    "@leyyo/doc-types": "^2.0.9",
-    "@leyyo/security": "^2.0.47",
+    "@leyyo/common-http": "^2.0.102",
+    "@leyyo/core": "^2.0.321",
+    "@leyyo/doc": "^2.0.61",
+    "@leyyo/doc-types": "^2.0.15",
+    "@leyyo/security": "^2.0.63",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.0.0"
   }

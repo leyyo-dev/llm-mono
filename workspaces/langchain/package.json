@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-langchain",
-  "version": "2.0.14",
+  "version": "2.0.15",
   "description": "LangChain chat models and embeddings over the Leyyo LLMs, on @langchain/core",
   "keywords": [
     "leyyo",
@@ -41,7 +41,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -58,12 +58,12 @@
   },
   "peerDependencies": {
     "@langchain/core": "^1.4.0",
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/llm": "^2.0.31"
   },
   "devDependencies": {
     "@langchain/core": "^1.4.0",
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/llm": "*"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-bedrock",
-  "version": "2.0.23",
+  "version": "2.0.24",
   "description": "The Amazon Bedrock driver of the Leyyo LLM base, on @aws-sdk/client-bedrock-runtime (the Converse API)",
   "keywords": [
     "leyyo",
@@ -47,7 +47,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "rimraf dist && tsc -p tsconfig.build.json && node -e \"const fs=require('node:fs');fs.existsSync('src/assets')&&fs.cpSync('src/assets','dist/assets',{recursive:true})\" && leyyo-build manifest",
+    "build": "leyyo build",
     "test": "vitest run",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -63,13 +63,13 @@
     "x:type": "tsc --noEmit"
   },
   "peerDependencies": {
-    "@leyyo/cloud-aws": "^0.1.0",
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/cloud-aws": "^0.1.12",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/llm": "^2.0.31"
   },
   "devDependencies": {
-    "@leyyo/cloud-aws": "^0.1.0",
-    "@leyyo/core": "^2.0.317",
+    "@leyyo/cloud-aws": "^0.1.12",
+    "@leyyo/core": "^2.0.321",
     "@leyyo/llm": "*",
     "@leyyo/llm-testing": "*"
   },

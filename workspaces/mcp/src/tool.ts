@@ -90,7 +90,7 @@ export const McpTools = hostDef.factory(() => hostDef.decorate());
 
 /**
  * Marks a method as a tool of the MCP server: its input type (`@Input`, or the record of
- * `leyyo gen`) is the input schema the client sees, and a call runs the whole pipeline of the
+ * `leyyo extract`) is the input schema the client sees, and a call runs the whole pipeline of the
  * handler: the request checks (security), the input pipeline, the input checks, the interceptors,
  * the output pipeline.
  * @throws {DeveloperError} `leyyo.llm.mcp.invalid-tool-name` for a name MCP does not allow.

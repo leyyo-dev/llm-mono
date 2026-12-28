@@ -76,7 +76,7 @@ const mcp = new McpToolServer({ name: 'orders', version: '1.0.0', hosts: [OrderT
   digits, `_`, `-`, `.`), `title`, `description` (what the model reads to choose the tool) and
   `hints` (`readOnly`, `destructive`, `idempotent`, `openWorld`, MCP's tool annotations).
 - `tools/list` gives each tool with `inputSchema`, the JSON Schema of its `@Input` (or of the
-  input `leyyo gen` recorded): the class at the root in place, the classes it uses under
+  input `leyyo extract` recorded): the class at the root in place, the classes it uses under
   `$defs`. A tool with `@NoInput()` takes `{ type: 'object' }`. An input that is no object is
   refused (`leyyo.llm.mcp.input-not-object`), since MCP sends the arguments as one object.
 - When the output is an object, `outputSchema` is its schema and the answer carries it as
