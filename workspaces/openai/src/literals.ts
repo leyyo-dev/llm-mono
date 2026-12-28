@@ -4,7 +4,8 @@ import { defineLiteral } from '@leyyo/core';
 import { OpenaiApiItems } from './openai-api.ts';
 import { OpenaiComputerEnvironmentItems } from './openai-computer-environment.ts';
 import { OpenaiPresetItems } from './openai-preset.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(OpenaiApiItems, 'leyyo.llm.openai.OpenaiApi');
-defineLiteral(OpenaiComputerEnvironmentItems, 'leyyo.llm.openai.OpenaiComputerEnvironment');
-defineLiteral(OpenaiPresetItems, 'leyyo.llm.openai.OpenaiPreset');
+defineLiteral(OpenaiApiItems, FQN.of('OpenaiApi'));
+defineLiteral(OpenaiComputerEnvironmentItems, FQN.of('OpenaiComputerEnvironment'));
+defineLiteral(OpenaiPresetItems, FQN.of('OpenaiPreset'));

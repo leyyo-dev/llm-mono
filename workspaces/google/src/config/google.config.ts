@@ -1,9 +1,10 @@
 import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
 import { gcpCredentials, type GcpCredentialsOptions } from '@leyyo/cloud-gcp';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmGoogleConfig`, its token in `.configure(...)`. */
-export const LLM_GOOGLE_CONFIG = 'leyyo.llm.google.LlmGoogleConfig';
+export const LLM_GOOGLE_CONFIG = FQN.of('LlmGoogleConfig');
 
 /**
  * The options of a Google connection: those of every driver, and the Gemini API (`apiKey`) or

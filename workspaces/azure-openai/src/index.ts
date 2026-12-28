@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export {
   LLM_AZURE_OPENAI_CONFIG,

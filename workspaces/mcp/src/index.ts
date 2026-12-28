@@ -1,4 +1,4 @@
-import './guard.ts';
+import './leyyo/guard.ts';
 
 export { McpToolServer, type McpToolServerOptions } from './mcp-tool-server.ts';
 export { ToolSet, type McpServedTool, type ToolOutcome, type ToolSetOptions } from './tool-set.ts';

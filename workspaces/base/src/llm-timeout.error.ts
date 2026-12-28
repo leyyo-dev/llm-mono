@@ -1,5 +1,5 @@
 import { ErrorDef, GatewayTimeoutError } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * One call took longer than `timeoutMs` (or the provider's own limit). It says nothing of the

@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-ai-sdk",
-  "version": "2.0.14",
+  "version": "2.0.15",
   "description": "Vercel AI SDK language and embedding models over the Leyyo LLMs, on @ai-sdk/provider",
   "keywords": [
     "leyyo",
@@ -34,7 +34,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=24"
@@ -57,12 +58,12 @@
   },
   "peerDependencies": {
     "@ai-sdk/provider": "^4.0.38",
-    "@leyyo/core": "^2.0.140",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/llm": "^2.0.31"
   },
   "devDependencies": {
     "@ai-sdk/provider": "^4.0.38",
-    "@leyyo/core": "^2.0.140",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/llm": "*",
     "ai": "^7.0.172"
   }

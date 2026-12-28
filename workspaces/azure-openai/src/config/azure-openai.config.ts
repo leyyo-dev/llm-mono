@@ -1,9 +1,10 @@
 import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig } from '@leyyo/llm';
 import type { LlmOpenaiOptions, OpenaiApi } from '@leyyo/llm-openai';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmAzureOpenaiConfig`, its token in `.configure(...)`. */
-export const LLM_AZURE_OPENAI_CONFIG = 'leyyo.llm.azure-openai.LlmAzureOpenaiConfig';
+export const LLM_AZURE_OPENAI_CONFIG = FQN.of('LlmAzureOpenaiConfig');
 
 /**
  * The options of an Azure OpenAI connection: those of OpenAI's protocol, the resource and the API

@@ -1,8 +1,9 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmHttpOptions } from '@leyyo/llm';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmJinaConfig`, its token in `.configure(...)`. */
-export const LLM_JINA_CONFIG = 'leyyo.llm.jina.LlmJinaConfig';
+export const LLM_JINA_CONFIG = FQN.of('LlmJinaConfig');
 
 /** The options of a Jina AI connection: the API key, the address and the task of the embeddings. */
 export interface LlmJinaOptions extends LlmHttpOptions {

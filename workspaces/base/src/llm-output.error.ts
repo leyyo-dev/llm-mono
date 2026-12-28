@@ -1,5 +1,5 @@
 import { BadGatewayError, ErrorDef } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * The answer asked for structured output is not JSON, or (for a zod schema) not JSON of the

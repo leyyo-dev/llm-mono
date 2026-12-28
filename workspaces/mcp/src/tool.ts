@@ -6,6 +6,7 @@ import {
   setupError,
   type AnyClass,
 } from '@leyyo/core';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The context the tools run in: their middleware names it (`contexts: ['mcp']`). */
 export const MCP_CONTEXT = 'mcp';
@@ -56,13 +57,13 @@ export interface ToolOptions {
  */
 const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 
-const hostDef = builtin('leyyo.llm.mcp.McpTools', () =>
-  defineHost({ fqn: 'leyyo.llm.mcp.McpTools', context: MCP_CONTEXT }),
+const hostDef = builtin(FQN.of('McpTools'), () =>
+  defineHost({ fqn: FQN.of('McpTools'), context: MCP_CONTEXT }),
 );
 
-const toolDef = builtin('leyyo.llm.mcp.Tool', () =>
+const toolDef = builtin(FQN.of('Tool'), () =>
   defineEndpoint<ToolOptions>({
-    fqn: 'leyyo.llm.mcp.Tool',
+    fqn: FQN.of('Tool'),
     context: MCP_CONTEXT,
     validate: (options) => {
       const name = options.name;

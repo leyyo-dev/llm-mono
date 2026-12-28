@@ -1,5 +1,5 @@
 import { ErrorDef, TooManyRequestsError } from '@leyyo/core';
-import { FQN } from './namespace.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /**
  * A rate limit or a quota of the provider stopped the call; retrying later may help. When the

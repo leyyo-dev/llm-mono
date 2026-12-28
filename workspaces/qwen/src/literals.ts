@@ -2,5 +2,6 @@
 // lists): their texts are under these FQNs, and they are `literal` stereotypes.
 import { defineLiteral } from '@leyyo/core';
 import { QwenRegionItems } from './qwen-region.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(QwenRegionItems, 'leyyo.llm.qwen.QwenRegion');
+defineLiteral(QwenRegionItems, FQN.of('QwenRegion'));

@@ -6,9 +6,10 @@ import { LlmFinishItems } from './llm-finish.ts';
 import { LlmReasoningEffortItems } from './llm-reasoning-effort.ts';
 import { LlmRoleItems } from './llm-role.ts';
 import { LlmToolModeItems } from './llm-tool-mode.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-defineLiteral(LlmConnectionScopeItems, 'leyyo.llm.LlmConnectionScope');
-defineLiteral(LlmFinishItems, 'leyyo.llm.LlmFinish');
-defineLiteral(LlmReasoningEffortItems, 'leyyo.llm.LlmReasoningEffort');
-defineLiteral(LlmRoleItems, 'leyyo.llm.LlmRole');
-defineLiteral(LlmToolModeItems, 'leyyo.llm.LlmToolMode');
+defineLiteral(LlmConnectionScopeItems, FQN.of('LlmConnectionScope'));
+defineLiteral(LlmFinishItems, FQN.of('LlmFinish'));
+defineLiteral(LlmReasoningEffortItems, FQN.of('LlmReasoningEffort'));
+defineLiteral(LlmRoleItems, FQN.of('LlmRole'));
+defineLiteral(LlmToolModeItems, FQN.of('LlmToolMode'));

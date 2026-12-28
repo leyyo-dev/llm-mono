@@ -1,8 +1,9 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmHttpOptions } from '@leyyo/llm';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmVoyageConfig`, its token in `.configure(...)`. */
-export const LLM_VOYAGE_CONFIG = 'leyyo.llm.voyage.LlmVoyageConfig';
+export const LLM_VOYAGE_CONFIG = FQN.of('LlmVoyageConfig');
 
 /** The options of a Voyage AI connection: the API key, the address and the inputType of the embeddings. */
 export interface LlmVoyageOptions extends LlmHttpOptions {

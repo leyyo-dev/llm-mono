@@ -1,8 +1,9 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmMistralConfig`, its token in `.configure(...)`. */
-export const LLM_MISTRAL_CONFIG = 'leyyo.llm.mistral.LlmMistralConfig';
+export const LLM_MISTRAL_CONFIG = FQN.of('LlmMistralConfig');
 
 /** The options of a Mistral connection: those of every driver, the API key and the address. */
 export interface LlmMistralOptions extends LlmOptions {

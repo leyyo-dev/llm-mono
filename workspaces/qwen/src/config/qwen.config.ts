@@ -2,9 +2,10 @@ import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig } from '@leyyo/llm';
 import type { LlmOpenaiOptions } from '@leyyo/llm-openai';
 import type { QwenRegion } from '../qwen-region.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmQwenConfig`, its token in `.configure(...)`. */
-export const LLM_QWEN_CONFIG = 'leyyo.llm.qwen.LlmQwenConfig';
+export const LLM_QWEN_CONFIG = FQN.of('LlmQwenConfig');
 
 /** The options of a Qwen connection: those of OpenAI's protocol, and the region. */
 export interface LlmQwenOptions extends Omit<LlmOpenaiOptions, 'preset'> {

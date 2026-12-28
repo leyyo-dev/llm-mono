@@ -68,11 +68,12 @@ import type {
   LlmToolResultPart,
   LlmUsage,
 } from './types.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** The marks around a Markdown code block. */
 const FENCE = '```';
 
-const log = logger.named('leyyo.llm.LlmBase');
+const log = logger.named(FQN.of('LlmBase'));
 
 /** One of the error classes a driver maps the errors of its library to. */
 export type LlmErrorClass =

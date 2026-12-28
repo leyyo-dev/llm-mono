@@ -91,7 +91,7 @@ op}`, `llm_tokens_total{connection, model, kind}`, `llm_cost_total{connection, m
   constructor, which passes it as `own` to `sourceHookTool.opened(...)` and `.closed(...)`. A new
   driver passes `hooks` through its `create` lambda and constructor. `llms.hook(...)` takes
   `HookAddOptions` (`override`).
-- Every package registers itself with `packageGuard` in `src/guard.ts`, the first import of its
+- Every package registers itself with `packageGuard` in `src/leyyo/guard.ts`, the first import of its
   `index.ts`.
 - Error and literal texts live in `src/assets/i18n/en.json` (the leyyo `txt` rule); a test checks
   them.

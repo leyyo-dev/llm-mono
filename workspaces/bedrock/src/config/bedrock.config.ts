@@ -1,9 +1,10 @@
 import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
 import { awsCredentials, type AwsCredentialsOptions } from '@leyyo/cloud-aws';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmBedrockConfig`, its token in `.configure(...)`. */
-export const LLM_BEDROCK_CONFIG = 'leyyo.llm.bedrock.LlmBedrockConfig';
+export const LLM_BEDROCK_CONFIG = FQN.of('LlmBedrockConfig');
 
 /**
  * The options of a Bedrock connection: those of every driver, the region and the credentials of

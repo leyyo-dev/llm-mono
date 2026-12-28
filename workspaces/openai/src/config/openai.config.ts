@@ -3,9 +3,10 @@ import { LlmConfig, type LlmOptions } from '@leyyo/llm';
 import type { OpenaiApi } from '../openai-api.ts';
 import type { OpenaiPreset } from '../openai-preset.ts';
 import type { OpenaiComputerUse } from '../types.ts';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmOpenaiConfig`, its token in `.configure(...)`. */
-export const LLM_OPENAI_CONFIG = 'leyyo.llm.openai.LlmOpenaiConfig';
+export const LLM_OPENAI_CONFIG = FQN.of('LlmOpenaiConfig');
 
 /**
  * The options of an OpenAI connection: those of every driver, and where and as whom the client

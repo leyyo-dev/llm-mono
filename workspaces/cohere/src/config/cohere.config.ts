@@ -1,8 +1,9 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmHttpOptions } from '@leyyo/llm';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmCohereConfig`, its token in `.configure(...)`. */
-export const LLM_COHERE_CONFIG = 'leyyo.llm.cohere.LlmCohereConfig';
+export const LLM_COHERE_CONFIG = FQN.of('LlmCohereConfig');
 
 /** The options of a Cohere connection: the API key, the address and the inputType of the embeddings. */
 export interface LlmCohereOptions extends LlmHttpOptions {

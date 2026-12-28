@@ -1,6 +1,7 @@
 import { builtin, connections, registry } from '@leyyo/core';
 import type { LlmBase } from './base.ts';
 import { llms, type LlmBaseClass } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
 /** What `@InjectLlm` was given. */
 interface InjectLlmOptions {
@@ -8,9 +9,9 @@ interface InjectLlmOptions {
   readonly name?: string;
 }
 
-const injectLlmDef = builtin('leyyo.llm.InjectLlm', () =>
+const injectLlmDef = builtin(FQN.of('InjectLlm'), () =>
   registry.define<InjectLlmOptions, 'accessor'>({
-    fqn: 'leyyo.llm.InjectLlm',
+    fqn: FQN.of('InjectLlm'),
     targets: ['accessor'],
     category: 'di',
     tags: ['llm'],

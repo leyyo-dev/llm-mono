@@ -1,8 +1,9 @@
 import { Alias, Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmAnthropicConfig`, its token in `.configure(...)`. */
-export const LLM_ANTHROPIC_CONFIG = 'leyyo.llm.anthropic.LlmAnthropicConfig';
+export const LLM_ANTHROPIC_CONFIG = FQN.of('LlmAnthropicConfig');
 
 /** The options of an Anthropic connection: those of every driver, the API key and the address. */
 export interface LlmAnthropicOptions extends LlmOptions {

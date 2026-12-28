@@ -1,7 +1,8 @@
 import { Config, Field } from '@leyyo/core';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmAreaConfig`. */
-export const LLM_AREA_CONFIG = 'leyyo.llm.LlmAreaConfig';
+export const LLM_AREA_CONFIG = FQN.of('LlmAreaConfig');
 
 /**
  * The settings of every LLM connection of the process, `LLM_*`: operations force the open at start

@@ -1,8 +1,9 @@
 import { Config, Field, Sealed, Secret } from '@leyyo/core';
 import { LlmConfig, type LlmOptions } from '@leyyo/llm';
+import { FQN } from '../leyyo/namespace.ts';
 
 /** The FQN of `LlmOllamaConfig`, its token in `.configure(...)`. */
-export const LLM_OLLAMA_CONFIG = 'leyyo.llm.ollama.LlmOllamaConfig';
+export const LLM_OLLAMA_CONFIG = FQN.of('LlmOllamaConfig');
 
 /** The options of an Ollama connection: those of every driver, the address and an API key. */
 export interface LlmOllamaOptions extends LlmOptions {

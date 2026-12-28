@@ -1,6 +1,6 @@
 {
   "name": "@leyyo/llm-mcp",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Handlers of a Leyyo service as tools of an MCP server (Model Context Protocol), on the pipeline and security of @leyyo/core",
   "keywords": [
     "leyyo",
@@ -58,13 +58,13 @@
   },
   "peerDependencies": {
     "@leyyo/common-http": "^2.0.71",
-    "@leyyo/core": "^2.0.251",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/doc": "^2.0.51",
     "@modelcontextprotocol/sdk": "^1.32.2"
   },
   "devDependencies": {
     "@leyyo/common-http": "^2.0.71",
-    "@leyyo/core": "^2.0.251",
+    "@leyyo/core": "^2.0.317",
     "@leyyo/doc": "^2.0.51",
     "@leyyo/doc-types": "^2.0.9",
     "@leyyo/security": "^2.0.47",

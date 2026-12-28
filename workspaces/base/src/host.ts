@@ -14,8 +14,9 @@ import {
 import type { LlmBase } from './base.ts';
 import { LlmUnavailableError } from './llm-unavailable.error.ts';
 import { llms } from './pool.ts';
+import { FQN } from './leyyo/namespace.ts';
 
-const log = logger.named('leyyo.llm.LlmHost');
+const log = logger.named(FQN.of('LlmHost'));
 /** The watch of the pool (`@leyyo/core`): tells of a late attach and keeps the work it began. */
 const watch = llms.$leyyo.watch;
 
