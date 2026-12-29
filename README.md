@@ -12,6 +12,8 @@
 <!-- banner:end -->
 <!-- prettier-ignore-end -->
 
+_Common interfaces and adapters for large language model providers._
+
 🟩 leyyo
 🟩 monorepo
 
