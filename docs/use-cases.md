@@ -12,10 +12,12 @@ another wants Bedrock, the developers want a local model on Ollama, and the chea
 go to Gemini. Every provider has its own SDK, its own message shape, its own way of tools,
 structured output, reasoning and usage, and its own errors.
 
-**In NestJS.** Nest has no LLM package. A Nest team installs the Vercel AI SDK or LangChain.js and
-wraps it in a provider by hand. Both are good at this: the AI SDK covers more providers than Leyyo
-does today, and LangChain has far more integrations. What they don't give is the rest of this file:
-named connections in DI, the lifecycle, one error set of the framework, health and metrics.
+**In NestJS.** `@nestjs/ai` (1.1.0) registers models by name and calls them through `AiService`:
+`generateText()`, `streamText()`, `generateObject()`, `embed()` and `embedMany()`, with retries,
+fallback models, budgets and usage events. It builds on the AI SDK and its provider packages, so it
+reaches more providers than Leyyo does today; LangChain, used directly, has far more integrations.
+What it does not have: the capabilities of a connection in code, health checks and metrics, error
+classes with the status of the failure, and reranking.
 
 **What Leyyo offers.** `@leyyo/llm` is the base; each provider is a driver (`@leyyo/llm-openai`,
 `-azure-openai`, `-qwen`, `-anthropic`, `-google`, `-mistral`, `-bedrock`, `-ollama`). Every driver
@@ -63,9 +65,10 @@ accounts. The keys come from the environment in production and from code in test
 should exist before the first request and be closed on shutdown, and a provider that is down
 should not stop the service from starting.
 
-**In NestJS.** The team writes a custom provider per client (`useFactory` with `ConfigService`), an
-injection token per model and its own shutdown hook. The AI SDK and LangChain have no notion of a
-named, managed connection.
+**In NestJS.** `AiModule.forRoot({ models })` of `@nestjs/ai` names the models, `@InjectModel(name)`
+injects one, and an unknown name fails the start. The injected model is the provider's own, without
+the timeouts, fallbacks and usage events of `AiService`. Keys and addresses are given to the
+provider package, in `forRootAsync` with `ConfigService`.
 
 **What Leyyo offers.** A connection is attached under a name, configured from options or from its
 driver's on-demand config (`LLM_{DRIVER}_*`), opened on its first call (at start when it is
@@ -107,9 +110,10 @@ class ReportService {
 something that is not JSON, or a stream stalls after its headers and hangs forever. Each SDK throws
 its own error classes for these, and some never time out a stalled body.
 
-**In NestJS.** The SDK's errors reach Nest's exception filter as they are; the team maps them by
-hand, per provider. The AI SDK unifies some errors and takes an `abortSignal`, but a limit on the
-wait for each chunk of a stream is for the team to build.
+**In NestJS.** `@nestjs/ai` limits every try (60 seconds by default) and the wait between two chunks
+when `chunkTimeout` is set. Every provider's failure is an `AiModelError` with the attempts and the
+cause. Refused credentials, a quota and an unavailable provider are told apart by the status code of
+the AI SDK's error in the cause, and a route answers 500 until an exception filter maps it.
 
 **What Leyyo offers.** Every driver maps its library's errors to the same classes:
 `LlmUnavailableError` (503), `LlmTimeoutError` (504), `LlmQuotaError` (429, `retryAfterMs` in its
@@ -152,8 +156,11 @@ slow call says nothing of the provider.
 may call again. The arguments may be truncated, may not fit the schema, or the tool may throw with a
 message that holds private data.
 
-**In NestJS.** The AI SDK (`maxSteps` / `stopWhen`) and LangChain's agents run such loops well. A
-Nest team picks one of them and writes the glue to its own errors and logs.
+**In NestJS.** `generateText()` of `@nestjs/ai` runs the loop on every provider, `maxSteps` 10 by
+default. A tool is a provider method with `@AgentFunction()`: its arguments are checked against its
+schema, and guards, interceptors, pipes and exception filters run around the call. When the steps
+run out while the model still asks for tools, the call answers what it has, with
+`finishReason: 'tool-calls'`.
 
 **What Leyyo offers.** `run` sends the chat, runs every called tool that has `execute`, sends the
 results back, and stops when the model answers without tools, calls a tool without code, or after
@@ -194,8 +201,9 @@ const { response, steps, usage } = await chat.run({ messages, tools: [weather] }
 reasoning or prompt caching. A provider that cannot take one of them often ignores it silently, and
 the answer is wrong without anyone knowing why.
 
-**In NestJS.** Whatever the chosen SDK does: some drop an unsupported part, some throw a provider
-error at call time.
+**In NestJS.** `@nestjs/ai` leaves it to the AI SDK's provider packages: some throw
+`UnsupportedFunctionalityError` at call time, others answer with a warning. Nothing in code tells
+what a model takes.
 
 **What Leyyo offers.** Each driver declares what it takes with the flags of `LlmBase`
 (`hasImageUrls`, `fileTypes`, `hasFileUrls`, `audioTypes`, `hasAudioUrls`, `hasReasoning`,
@@ -224,8 +232,9 @@ if (llm.audioTypes.includes('audio/wav')) {
 **Situation.** Finance asks what the summaries cost last month, per model. Operations want to know
 when a provider is slow or failing.
 
-**In NestJS.** Usage comes back from the SDK; the cost table, the Prometheus counters and a
-Terminus health indicator per provider are the team's code.
+**In NestJS.** A model's `pricing` in `@nestjs/ai` gives every answer a `cost`, `onUsage` receives
+the tokens and the cost of every model call, and a `budget` limits one call. Prometheus counters and
+a Terminus health indicator per provider are the team's code.
 
 **What Leyyo offers.** `prices` in the options (per million tokens) gives every answer a `cost`, and
 `run` adds up the usage of its steps. With `@leyyo/app-infra` loaded, `LlmHost` registers a
@@ -254,8 +263,9 @@ LlmOpenai.create('summary')
 behave like the others in the small things: cut answers, cancelled calls, unknown models, a closed
 connection.
 
-**In NestJS.** The AI SDK has `MockLanguageModel`, which is good for unit tests. A shared suite that
-every provider integration must pass does not exist; each one is tested its own way.
+**In NestJS.** `FakeModel` of `@nestjs/ai/testing` answers in the process, in text, tool calls,
+objects, errors and streams, and records what it was sent; the settings, retries and tools around it
+run as in production. A shared suite that every provider integration must pass does not exist.
 
 **What Leyyo offers.** `LlmMemory` (`@leyyo/llm/testing`) answers in the process: first the replies pushed to
 `native.replies`, then on its own (JSON of the schema, a call of a forced tool, the user's text),
@@ -290,8 +300,9 @@ assert.equal(llm.native.prompts.length, 1);
 **Situation.** A team wants LangChain's retrievers or the AI SDK's `streamText` and UI helpers, but
 keep the connections, keys, errors and metrics of the service in one place.
 
-**In NestJS.** The team uses LangChain or the AI SDK directly, with their own setup of the provider
-next to the rest of the application.
+**In NestJS.** `@nestjs/ai` is built on the AI SDK: its models are the AI SDK's own, and
+`streamText()` can answer the UI message stream of the AI SDK's UI helpers. LangChain is used
+directly, with its own setup of the provider next to the application.
 
 **What Leyyo offers.** `@leyyo/llm-langchain` turns any Leyyo connection into a LangChain chat
 model and embeddings; `@leyyo/llm-ai-sdk` into an AI SDK language model, embedding model and
@@ -319,8 +330,8 @@ const registry = createProviderRegistry({ leyyo: new LeyyoProvider({ llm: 'summa
 **Situation.** An agent should click through a web page: the model asks for actions, the
 application runs them and sends back a screenshot.
 
-**In NestJS.** Nothing in Nest; the team uses OpenAI's SDK directly, or tools such as Stagehand or
-browser-use.
+**In NestJS.** `@nestjs/ai` has nothing of its own for it; the team uses OpenAI's SDK directly, or
+tools such as Stagehand or browser-use.
 
 **What Leyyo offers.** Computer use is a tool of one provider, so it lives in its driver.
 `computerUse: { displayWidth, displayHeight, environment }` of `@leyyo/llm-openai` (Responses API)
@@ -360,8 +371,9 @@ type, scroll, for the actions of the model.
 but most of its pods (workers, jobs, the admin API) never call a model. Each pod still loads the
 OpenAI library and the AWS SDK at start and builds both clients.
 
-**In NestJS.** The client of each SDK is built by its provider when the module is imported, at
-start; making it lazy is a factory written by hand per client.
+**In NestJS.** The models of `@nestjs/ai` are given to `AiModule` as objects, so the provider
+packages are imported and their models built at start; making one lazy is a factory written by hand,
+or `LazyModuleLoader` for a whole module.
 
 **What Leyyo offers.** A connection opens on its first call (`chat`, `stream`, `run`, `embed`,
 `ping`), and its driver loads its library only then; concurrent first calls share one open, and a
@@ -414,7 +426,9 @@ with the OpenAI SDK in any framework.
 the address of its OpenAI-compatible API, copied from the provider's docs into every service's
 config.
 
-**In NestJS.** The OpenAI SDK with a `baseURL` per provider, written by hand in each module.
+**In NestJS.** `@nestjs/ai` reaches these providers through `@ai-sdk/openai-compatible`:
+`createOpenAICompatible()` with the name, the address and the key of each, or through a provider's
+own AI SDK package.
 
 **What Leyyo offers.** `preset: 'groq'` (`LLM_OPENAI_PRESET=groq`) on `@leyyo/llm-openai` gives the
 address of the provider's API (`deepseek`, `groq`, `openrouter`, `together`, `xai`); `baseUrl` or
@@ -433,9 +447,11 @@ same checks: the same input rules, the same permissions, the same audit intercep
 second set of tool functions next to the routes means a second place where a check can be
 forgotten.
 
-**In NestJS.** `@rekog/mcp-nest` marks provider methods with `@Tool` and a zod schema written for
-the tool; Nest's guards, pipes and interceptors do not run on a tool call, so the tool repeats the
-checks of the route by hand.
+**In NestJS.** `@nestjs/mcp` (1.1.0) serves provider methods marked with `@Tool()`, `@Resource()`
+and `@Prompt()` over Streamable HTTP and stdio, with OAuth and scopes on the HTTP endpoint. Guards,
+interceptors, pipes and exception filters run around a tool as around a route. The input schema is
+written for the tool, in zod or another Standard Schema library; a DTO class of the route is not its
+schema.
 
 **What Leyyo offers.** `@leyyo/llm-mcp`: `@McpTools()` on a class and `@Tool({ description })` on
 its methods. The input schema the model sees is the JSON Schema of the method's `@Input` DTO, and a
@@ -500,9 +516,8 @@ embeddings of the question. The nearest vectors are not always the best answers,
 reranks them with a cross-encoder model (Cohere, Voyage or Jina) and shows the best ten, or gives
 them to the chat model as its context.
 
-**In NestJS.** Nest has no LLM layer; a team calls each provider's HTTP API or SDK by hand, with
-its own errors, retries, timeouts and metrics, and changes code to move from one provider to
-another.
+**In NestJS.** `AiService` of `@nestjs/ai` has no reranking. A team calls `rerank()` of the AI SDK
+by hand, without the timeouts, retries and usage events `AiService` gives to the other calls.
 
 **What Leyyo offers.** `rerank({ query, documents, topN })` is a call of `@leyyo/llm` like
 `embed`: the results come best first with their index, score and text, and `hasRerank` tells
@@ -531,8 +546,9 @@ llm-t352, llm-t353, llm-t354, llm-t355, llm-t356
 (private deployment, data residency) and its search on Cohere's embeddings and reranker, while
 other teams chat on OpenAI or Anthropic.
 
-**In NestJS.** Nest has no LLM layer; the team writes Cohere's v2 chat calls, its stream events
-and its tool format by hand, next to another integration per provider.
+**In NestJS.** `@nestjs/ai` takes any model of the AI SDK's provider packages, so moving an
+assistant to another provider is another package and another model in `AiModule`, not other code.
+Reranking is not part of it.
 
 **What Leyyo offers.** `@leyyo/llm-cohere` chats like every driver: `chat`, `stream` and `run`
 with tools, structured output and thinking, on `/v2/chat` and its server-sent events, and embeds
